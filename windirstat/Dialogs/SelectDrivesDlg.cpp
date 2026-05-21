@@ -860,7 +860,7 @@ bool CSelectDrivesDlg::OnInitDialog()
         CenterWindow();
     }
 
-    const int iconSize = ScaleForDpi(16);
+    const int iconSize = ScaleForDpi(24);
     m_browseIcon = Icons::MakeIcon(iconSize, Icons::PaintFileSelect);
     m_browseButton.SetIcon(m_browseIcon);
     m_addFolderIcon = Icons::MakeIcon(iconSize, Icons::PaintFolderAppend);
@@ -1047,7 +1047,7 @@ void CSelectDrivesDlg::UpdateButtons(const std::wstring* const folderOverride)
 void CSelectDrivesDlg::UpdateFilterButton()
 {
     const bool active = CFiltering::IsFilterActive();
-    m_filterIcon = Icons::MakeIcon(ScaleForDpi(20), [active](auto& g) { Icons::PaintFilter(g, active); });
+    m_filterIcon = Icons::MakeIcon(ScaleForDpi(24), [active](auto& g) { Icons::PaintFilter(g, active); });
     m_filterButton.SetIcon(m_filterIcon);
 }
 
