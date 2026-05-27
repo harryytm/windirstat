@@ -151,6 +151,7 @@ protected:
     CItem* HitTestHardlink(CPoint point) const;
     bool NavigateHardlink(CItem* item);
     CItem* HitTestDuplicate(CPoint point) const;
+    void AutoResizeProportionColumn(const CTreeListItem* contextItem, const std::vector<CWdsListItem*>& children, const bool checkShrink);
 
     //
     /////////////////////////////////////////////////////
