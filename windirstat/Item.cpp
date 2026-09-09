@@ -750,7 +750,7 @@ void CItem::SetName(const std::wstring_view name)
     auto nameLen = static_cast<USHORT>(name.size());
     while (nameLen > 0 && name[nameLen - 1] == L'\\') nameLen--;
 
-    auto driveName = IsTypeOrFlag(IT_DRIVE) ? std::make_unique_for_overwrite<wchar_t[]>(nameLen + 1) : nullptr;
+    auto driveName = IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) ? std::make_unique_for_overwrite<wchar_t[]>(nameLen + 1) : nullptr;
     wchar_t* buffer = driveName != nullptr ? driveName.get() : GetNameBuffer();
     if (nameLen) std::wmemcpy(buffer, name.data(), nameLen);
     buffer[nameLen] = L'\0';
@@ -768,8 +768,12 @@ std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
 {
     if (IsTypeOrFlag(IT_HLINKS_FILE)) return GetLinkedItem()->GetNameView(stripDrivePrefix);
     const std::wstring_view name(GetNameBuffer(), m_nameLen);
-    // Drive names store the two-character drive identifier and a pipe before the display label.
-    return stripDrivePrefix && IsTypeOrFlag(IT_DRIVE) ? name.substr(std::wstring_view(L"?:|").size()) : name;
+    // Drive and mount names store an identifier and a pipe before the display label.
+    if ((stripDrivePrefix && IsTypeOrFlag(IT_DRIVE)) || IsTypeOrFlag(ITRP_MOUNT))
+    {
+        if (const auto pos = name.find(L'|'); pos != name.npos) return name.substr(pos + 1);
+    }
+    return name;
 }
 
 bool CItem::HasExtension(const std::wstring_view extension) const noexcept
@@ -1099,7 +1103,11 @@ std::wstring CItem::GetPathWithoutSlash() const
     {
         if (p->IsTypeOrFlag(IT_MYCOMPUTER)) continue;
         const bool drive = p->IsTypeOrFlag(IT_DRIVE);
-        const auto& part = parts.emplace_back(p, drive ? 2u : p->m_nameLen, drive || p->IsTypeOrFlag(IT_DIRECTORY));
+        const bool mount = p->IsTypeOrFlag(ITRP_MOUNT);
+        const size_t partLen = mount
+            ? std::min(std::wstring_view(p->GetNameBuffer(), p->m_nameLen).find(L'|'), static_cast<size_t>(p->m_nameLen))
+            : (drive ? 2u : p->m_nameLen);
+        const auto& part = parts.emplace_back(p, partLen, drive || p->IsTypeOrFlag(IT_DIRECTORY));
         length += part.length + part.slash;
 
         // A WSL root names its full \\wsl.localhost path, even inside a drive scan.
@@ -1384,7 +1392,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
         }
 
         // Release any partial MFT before falling back to directory enumeration.
-        if (item->IsTypeOrFlag(IT_DRIVE) && COptions::UseFastScanEngine && !contextNtfs.LoadRoot(item, queue))
+        if (item->IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) && COptions::UseFastScanEngine && !contextNtfs.LoadRoot(item, queue))
             contextNtfs = {};
 
         if (item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY))
