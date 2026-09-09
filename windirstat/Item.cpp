@@ -769,7 +769,7 @@ void CItem::SetName(const std::wstring_view name)
     auto nameLen = static_cast<USHORT>(name.size());
     while (nameLen > 0 && name[nameLen - 1] == L'\\') nameLen--;
 
-    auto driveName = IsTypeOrFlag(IT_DRIVE) ? std::make_unique_for_overwrite<wchar_t[]>(nameLen + 1) : nullptr;
+    auto driveName = IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) ? std::make_unique_for_overwrite<wchar_t[]>(nameLen + 1) : nullptr;
     wchar_t* buffer = driveName != nullptr ? driveName.get() : GetNameBuffer();
     if (nameLen) std::wmemcpy(buffer, name.data(), nameLen);
     buffer[nameLen] = L'\0';
@@ -787,8 +787,12 @@ std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
 {
     if (IsTypeOrFlag(IT_HLINKS_FILE)) return GetLinkedItem()->GetNameView(stripDrivePrefix);
     const std::wstring_view name(GetNameBuffer(), m_nameLen);
-    // Drive names store the two-character drive identifier and a pipe before the display label.
-    return stripDrivePrefix && IsTypeOrFlag(IT_DRIVE) ? name.substr(std::wstring_view(L"?:|").size()) : name;
+    // Drive and mount names store an identifier and a pipe before the display label.
+    if ((stripDrivePrefix && IsTypeOrFlag(IT_DRIVE)) || IsTypeOrFlag(ITRP_MOUNT))
+    {
+        if (const auto pos = name.find(L'|'); pos != name.npos) return name.substr(pos + 1);
+    }
+    return name;
 }
 
 bool CItem::HasExtension(const std::wstring_view extension) const noexcept
@@ -1070,7 +1074,12 @@ std::wstring CItem::GetPathWithoutSlash() const
     // Append components from the root toward the selected item.
     for (const auto* pathPart : pathParts | std::views::reverse) [[msvc::forceinline_calls]]
     {
-        if (pathPart->IsTypeOrFlag(IT_DIRECTORY))
+        if (pathPart->IsTypeOrFlag(ITRP_MOUNT))
+        {
+            const std::wstring_view name(pathPart->GetNameBuffer(), pathPart->m_nameLen);
+            path.append(name.substr(0, name.find(L'|'))).push_back(wds::chrBackslash);
+        }
+        else if (pathPart->IsTypeOrFlag(IT_DIRECTORY))
         {
             path.append(pathPart->GetNameBuffer(), pathPart->m_nameLen).push_back(wds::chrBackslash);
         }
@@ -1345,7 +1354,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
         }
 
         // Try to load NTFS MFT
-        if (item->IsTypeOrFlag(IT_DRIVE) && COptions::UseFastScanEngine)
+        if (item->IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) && COptions::UseFastScanEngine)
         {
             contextNtfs.LoadRoot(item, queue);
         }
