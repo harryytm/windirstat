@@ -491,6 +491,14 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     if (autoElevate && ((hideApp && m_report.pipe.empty()) || options.legacyUninstall))
         RunElevated(commandLine, hideApp, isStdout);
 
+    // proof of concept for first-run detection: show a message box on first run
+    if (COptions::FirstRun)
+    {
+        // Enable portable mode if the user chooses "Yes"
+        SetPortableMode(ShowMessageBox(L"Hey mate! Seems like you're running WinDirStat for the first time.\nWould you like me to stay away from your spotless registry?", MB_YESNO | MB_ICONQUESTION) == IDYES, false);
+        COptions::FirstRun = false;
+    }
+
     if (options.legacyUninstall)
     {
         LegacyUninstall();
