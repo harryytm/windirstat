@@ -88,6 +88,15 @@ bool CWinDirStatModel::StartScan(const std::wstring& pathSpec)
     // Persist the full scan spec, which may contain pipe-separated roots.
     m_scanPathSpec = JoinString(selections);
 
+    if (COptions::UseFastScanEngine && IsElevationAvailable())
+    {
+        if (ShowMessageBox(Localization::Lookup(IDS_ELEVATION_QUESTION), MB_YESNO | MB_ICONQUESTION) == IDYES)
+        {
+            RunElevated(m_scanPathSpec);
+            return true;
+        }
+    }
+
     // Each selection uses the same storage backend whether scanned alone or under This PC.
     const auto createRoot = [](const std::wstring& path, const ITEMTYPE flags)
     {
