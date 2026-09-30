@@ -123,5 +123,45 @@ std::wstring ComputeFileHashes(const CItem* item, CProgressDlg* pProgressDlg);
 void SetProcessPriority(int level) noexcept;
 bool OptimizeVhd(const std::wstring& vhdPath) noexcept;
 
+// System wake lock that prevents idle sleep while long-running operations are in progress.
+class ScopedSystemWakeLock final
+{
+public:
+    explicit ScopedSystemWakeLock(const WCHAR* reason = L"WinDirStat operation in progress") noexcept
+    {
+        REASON_CONTEXT context{ .Version = POWER_REQUEST_CONTEXT_VERSION,
+            .Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING };
+        context.Reason.SimpleReasonString = const_cast<LPWSTR>(reason);
+        m_request = ::PowerCreateRequest(&context);
+        if (m_request == INVALID_HANDLE_VALUE) return;
+
+        // Prefer ExecutionRequired (Win8+ Modern Standby); fall back to SystemRequired (Win7/S3).
+        if (!::PowerSetRequest(m_request, m_type) &&
+            !::PowerSetRequest(m_request, m_type = PowerRequestSystemRequired))
+        {
+            ::CloseHandle(m_request);
+            m_request = INVALID_HANDLE_VALUE;
+        }
+    }
+
+    ~ScopedSystemWakeLock() noexcept
+    {
+        if (m_request != INVALID_HANDLE_VALUE)
+        {
+            ::PowerClearRequest(m_request, m_type);
+            ::CloseHandle(m_request);
+        }
+    }
+
+    ScopedSystemWakeLock(const ScopedSystemWakeLock&) = delete;
+    ScopedSystemWakeLock& operator=(const ScopedSystemWakeLock&) = delete;
+    ScopedSystemWakeLock(ScopedSystemWakeLock&&) = delete;
+    ScopedSystemWakeLock& operator=(ScopedSystemWakeLock&&) = delete;
+
+private:
+    HANDLE m_request = INVALID_HANDLE_VALUE;
+    POWER_REQUEST_TYPE m_type = PowerRequestExecutionRequired;
+};
+
 // Drive mappings
 void CopyAllDriveMappings() noexcept;

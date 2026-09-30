@@ -600,6 +600,16 @@ bool SparsifyFile(const std::wstring& path, CProgressDlg* pdlg, const ULONGLONG 
     LARGE_INTEGER fileSize{};
     if (!GetFileSizeEx(h, &fileSize)) return false;
 
+    // Files smaller than minZeroRunSize cannot contain a qualifying zero run.
+    if (static_cast<ULONGLONG>(fileSize.QuadPart) < minZeroRunSize)
+    {
+        if (pdlg != nullptr && fileSize.QuadPart > 0)
+            pdlg->Add((static_cast<ULONGLONG>(fileSize.QuadPart) + chunkSize - 1) / chunkSize);
+        return true;
+    }
+
+    const ScopedSystemWakeLock wakeLock(L"WinDirStat sparsifying file");
+
     // Determine filesystem cluster size for alignment
     DWORD sectorsPerCluster = 0, bytesPerSector = 0, dummy1, dummy2;
     wchar_t volume[MAX_PATH];
