@@ -1425,3 +1425,41 @@ void ConsoleSpinner::Stop(bool isStdout) noexcept
     if (m_thread.joinable()) { m_thread.request_stop(); m_thread.join(); }
     m_console.Close(!isStdout);
 }
+
+void NumericInputLimiter::Attach(const WindowRef wnd, const ULONGLONG min, const ULONGLONG max, const bool allowEmpty, const std::optional<UINT> delay)
+{
+    assert(wnd.m_hWnd != nullptr && (wnd.GetStyle() & ES_NUMBER));
+    if (!wnd.m_hWnd || !(wnd.GetStyle() & ES_NUMBER)) return;
+
+    constexpr auto countDigits = [](ULONGLONG number) noexcept -> size_t
+    {
+        size_t digits = 1;
+        for (; number >= 10; number /= 10) ++digits;
+        return digits;
+    };
+
+    DWORD_PTR refData = 0;
+    const UINT effectiveDelay = delay.value_or(COptions::LimitNumericInputDelay.Obj());
+    if (GetWindowSubclass(wnd.m_hWnd, &NumericInputLimiter::SubclassProc, NumericInputLimiter::SubclassId, &refData) && refData != 0)
+    {
+        auto* const existingData = reinterpret_cast<SubclassData*>(refData);
+        existingData->delay = effectiveDelay;
+        const bool allowEmptyChanged = (existingData->allowEmpty != allowEmpty);
+        existingData->allowEmpty = allowEmpty;
+        if (existingData->min != min || existingData->max != max || allowEmptyChanged)
+        {
+            existingData->min = min;
+            existingData->max = max;
+            existingData->maxLen = countDigits(max);
+            wnd.SendMessage(WM_NULL, NumericInputLimiter::SubclassId, 0);
+        }
+        return;
+    }
+
+    auto data = std::make_unique<SubclassData>(min, max, countDigits(max), effectiveDelay, 0, allowEmpty);
+    if (SetWindowSubclass(wnd.m_hWnd, &NumericInputLimiter::SubclassProc, NumericInputLimiter::SubclassId,
+        reinterpret_cast<DWORD_PTR>(data.get())))
+    {
+        data.release();
+    }
+}
