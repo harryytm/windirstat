@@ -106,6 +106,7 @@ bool SearchDlg::OnInitDialog()
     SetChecked(IDC_SEARCH_FILES, COptions::SearchIncludeFiles);
     SetChecked(IDC_SEARCH_FOLDERS, COptions::SearchIncludeFolders);
     SetText(IDC_SEARCH_OWNER, COptions::SearchOwner.Obj());
+    UpdateSizeLimits();
 
     UpdateControlStatus();
     return true;
@@ -122,6 +123,11 @@ bool SearchDlg::PreprocessMessage(MSG* pMsg)
     }
 
     return CLayoutDialog::PreprocessMessage(pMsg);
+}
+
+static int SizeUnitShift(const int selection) noexcept
+{
+    return 10 * std::clamp(selection, 0, 4);
 }
 
 bool SearchDlg::ReadCriteria(SearchCriteria& criteria) const
@@ -144,7 +150,7 @@ bool SearchDlg::ReadCriteria(SearchCriteria& criteria) const
         if (text.empty()) return true;
 
         // Check against the largest value that can still be scaled to bytes.
-        const int shift = 10 * std::clamp(GetComboSelection(unitsId), 0, 4);
+        const int shift = SizeUnitShift(GetComboSelection(unitsId));
         const ULONGLONG maximum = std::numeric_limits<ULONGLONG>::max() >> shift;
 
         ULONGLONG value = 0;
@@ -248,6 +254,30 @@ void SearchDlg::UpdateControlStatus()
 {
     SearchCriteria criteria;
     GetDlgItem(IDOK).EnableWindow(ReadCriteria(criteria));
+}
+
+void SearchDlg::UpdateSizeLimits()
+{
+    for (const auto& [minimum, maximum, units] : {
+           std::tuple{ IDC_SEARCH_SIZE_MIN, IDC_SEARCH_SIZE_MAX, IDC_SEARCH_SIZE_UNITS },
+           std::tuple{ IDC_SEARCH_PHYSICAL_MIN, IDC_SEARCH_PHYSICAL_MAX, IDC_SEARCH_PHYSICAL_UNITS } })
+    {
+        const ULONGLONG maximumVal = std::numeric_limits<ULONGLONG>::max() >> SizeUnitShift(GetComboSelection(units));
+        NumericInputLimiter::Attach(GetDlgItem(minimum), 0ull, maximumVal, true);
+        NumericInputLimiter::Attach(GetDlgItem(maximum), 0ull, maximumVal, true);
+    }
+}
+
+void SearchDlg::OnChangeUnits()
+{
+    UpdateSizeLimits();
+    UpdateControlStatus();
+}
+
+void SearchDlg::OnUnitSelChange(const UINT controlId)
+{
+    // Wait for CBN_SELENDOK while the dropdown is open so Esc cancels without clamping.
+    if (!GetDlgItem(static_cast<int>(controlId)).SendMessage(CB_GETDROPPEDSTATE)) OnChangeUnits();
 }
 
 void SearchDlg::OnGetMinMaxInfo(MINMAXINFO* pMMI)

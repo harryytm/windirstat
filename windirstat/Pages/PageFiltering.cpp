@@ -39,6 +39,9 @@ void CPageFiltering::InitializePage()
     SetComboSelection(IDC_FILTERING_MAX_AGE_COMPARISON, COptions::FilteringMaxAgeComparison);
     LoadBinds(FilterBindings);
 
+    UpdateSizeLimit();
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, CFiltering::MaximumAgeDays());
+
     // Initialize the tooltip control
     m_toolTip.Create(this);
     SetToolTips();
@@ -137,6 +140,25 @@ std::optional<CSettingsPage::ValidationError> CPageFiltering::PrepareSettings()
 void CPageFiltering::BeforeApply()
 {
     if (m_filtersChanged) CWinDirStatModel::Get()->StopScanningEngine();
+}
+
+void CPageFiltering::UpdateSizeLimit()
+{
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_SIZE_MIN), 0,
+        CFiltering::MaximumSize(m_ctlFilteringSizeUnits.GetCurSel()));
+}
+
+void CPageFiltering::OnSizeUnitsChanged()
+{
+    if (!IsInitialized()) return;
+    UpdateSizeLimit();
+    SetModified();
+}
+
+void CPageFiltering::OnSizeUnitsSelChange()
+{
+    // Wait for CBN_SELENDOK while the dropdown is open so Esc cancels without clamping.
+    if (!m_ctlFilteringSizeUnits.SendMessage(CB_GETDROPPEDSTATE)) OnSizeUnitsChanged();
 }
 
 void CPageFiltering::OnSettingChanged()
