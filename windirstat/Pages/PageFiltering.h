@@ -26,6 +26,7 @@ protected:
     std::optional<ValidationError> PrepareSettings() override;
     void BeforeApply() override;
     void SetToolTips();
+    void UpdateSizeLimit();
 
     static constexpr std::array FilterBindings
     {
