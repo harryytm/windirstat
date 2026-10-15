@@ -241,8 +241,9 @@ bool CWinDirStatModel::IsScanSettled() const
     return IsRootDone() && !IsScanRunning();
 }
 
-void CWinDirStatModel::RunPendingHeapCleanup()
+void CWinDirStatModel::RunPendingHeapCleanup(const bool force)
 {
+    if (force) m_heapMinPending.store(true, std::memory_order_relaxed);
     if (!m_heapMinPending.load(std::memory_order_relaxed) || IsScanRunning()) return;
 
     if (m_heapMinTask.valid() &&

@@ -92,7 +92,7 @@ public:
     bool IsRootDone() const;
     bool IsScanRunning() const;
     bool IsScanSettled() const;
-    void RunPendingHeapCleanup();
+    void RunPendingHeapCleanup(bool force = false);
     CItem* GetRootItem() const { return m_rootItem; }
     CItem* GetZoomItem() const { return m_zoomItem; }
     bool IsZoomed() const { return GetZoomItem() != GetRootItem(); }

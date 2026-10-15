@@ -71,6 +71,7 @@ void CVisualizationPane::ShowVisualization(const bool show)
     {
         active->ShowWindow(SW_HIDE);
         active->TrimRenderCache();
+        if (auto* model = CWinDirStatModel::Get(); model != nullptr) model->RunPendingHeapCleanup(true);
         return;
     }
 
