@@ -26,6 +26,7 @@ public:
     void SuspendRecalculationDrawing(bool suspend) final;
     void TrimRenderCache();
     HoverInfo GetHoverInfo() const final;
+    void ClearHover();
 
 protected:
     void OnUpdate(CWnd* sender, MODEL_CHANGE change, CItem* item) override;
@@ -81,7 +82,7 @@ protected:
     }
 
     CItem* ResolveItemAtPoint(CPoint point, bool isScreenCoords = false);
-    void ClearHover();
+    void UpdateToolTip(const CItem* item);
     static bool IsExtensionHighlighted(const CItem* item);
     static const CItem* GetDisplayItem(const CItem* item);
 
@@ -122,6 +123,9 @@ protected:
     CBitmap m_bitmap;
     CSize m_dimmedSize{ 0, 0 };
     CBitmap m_dimmed;
+    static constexpr UINT HoverToolTipId = 1;
+    CToolTipCtrl m_toolTip;
+    std::wstring m_toolTipText;
 
     // Pre-zoom and textless target graphs plus their folder/highlight rects; text appears after moving.
     static constexpr UINT_PTR ZoomTimerId = 1;
@@ -141,6 +145,7 @@ public:
     static std::span<const RouteEntry> Routes();
 
 protected:
+    int OnCreate(LPCREATESTRUCT lpCreateStruct);
     void OnSize(UINT nType, int cx, int cy);
     void OnLButtonDblClk(UINT nFlags, CPoint point);
     void OnLButtonDown(UINT nFlags, CPoint point);
@@ -151,13 +156,24 @@ protected:
     void OnMouseLeave();
     bool OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
     void OnTimer(UINT_PTR nIDEvent);
-    void OnFontSizeChanged(int, int) override { TrimRenderCache(); Invalidate(false); }
+    void OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnFontSizeChanged(int, int) override
+    {
+        if (IsWindow(m_toolTip.Handle()))
+        {
+            UpdateToolTip(nullptr);
+            m_toolTip.SetMaxTipWidth(ScaleForDpi(1000));
+        }
+        TrimRenderCache();
+        Invalidate(false);
+    }
 };
 
 inline std::span<const RouteEntry> CGraphView::Routes()
 {
     static constexpr std::array entries
     {
+        Route::Window<&OnCreate>(WM_CREATE),
         Route::Window<&OnSize>(WM_SIZE),
         Route::Window<&OnLButtonDblClk>(WM_LBUTTONDBLCLK),
         Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
@@ -168,6 +184,7 @@ inline std::span<const RouteEntry> CGraphView::Routes()
         Route::Window<&OnMouseLeave>(WM_MOUSELEAVE),
         Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
         Route::Window<&OnTimer>(WM_TIMER),
+        Route::Notify<&OnTtnGetDispInfo>(TTN_GETDISPINFOW, HoverToolTipId),
     };
     return entries;
 }

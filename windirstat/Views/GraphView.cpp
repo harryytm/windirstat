@@ -586,6 +586,7 @@ HoverInfo CGraphView::GetHoverInfo() const
 
 void CGraphView::ClearHover()
 {
+    UpdateToolTip(nullptr);
     if (std::exchange(m_hoverItem, nullptr) && Handle()) Invalidate(false);
     if (UpdateHoverDetails(nullptr, true) && CMainFrame::Get() != nullptr)
         CMainFrame::Get()->UpdatePaneText();
@@ -603,6 +604,7 @@ void CGraphView::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
         ID_VIEW_FILTER_TYPES,
         ID_TREEMAP_SHOW_EXTENSIONS,
         ID_VIEW_ZOOM_ANIMATION,
+        ID_VIEW_GRAPH_TOOLTIPS,
         ID_TREEMAP_LOGICAL_SIZE,
         ID_TREEMAP_PHYSICAL_SIZE,
         ID_VIEW_GRAPH_PRESET_CLASSIC,
@@ -630,9 +632,50 @@ void CGraphView::OnMouseMove(UINT /*nFlags*/, const CPoint point)
     const CItem* item = ResolveItemAtPoint(point);
     const CItem* previous = std::exchange(m_hoverItem, item);
     const bool itemChanged = item != previous;
+    if (itemChanged) UpdateToolTip(item);
     const bool detailsChanged = UpdateHoverDetails(item, itemChanged);
     if (itemChanged || detailsChanged) InvalidateHover(previous);
     if (detailsChanged) CMainFrame::Get()->UpdatePaneText();
+}
+
+int CGraphView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
+{
+    // Call base class first to ensure proper initialization
+    if (CWinDirStatPane::OnCreate(lpCreateStruct) == -1) return -1;
+
+    // Create tooltip control for hover details
+    if (m_toolTip.Create(this))
+    {
+        const int delay = std::max(1, COptions::GraphViewTooltipDelay.Obj());
+        m_toolTip.AddTool(this, HoverToolTipId, CRect(), LPSTR_TEXTCALLBACKW);
+        m_toolTip.SetMaxTipWidth(ScaleForDpi(1000));
+        m_toolTip.SendNativeMessage(TTM_SETDELAYTIME, TTDT_INITIAL, delay);
+        m_toolTip.SendNativeMessage(TTM_SETDELAYTIME, TTDT_RESHOW, delay);
+        m_toolTip.Activate();
+    }
+    return 0;
+}
+
+void CGraphView::UpdateToolTip(const CItem* item)
+{
+    if (!IsWindow(m_toolTip.Handle())) return;
+
+    m_toolTip.Pop();
+    m_toolTipText.clear();
+    m_toolTip.SetToolRect(this, HoverToolTipId, CRect());
+    if (item == nullptr || !COptions::GraphViewEnableTooltip) return;
+
+    m_toolTip.SetToolRect(this, HoverToolTipId, GetClientRect());
+    MSG message = CurrentMessage();
+    m_toolTip.RelayEvent(&message);
+}
+
+void CGraphView::OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    auto* info = reinterpret_cast<NMTTDISPINFOW*>(pNMHDR);
+    m_toolTipText = m_hoverItem != nullptr ? m_hoverItem->GetToolTipText() : std::wstring{};
+    info->lpszText = m_toolTipText.empty() ? nullptr : m_toolTipText.data();
+    *pResult = 0;
 }
 
 bool CGraphView::UpdateHoverDetails(const CItem* item, const bool itemChanged)
