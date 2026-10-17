@@ -114,6 +114,7 @@ public:
     static void OpenItem(const CItem* item, const std::wstring& verb = {});
 
     void RebuildExtensionData();
+    static void BuildScopedExtensionData(const CItem* rootItem, CExtensionData& targetData, const CExtensionData* colorSource = nullptr);
     void RebuildRegisteredExtensions();
     bool IsDeleting() const noexcept { return m_deleting; }
     void CancelDeletions(bool abandon);
