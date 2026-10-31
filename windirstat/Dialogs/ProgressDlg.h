@@ -60,6 +60,7 @@ public:
     // Methods for task lambda to interact with the dialog
     bool IsCancelled() const noexcept { return m_cancelRequested.load(); }
     void Increment() noexcept { ++m_current; }
+    void SetProgress(const ULONGLONG current) noexcept { m_current = current; }
     // Queued work joins the total at once; starting the next batch keeps the count of the one before it
     void Queue(ULONGLONG estimate);
     void NextBatch(ULONGLONG estimate);
