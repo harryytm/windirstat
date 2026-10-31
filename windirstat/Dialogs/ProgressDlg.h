@@ -43,6 +43,7 @@ public:
     bool IsCancelled() const noexcept { return m_cancelRequested.load(); }
     void Increment() noexcept { ++m_current; }
     void Add(const ULONGLONG delta) noexcept { m_current += delta; }
+    void SetProgress(const ULONGLONG current) noexcept { m_current = current; }
     void SetMessage(std::wstring message);
     // Queuing increases the total immediately. Starting a new batch preserves completed work.
     void Queue(ULONGLONG estimate);

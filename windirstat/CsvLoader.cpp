@@ -104,6 +104,7 @@ struct ReportReader
     std::ifstream& input;
     std::unique_ptr<char[]> buffer = std::make_unique_for_overwrite<char[]>(wds::Mi);
     std::string_view remaining;
+    size_t bytesRead = 0;
 
     bool ReadLine(std::string& line)
     {
@@ -114,10 +115,12 @@ struct ReportReader
             {
                 line.append(remaining.data(), end);
                 remaining.remove_prefix(end + 1);
+                bytesRead += end + 1;
                 return true;
             }
 
             line += remaining;
+            bytesRead += remaining.size();
             remaining = {};
             if (input.eof()) return !line.empty();
             input.read(buffer.get(), wds::Mi);
@@ -347,7 +350,7 @@ bool ImportedScan::Add(const auto& field)
     return true;
 }
 
-static CItem* LoadResultsCsv(ReportReader& reader)
+static CItem* LoadResultsCsv(ReportReader& reader, CProgressDlg* pdlg = nullptr)
 {
     ImportedScan scan;
     std::string linebuf;
@@ -355,6 +358,7 @@ static CItem* LoadResultsCsv(ReportReader& reader)
 
     std::array<size_t, FIELD_COUNT> orderMap{};
     size_t requiredFields = 0;
+    size_t recordsRead = 0;
     for (std::vector<std::wstring_view> fields; reader.ReadLine(linebuf); fields.clear())
     {
         // Decode the entire record, rejecting embedded terminators and invalid UTF-8.
@@ -363,7 +367,7 @@ static CItem* LoadResultsCsv(ReportReader& reader)
         if (linebuf.contains('\0') || linebuf.contains('\x1a')) return nullptr;
         DecodeReportText(linebuf, line);
         if (line.empty()) return nullptr;
-
+        if (pdlg != nullptr && (++recordsRead & 8 * wds::Ki - 1) == 0) pdlg->SetProgress(reader.bytesRead);
         // Parse all fields
         for (size_t pos = 0; ; ++pos) [[msvc::forceinline_calls]]
         {
@@ -402,7 +406,7 @@ static CItem* LoadResultsCsv(ReportReader& reader)
 
 // ── JSON load ─────────────────────────────────────────────────────────────────
 
-static CItem* LoadResultsJson(ReportReader& reader)
+static CItem* LoadResultsJson(ReportReader& reader, CProgressDlg* pdlg = nullptr)
 {
     // Build the same column-name → field-index mapping reused from CSV
     std::unordered_map<std::string, size_t> keyToField;
@@ -423,8 +427,10 @@ static CItem* LoadResultsJson(ReportReader& reader)
     // Keep the first occurrence of each recognized field.
     std::wstring fields[FIELD_COUNT];
     std::array<bool, FIELD_COUNT> seen{};
+    size_t linesRead = 0;
     while (reader.ReadLine(linebuf))
     {
+        if (pdlg != nullptr && (++linesRead & 8 * wds::Ki - 1) == 0) pdlg->SetProgress(reader.bytesRead);
         // Trim leading whitespace
         const char* p = linebuf.c_str();
         while (*p == ' ' || *p == '\t') ++p;
@@ -472,7 +478,7 @@ static CItem* LoadResultsJson(ReportReader& reader)
     return nullptr;
 }
 
-CItem* LoadResults(const std::wstring& path)
+CItem* LoadResults(const std::wstring& path, CProgressDlg* pdlg)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) return nullptr;
@@ -485,7 +491,7 @@ CItem* LoadResults(const std::wstring& path)
     }
 
     ReportReader reader{ input };
-    return IsJsonPath(path) ? LoadResultsJson(reader) : LoadResultsCsv(reader);
+    return IsJsonPath(path) ? LoadResultsJson(reader, pdlg) : LoadResultsCsv(reader, pdlg);
 }
 
 struct ScanReport
