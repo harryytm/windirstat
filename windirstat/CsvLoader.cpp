@@ -333,7 +333,7 @@ bool ImportedScan::Add(const auto& field)
     return true;
 }
 
-static CItem* LoadResultsCsv(std::ifstream& reader)
+static CItem* LoadResultsCsv(std::ifstream& reader, CProgressDlg* pdlg = nullptr)
 {
     ImportedScan scan;
     std::string linebuf;
@@ -341,6 +341,7 @@ static CItem* LoadResultsCsv(std::ifstream& reader)
 
     std::array<size_t, FIELD_COUNT> orderMap{};
     size_t requiredFields = 0;
+    size_t recordsRead = 0;
     for (std::vector<std::wstring_view> fields; std::getline(reader, linebuf); fields.clear())
     {
         // Decode the entire record, rejecting embedded terminators and invalid UTF-8.
@@ -353,7 +354,7 @@ static CItem* LoadResultsCsv(std::ifstream& reader)
             return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, linebuf.data(), length, data, length);
         });
         if (line.empty()) return nullptr;
-
+        if (pdlg != nullptr && (++recordsRead & 8 * wds::Ki - 1) == 0) pdlg->SetProgress(static_cast<size_t>(reader.tellg()));
         // Parse all fields
         for (size_t pos = 0; ; ++pos) [[msvc::forceinline_calls]]
         {
@@ -392,7 +393,7 @@ static CItem* LoadResultsCsv(std::ifstream& reader)
 
 // ── JSON load ─────────────────────────────────────────────────────────────────
 
-static CItem* LoadResultsJson(std::ifstream& reader)
+static CItem* LoadResultsJson(std::ifstream& reader, CProgressDlg* pdlg = nullptr)
 {
     // Build the same column-name → field-index mapping reused from CSV
     std::unordered_map<std::string, size_t> keyToField;
@@ -410,9 +411,11 @@ static CItem* LoadResultsJson(std::ifstream& reader)
         if (*p == '[') break;
     }
 
+    size_t objectsRead = 0;
     // Read each object in the array
     for (;;)
     {
+        if (pdlg != nullptr && (++objectsRead & 2 * wds::Ki - 1) == 0) pdlg->SetProgress(static_cast<size_t>(reader.tellg()));
         std::wstring fields[FIELD_COUNT];
         if (!JsonReadObject(reader, keyToField, fields, linebuf, decoded)) break;
 
@@ -425,7 +428,7 @@ static CItem* LoadResultsJson(std::ifstream& reader)
     return scan.Finish();
 }
 
-CItem* LoadResults(const std::wstring& path)
+CItem* LoadResults(const std::wstring& path, CProgressDlg* pdlg)
 {
     std::unique_ptr<char[]> buffer;
     std::ifstream reader(path, std::ios::binary);
@@ -440,7 +443,7 @@ CItem* LoadResults(const std::wstring& path)
         reader.seekg(0);
     }
 
-    return IsJsonPath(path) ? LoadResultsJson(reader) : LoadResultsCsv(reader);
+    return IsJsonPath(path) ? LoadResultsJson(reader, pdlg) : LoadResultsCsv(reader, pdlg);
 }
 
 struct ScanReport
