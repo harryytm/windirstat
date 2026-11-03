@@ -291,7 +291,7 @@ void CWinDirStatModel::OnRefreshAll()
     StartScan(Get()->GetScanPathSpec());
 }
 
-static bool WriteReport(const UINT commandId, const std::wstring& path, const bool quiet)
+static bool WriteReport(const UINT commandId, const std::wstring& path, const bool quiet, CProgressDlg* pdlg = nullptr)
 {
     auto* root = CWinDirStatModel::Get()->GetRootItem();
     if (!root) return false;
@@ -300,7 +300,7 @@ static bool WriteReport(const UINT commandId, const std::wstring& path, const bo
     switch (commandId)
     {
         case ID_SAVE_RESULTS:
-            return SaveResults(path, root);
+            return SaveResults(path, root, pdlg);
         case ID_SAVE_DUPLICATES:
         {
             if (quiet) CMainFrame::Get()->InvokeInMessageThread([] { CFileDupeControl::Get()->SortItems(); });
@@ -324,12 +324,17 @@ void CWinDirStatModel::OnSaveReport(const UINT commandId) const
 {
     const auto path = ChooseReportPath(CLSID_FileSaveDialog);
     if (!path) return;
+    const bool showProgress = commandId == ID_SAVE_RESULTS;
+    const ULONGLONG totalItems = showProgress ? GetRootItem()->GetItemsCount() + 1 : 0;
+    const auto flags = showProgress ? CProgressDlg::Flags::None : CProgressDlg::Flags::NoCancel;
     bool saved = false;
-    const auto result = CProgressDlg(0, CProgressDlg::Flags::NoCancel, GetMainWindow(), [&](CProgressDlg*)
+    bool cancelled = false;
+    const auto result = CProgressDlg(totalItems, flags, GetMainWindow(), [&](CProgressDlg* pdlg)
     {
-        saved = WriteReport(commandId, *path, false);
+        saved = WriteReport(commandId, *path, false, pdlg);
+        cancelled = pdlg->IsCancelled();
     }).ShowModal();
-    if (result == IDOK && !saved) DisplayError(*path + L"\n\n" + TranslateError(ERROR_WRITE_FAULT));
+    if (result == IDOK && !saved && !cancelled) DisplayError(*path + L"\n\n" + TranslateError(ERROR_WRITE_FAULT));
 }
 
 void CWinDirStatModel::OnLoadResults()

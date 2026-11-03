@@ -599,7 +599,7 @@ static bool FlushReportBuffer(std::ofstream& outf, std::string& buffer, const bo
 }
 
 static bool SaveCsv(std::ofstream& outf, const std::vector<std::wstring>& cols, const auto& items,
-    const bool trailingNewline, const auto& writeItem)
+    const bool trailingNewline, const auto& writeItem, CProgressDlg* pdlg = nullptr)
 {
     std::string buffer;
     buffer.reserve(ReportBufferSize);
@@ -612,6 +612,11 @@ static bool SaveCsv(std::ofstream& outf, const std::vector<std::wstring>& cols, 
     // Separate records with CRLF and retain each report's final-line convention.
     for (const auto& item : items)
     {
+        if (pdlg != nullptr)
+        {
+            if (pdlg->IsCancelled()) return false;
+            pdlg->Increment();
+        }
         buffer += "\r\n";
         writeItem(item, buffer);
         if (!FlushReportBuffer(outf, buffer)) return false;
@@ -645,7 +650,7 @@ ScanReport::Fields ScanReport::GetFields(const CItem* item, const char* unknownP
 }
 
 static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
-    const std::vector<std::wstring>& cols, const bool includeOwner)
+    const std::vector<std::wstring>& cols, const bool includeOwner, CProgressDlg* pdlg = nullptr)
 {
     return SaveCsv(outf, cols, report.items, false, [&](const CItem* item, std::string& buffer)
     {
@@ -664,13 +669,13 @@ static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
             std::to_underlying(row.type),
             row.index);
         if (includeOwner) std::format_to(std::back_inserter(buffer), R"(,"{}")", WideToUtf8(item->GetOwner(true)));
-    });
+    }, pdlg);
 }
 
 // ── JSON save ─────────────────────────────────────────────────────────────────
 
 static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
-    const auto& items, const auto& writeItem)
+    const auto& items, const auto& writeItem, CProgressDlg* pdlg = nullptr)
 {
     // Pre-quote all column key strings once.
     std::vector<std::string> keys;
@@ -681,6 +686,11 @@ static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
     bool first = true;
     for (const auto& item : items)
     {
+        if (pdlg != nullptr)
+        {
+            if (pdlg->IsCancelled()) return false;
+            pdlg->Increment();
+        }
         if (!first) buffer += ",\r\n";
         first = false;
         writeItem(item, keys, buffer);
@@ -691,7 +701,7 @@ static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
 }
 
 static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
-    const std::vector<std::wstring>& cols, const bool includeOwner)
+    const std::vector<std::wstring>& cols, const bool includeOwner, CProgressDlg* pdlg = nullptr)
 {
     return SaveJson(outf, cols, report.items, [&](const CItem* item, const auto& keys, std::string& buffer)
     {
@@ -714,10 +724,10 @@ static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
         append(FIELD_INDEX, std::format("\"0x{:016X}\"", row.index));
         if (includeOwner) append(FIELD_OWNER, JsonQuoteW(item->GetOwner(true)));
         buffer += "\r\n}";
-    });
+    }, pdlg);
 }
 
-bool SaveResults(const std::wstring& path, CItem* rootItem)
+bool SaveResults(const std::wstring& path, CItem* rootItem, CProgressDlg* pdlg)
 {
     const ScanReport report(rootItem);
     const bool includeOwner = COptions::IsColumnVisible(COptions::FileTreeColumnVisibility.Obj(), COL_OWNER);
@@ -725,7 +735,7 @@ bool SaveResults(const std::wstring& path, CItem* rootItem)
     auto cols = GetScanColumns();
     if (!includeOwner) cols.erase(cols.begin() + FIELD_OWNER);
 
-    return SaveReport(path, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner);
+    return SaveReport(path, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner, pdlg);
 }
 
 static std::vector<std::tuple<std::wstring_view, const CItem*, bool>>
