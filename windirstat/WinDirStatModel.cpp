@@ -727,17 +727,18 @@ void CWinDirStatModel::OnCleanupDelete(const UINT id)
             Localization::Format(IDS_OPERATION_CONFIRMATIONs, GetLocalizedMenuText(IDS_MENU_DELETE)) :
             Localization::Lookup(IDS_DELETE_WARNING);
         m_deletionConfirming = true;
-        const auto result = CMessageBoxDlg::Show(warning, filePaths, Localization::Lookup(IDS_DONT_SHOW_AGAIN), false,
-            MB_YESNO | MB_ICONWARNING, GetMainWindow(), { 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE));
+        const auto [nID, isChecked] = CMessageBoxDlg::Show(
+            warning, filePaths, Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING,
+            GetMainWindow(), { 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE));
         m_deletionConfirming = false;
-        if (result.nID != IDYES)
+        if (nID != IDYES)
         {
             if (!m_deleting) FinishDeletions();
             return;
         }
 
         // Save off the deletion warning preference
-        showDeleteWarning = !result.isChecked;
+        showDeleteWarning = !isChecked;
     }
 
     // Clear active selections
@@ -925,10 +926,8 @@ bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Set
         Localization::Format(IDS_OPERATION_CONFIRMATIONs, operation), affectedPaths,
         Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING, GetMainWindow(),
         affectedPaths.empty() ? CSize{} : CSize{ 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE));
-    if (nID != IDYES) return false;
 
-    prompt = !isChecked;
-    return true;
+    return nID == IDYES && (prompt = !isChecked, true);
 }
 
 void CWinDirStatModel::PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const CItem* item)
