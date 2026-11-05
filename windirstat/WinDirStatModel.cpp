@@ -629,20 +629,20 @@ void CWinDirStatModel::OnCleanupDelete(const UINT id)
             hasRemoteItems ? IDS_OPERATION_CONFIRMATION :
             toTrashBin ? IDS_DELETE_WARNING : IDS_DELETE_WARNING_PERMANENT);
         m_deletionConfirming = true;
-        const auto result = CMessageBoxDlg::Show(warning, std::move(filePaths),
+        const auto [nID, isChecked] = CMessageBoxDlg::Show(warning, std::move(filePaths),
             Localization::Lookup(IDS_DONT_SHOW_AGAIN), false,
             MB_YESNO | MB_ICONWARNING | (toTrashBin ? 0u : MB_DEFBUTTON2),
             GetMainWindow(), { 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE),
             action, toTrashBin ? Icons::PaintDeleteBin : Icons::PaintDelete);
         m_deletionConfirming = false;
-        if (result.nID != IDYES)
+        if (nID != IDYES)
         {
             if (!m_deleting) FinishDeletions();
             return;
         }
 
         // Save off the deletion warning preference
-        showDeleteWarning = !result.isChecked;
+        showDeleteWarning = !isChecked;
     }
 
     // Clear active selections
@@ -839,10 +839,8 @@ bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Set
         Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING, GetMainWindow(),
         affectedPaths.empty() ? CSize{} : CSize{ 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE),
         operation);
-    if (nID != IDYES) return false;
 
-    prompt = !isChecked;
-    return true;
+    return nID == IDYES && (prompt = !isChecked, true);
 }
 
 void CWinDirStatModel::PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const CItem* item)
