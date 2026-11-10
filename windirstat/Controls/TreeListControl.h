@@ -140,6 +140,8 @@ protected:
     void CollapseItem(int i);
     void ExpandItem(int i, bool scroll = true);
     void ToggleExpansion(int i);
+    int MeasureExpandedWidth(CTreeListItem* parent);
+    void AutoShrinkColumn();
 
     //
     /////////////////////////////////////////////////////
@@ -149,6 +151,7 @@ protected:
     LOGICAL_FOCUS m_logicalFocus = static_cast<LOGICAL_FOCUS>(0);
     bool m_blockFirstColumnReorder = false;
     CMenu m_contextMenu; // Keep the menu alive until its queued WM_MENUCOMMAND is dispatched.
+    std::unordered_map<const CTreeListItem*, int> m_expandedWidths;
     inline static bool s_regroupedRows = false; // Set while a tree shows rows under parents of its own
 
 private:
