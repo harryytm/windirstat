@@ -142,6 +142,7 @@ protected:
     void ToggleExpansion(int i);
     int MeasureExpandedWidth(CTreeListItem* parent);
     void AutoShrinkColumn();
+    void AutoResizeProportionColumn(const CTreeListItem* contextItem, const std::vector<CWdsListItem*>& children, const bool checkShrink);
 
     //
     /////////////////////////////////////////////////////
