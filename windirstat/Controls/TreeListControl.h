@@ -111,6 +111,7 @@ public:
     bool SelectedItemCanToggle();
     void ToggleSelectedItem();
     void EmulateInteractiveSelection(const CTreeListItem* item);
+    void OnFontSizeChanged(int oldPercent, int newPercent) override;
 
     template <class T = CTreeListItem> std::vector<T*> GetAllSelected(bool visual = false)
     {
@@ -140,6 +141,8 @@ protected:
     void CollapseItem(int i);
     void ExpandItem(int i, bool scroll = true);
     void ToggleExpansion(int i);
+    int MeasureExpandedWidth(CTreeListItem* parent);
+    void AutoShrinkColumn();
     virtual int GetHardlinkSubitem() const { return -1; }
     virtual int GetDuplicateLinkSubitem() const { return -1; }
     virtual bool HasLinkAt(CPoint point) const { return HitTestHardlink(point) != nullptr || HitTestDuplicate(point) != nullptr; }
@@ -156,6 +159,7 @@ protected:
     LOGICAL_FOCUS m_logicalFocus = static_cast<LOGICAL_FOCUS>(0);
     bool m_blockFirstColumnReorder = false;
     CMenu m_contextMenu; // Keep the menu alive until its queued WM_MENUCOMMAND is dispatched.
+    std::unordered_map<const CTreeListItem*, int> m_expandedWidths;
     inline static bool s_regroupedRows = false; // Set while a tree shows rows under parents of its own
 
 private:
