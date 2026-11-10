@@ -148,6 +148,7 @@ protected:
     virtual bool HasLinkAt(CPoint point) const { return HitTestDuplicate(point) != nullptr; }
     CItem* HitTestItemFlag(CPoint point, int subitem, ITEMTYPE flag) const;
     CItem* HitTestDuplicate(CPoint point) const;
+    void AutoResizeProportionColumn(const CTreeListItem* contextItem, const std::vector<CWdsListItem*>& children, const bool checkShrink);
 
     //
     /////////////////////////////////////////////////////
