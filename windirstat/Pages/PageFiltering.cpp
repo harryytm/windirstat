@@ -8,6 +8,11 @@
 #include "Filtering.h"
 #include "PageFiltering.h"
 
+static int MaxFilteringAgeDays()
+{
+    return static_cast<int>(std::bit_cast<ULONGLONG>(CurrentSystemFileTime()) / 864'000'000'000ULL);
+}
+
 CPageFiltering::CPageFiltering(const bool refreshOnFilteringChange) :
     MessageTarget(IDD, L"IDS_PAGE_FILTERING_TITLE"),
     m_refreshOnFilteringChange(refreshOnFilteringChange)
@@ -39,7 +44,7 @@ void CPageFiltering::InitializePage()
     LoadBinds(FilterBindings);
 
     UpdateSizeLimit();
-    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, wds::maxFilteringAgeDays);
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, MaxFilteringAgeDays());
 
     // Initialize the tooltip control
     m_toolTip.Create(this);
@@ -96,9 +101,8 @@ std::optional<CPropertyPage::ValidationError> CPageFiltering::PrepareSettings()
     if (auto error = ReadSelection(IDC_FILTERING_MAX_AGE_COMPARISON, filteringMaxAgeComparison, 0, 1)) return error;
     const int maximumSize = static_cast<int>(std::min<ULONGLONG>(INT_MAX,
         ULLONG_MAX >> (10 * filteringSizeUnits)));
-    const int maximumAge = static_cast<int>(std::bit_cast<ULONGLONG>(CurrentSystemFileTime()) / 864'000'000'000ULL);
     if (auto error = ReadInteger(IDC_FILTERING_SIZE_MIN, filteringSizeMinimum, 0, maximumSize)) return error;
-    if (auto error = ReadInteger(IDC_FILTERING_MAX_AGE_DAYS, filteringMaxAgeDays, 0, maximumAge)) return error;
+    if (auto error = ReadInteger(IDC_FILTERING_MAX_AGE_DAYS, filteringMaxAgeDays, 0, MaxFilteringAgeDays())) return error;
     const bool filteringUseRegex = IsChecked(IDC_FILTERING_USE_REGEX);
     const auto patterns = ReadBinds(FilterBindings).value();
 

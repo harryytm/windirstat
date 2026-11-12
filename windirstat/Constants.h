@@ -53,7 +53,6 @@ namespace wds
     inline constexpr auto strShellVerbClsid = L"{2F25718A-11B5-424B-9079-1241A540A4AF}";
     inline constexpr std::wstring_view strAlpha{ L"ABCDEFGHIJKLMNOPQRSTUVWXYZ" };
     inline constexpr int alphaSize = std::ssize(strAlpha);
-    inline constexpr int maxFilteringAgeDays = (303 * 365) + (97 * 366); // 303 non-leap years + 97 leap years in a 400-year Gregorian cycle
 
     // Font name constants
     inline constexpr auto strFontSegoeUI = L"Segoe UI";
