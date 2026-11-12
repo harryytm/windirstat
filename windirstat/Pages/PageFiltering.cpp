@@ -8,6 +8,11 @@
 #include "Filtering.h"
 #include "PageFiltering.h"
 
+static int MaxFilteringAgeDays()
+{
+    return static_cast<int>(std::bit_cast<ULONGLONG>(CurrentSystemFileTime()) / 864'000'000'000ULL);
+}
+
 CPageFiltering::CPageFiltering(const bool refreshOnFilteringChange) :
     MessageTarget(IDD, L"IDS_PAGE_FILTERING_TITLE"),
     m_refreshOnFilteringChange(refreshOnFilteringChange)
@@ -40,7 +45,7 @@ void CPageFiltering::InitializePage()
     LoadBinds(FilterBindings);
 
     UpdateSizeLimit();
-    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, wds::maxFilteringAgeDays);
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, MaxFilteringAgeDays());
 
     // Initialize the tooltip control
     m_toolTip.Create(this);
