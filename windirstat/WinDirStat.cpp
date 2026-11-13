@@ -337,7 +337,7 @@ struct LaunchOptions
                 if (++i == argc) return false;
                 report.path = argv.get()[i];
                 if (report.path.empty() || report.path.starts_with(L'/') ||
-                    (report.path.starts_with(L'-') && !(report.IsExport() && report.path == L"-"))) return false;
+                    (report.path.starts_with(L'-') && !(report.IsExport() && IsStdoutPath(report.path)))) return false;
                 continue;
             }
 
@@ -418,7 +418,7 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
 
     // Elevate non-interactive operations before rejecting protected paths or applying changes.
     // A relaunch cannot inherit standard output, so a dash save continues without elevating.
-    if (autoElevate && ((hideApp && m_report.path != L"-") || options.legacyUninstall))
+    if (autoElevate && ((hideApp && !(m_report.IsExport() && IsStdoutPath(m_report.path))) || options.legacyUninstall))
         RunElevated(commandLine, hideApp);
 
     if (options.legacyUninstall)
@@ -529,6 +529,16 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     }
 
     return true;
+}
+
+bool CDirStatApp::IsQuietSave() const noexcept
+{
+    return m_report.IsExport();
+}
+
+bool CDirStatApp::IsStdout() const noexcept
+{
+    return m_report.IsExport() && IsStdoutPath(m_report.path);
 }
 
 void CDirStatApp::OnAppAbout()

@@ -34,6 +34,8 @@ public:
     ~CDirStatApp() override;
     bool InitInstance(const wchar_t* commandLine, int showCommand);
     CMainFrame* GetMainFrame() const { return m_mainFrame.get(); }
+    bool IsQuietSave() const noexcept;
+    bool IsStdout() const noexcept;
 
     static bool InPortableMode();
     static bool IsForcedPortableMode();
