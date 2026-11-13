@@ -12,11 +12,6 @@
 #include <fcntl.h>
 #include <io.h>
 
-static bool IsJsonPath(const std::wstring& path)
-{
-    return path.size() >= 5 && _wcsicmp(path.c_str() + path.size() - 5, L".json") == 0;
-}
-
 // Convert report text without initializing bytes that the converter will overwrite.
 static std::string WideToUtf8(const std::wstring_view text)
 {
@@ -568,13 +563,17 @@ static constexpr size_t ReportBufferSize = 64 * 1024;
 
 static bool SaveReport(const std::wstring& path, const auto writeCsv, const auto writeJson, const auto&... args)
 {
-    // A dash streams CSV directly to the caller.
-    if (path == L"-")
+    const auto write = IsJsonPath(path) ? writeJson : writeCsv;
+
+    // Stream directly to stdout when requested.
+    if (IsStdoutPath(path))
     {
+        if (const HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE); hOut == nullptr || hOut == INVALID_HANDLE_VALUE)
+            AttachConsole(ATTACH_PARENT_PROCESS);
         const int fd = _fileno(stdout);
         if (fd < 0 || _setmode(fd, _O_BINARY) == -1) return false;
         std::ofstream out(stdout);
-        return writeCsv(out, args...);
+        return write(out, args...);
     }
 
     // Publish only a fully written and closed report. Close the stream before cleaning up a failed save.
@@ -585,7 +584,6 @@ static bool SaveReport(const std::wstring& path, const auto writeCsv, const auto
     if (!out.is_open()) return false;
     cleanup = temporary.c_str();
 
-    const auto write = IsJsonPath(path) ? writeJson : writeCsv;
     if (!write(out, args...)) return false;
     out.close();
     if (!out || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
@@ -599,7 +597,11 @@ static bool FlushReportBuffer(std::ofstream& outf, std::string& buffer, const bo
     if (buffer.size() < ReportBufferSize && !finish) return true;
     outf.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
     buffer.clear();
-    if (finish) outf.flush();
+
+    if (finish) {
+        outf.flush();
+        fflush(stdout);
+    }
     return outf.good();
 }
 
