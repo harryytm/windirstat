@@ -273,6 +273,7 @@ struct LaunchOptions
     std::wstring targets;
     bool invalidPath = false;
     bool legacyUninstall = false;
+    bool help = false;
 
     bool Parse(const wchar_t* commandLine, CDirStatApp::ReportCommand& report)
     {
@@ -292,6 +293,11 @@ struct LaunchOptions
                 if (flag == L"legacyuninstall")
                 {
                     legacyUninstall = true;
+                    return argc == 2;
+                }
+                if (flag == L"help")
+                {
+                    help = true;
                     return argc == 2;
                 }
                 if (flag == L"saveto") report.id = ID_SAVE_RESULTS;
@@ -337,6 +343,51 @@ struct LaunchOptions
     }
 };
 
+static void PrintCommandLineHelp()
+{
+    ConsoleOutput out;
+    if (!out.Open()) return;
+
+    std::wstring version = CAboutDlg::GetAppVersion();
+    if (const size_t pos = version.find(L'\n'); pos != std::wstring::npos)
+        version.replace(pos, 1, L"\r\n");
+
+    out.ClearLine();
+    out.PrintLine(L"{}", version);
+    out.PrintLine();
+    out.PrintLine(L"USAGE:");
+    out.PrintLine(L"    WinDirStat.exe [targets | -loadfrom <file> | -legacyuninstall | -help |");
+    out.PrintLine(L"                    -saveto <output> <targets> |");
+    out.PrintLine(L"                    -savedupesto <output> <targets> |");
+    out.PrintLine(L"                    -savepermsto <output> <targets>]");
+    out.PrintLine();
+    out.PrintLine(L"    Arguments:");
+    out.PrintLine(L"        targets             Scan paths separated by '|' (folder, drive, URI,");
+    out.PrintLine(L"                            or MTP device path).");
+    out.PrintLine(L"        file                Path to a saved CSV or JSON scan results file.");
+    out.PrintLine(L"        output              Target .csv/.json file path, or '-', 'stdout',");
+    out.PrintLine(L"                            'stdout-csv', or 'stdout-json'.");
+    out.PrintLine();
+    out.PrintLine(L"    Options:");
+    out.PrintLine(L"        -help               Display this help message.");
+    out.PrintLine(L"        -saveto             Export scan results silently to output.");
+    out.PrintLine(L"        -savedupesto        Export duplicate files silently to output.");
+    out.PrintLine(L"        -savepermsto        Export permissions silently to output.");
+    out.PrintLine(L"        -loadfrom           Open a saved CSV or JSON scan results file.");
+    out.PrintLine(L"        -legacyuninstall    Stop running instances and remove legacy installs.");
+    out.PrintLine();
+    out.PrintLine(L"    Examples:");
+    out.PrintLine(L"        > WinDirStat.exe \"C:\\|D:\\Projects\"");
+    out.PrintLine(L"          Scan two local folders in the graphical interface.");
+    out.PrintLine(L"        > WinDirStat.exe -saveto report.json C:\\");
+    out.PrintLine(L"          Silently scan C:\\ and save results as JSON.");
+    out.PrintLine(L"        > WinDirStat.exe -savedupesto stdout-csv D:\\");
+    out.PrintLine(L"          Silently scan D:\\ and write duplicate files as CSV to stdout.");
+    out.PrintLine();
+    out.PrintLine(L"    Flags accept '-' or '/' prefixes and are case-insensitive.");
+    out.Close(true);
+}
+
 bool CDirStatApp::InitInstance()
 {
     // Restrict DLL search to System32 — prevents DLL hijacking from CWD or PATH
@@ -380,6 +431,7 @@ bool CDirStatApp::InitInstance()
 
     LaunchOptions options;
     if (!options.Parse(m_lpCmdLine, m_report)) ExitProcess(1);
+    if (options.help) { PrintCommandLineHelp(); ExitProcess(0); }
 
     const bool hideApp = m_report.IsExport();
     const bool autoElevate = IsElevationAvailable() && COptions::AutoElevate && !COptions::ShowElevationPrompt;
