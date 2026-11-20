@@ -383,7 +383,6 @@ std::vector<std::wstring> CFiltering::CompileFilters()
 
     // Only directory inclusions supply anchors for descending into unmatched parents.
     enum class Target { File, Directory, IncludedDirectory };
-    const bool useRegex = COptions::FilteringUseRegex;
     const auto compile = [&](const std::wstring_view text, std::vector<std::wregex>& patterns,
         const Target target, const std::wstring_view sectionId)
     {
@@ -398,7 +397,7 @@ std::vector<std::wstring> CFiltering::CompileFilters()
             bool tokenUseRegex = false;
             try
             {
-                tokenUseRegex = PrepareFilterToken(token, useRegex, target != Target::File);
+                tokenUseRegex = PrepareFilterToken(token, false, target != Target::File);
                 if (token.empty()) continue;
                 patterns.push_back(CompilePattern(token, tokenUseRegex, target != Target::File));
             }
