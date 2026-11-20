@@ -59,6 +59,32 @@ static constexpr std::wstring_view RegexErrorDetail(const std::regex_constants::
     }
 }
 
+static bool PrepareFilterToken(std::wstring& token, const bool defaultUseRegex, const bool pathFilter)
+{
+    static constexpr std::wstring_view regexPrefix = L"regex::";
+    if (const auto first = token.find_first_not_of(L' '); first == std::wstring::npos)
+    {
+        token.clear();
+        return defaultUseRegex;
+    }
+    else if (first > 0) token.erase(0, first);
+    while (!token.empty() && token.back() == L'\r') token.pop_back();
+
+    const bool explicitRegex = token.starts_with(regexPrefix);
+    if (explicitRegex)
+    {
+        token.erase(0, regexPrefix.size());
+        if (token.empty()) throw FilterSyntaxError{ IDS_PAGE_FILTERING_ERROR_EMPTY_VALUE };
+    }
+
+    const bool useRegex = explicitRegex || defaultUseRegex;
+    if (!useRegex)
+    {
+        while (!token.empty() && (token.back() == L' ' || (pathFilter && token.back() == L'\\'))) token.pop_back();
+    }
+    return useRegex;
+}
+
 bool CFiltering::MatchesAny(const std::wstring_view value, const std::vector<Pattern>& patterns)
 {
     for (const auto& pattern : patterns)
@@ -196,12 +222,14 @@ std::vector<CFiltering::FilterError> CFiltering::ValidateFilters(
     for (const auto& line : std::views::split(text, L'\n'))
     {
         ++lineNumber;
-        std::wstring_view rawToken(line);
-        std::wstring_view pattern = rawToken;
-        while (pattern.starts_with(L' ')) pattern.remove_prefix(1);
-        pattern = pattern.substr(0, pattern.find_last_not_of(L" \r\\") + 1);
-        if (pattern.empty()) continue;
-        try { CompilePattern(pattern, useRegex, pathFilter); }
+        const std::wstring_view rawToken(line);
+        std::wstring token(rawToken);
+        try
+        {
+            const bool tokenUseRegex = PrepareFilterToken(token, useRegex, pathFilter);
+            if (token.empty()) continue;
+            CompilePattern(token, tokenUseRegex, pathFilter);
+        }
         catch (const FilterSyntaxError& e) { errors.push_back({ lineNumber, std::wstring(rawToken), Localization::Lookup(e.detailKey) }); }
         catch (const std::regex_error& e) { errors.push_back({ lineNumber, std::wstring(rawToken), Localization::Lookup(RegexErrorDetail(e.code())) }); }
     }
@@ -236,15 +264,15 @@ std::vector<std::wstring> CFiltering::CompileFilters()
         for (const auto& line : std::views::split(text, L'\n'))
         {
             ++lineNumber;
-            std::wstring_view rawToken(line);
-            std::wstring_view token = rawToken;
-            while (token.starts_with(L' ')) token.remove_prefix(1);
-            token = token.substr(0, token.find_last_not_of(L" \r\\") + 1);
-            if (token.empty()) continue;
+            const std::wstring_view rawToken(line);
+            std::wstring token(rawToken);
+            bool tokenUseRegex = false;
             try
             {
-                Pattern pattern{ CompilePattern(token, useRegex, target != Target::File) };
-                if (!useRegex && target == Target::File)
+                tokenUseRegex = PrepareFilterToken(token, useRegex, target != Target::File);
+                if (token.empty()) continue;
+                Pattern pattern{ CompilePattern(token, tokenUseRegex, target != Target::File) };
+                if (!tokenUseRegex && target == Target::File)
                 {
                     const auto literal = [](wchar_t c) { return c < 128 && std::iswalnum(c) ? AsciiLower(c) : L'\0'; };
                     pattern.first = literal(token.front());
@@ -266,14 +294,15 @@ std::vector<std::wstring> CFiltering::CompileFilters()
             }
             if (target != Target::IncludedDirectory) continue;
 
-            IncludeDirsAnchors.push_back(useRegex ? ExtractIncludeAnchor(NormalizePathRegex(token), true) :
+            IncludeDirsAnchors.push_back(tokenUseRegex ? ExtractIncludeAnchor(NormalizePathRegex(token), true) :
                 ExtractIncludeAnchor(token, false));
-            if (!useRegex || !IncludeDirsMatchDescendants) continue;
+            if (!tokenUseRegex || !IncludeDirsMatchDescendants) continue;
 
             // Remote separators and end or lookahead assertions can depend on the appended filename.
-            if (HasUnescapedTrailingDollar(token)) token.remove_suffix(1);
-            IncludeDirsMatchDescendants = !IsRemotePattern(token) && !token.contains(L'$') &&
-                !token.contains(L"(?=") && !token.contains(L"(?!");
+            std::wstring_view expression(token);
+            if (HasUnescapedTrailingDollar(expression)) expression.remove_suffix(1);
+            IncludeDirsMatchDescendants = !IsRemotePattern(expression) && !expression.contains(L'$') &&
+                !expression.contains(L"(?=") && !expression.contains(L"(?!");
         }
     };
     compile(COptions::FilteringExcludeDirs.Obj(), ExcludeDirsRegex, Target::Directory, IDS_PAGE_FILTERING_EXCLUDE_DIRS);
