@@ -227,7 +227,7 @@ void CWinDirStatModel::OnFilterExcludeItem()
 
         // Regex filters must read the selected name literally.
         value = EscapeGlobLiteral(value);
-        if (COptions::FilteringUseRegex) value = GlobToRegex(value);
+        if (COptions::FilteringUseRegex) value = L"regex::" + GlobToRegex(value);
         std::wstring& current = isFile ?
             COptions::FilteringExcludeFiles.Obj() : COptions::FilteringExcludeDirs.Obj();
         if (!current.empty() && current.back() != L'\n') current += L"\r\n";
