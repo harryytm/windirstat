@@ -386,7 +386,7 @@ void CExtensionListControl::OnExcludeExtension() const
 
     // Store the extension in the active filter syntax.
     auto pattern = L"*" + EscapeGlobLiteral(row->GetExtension());
-    if (COptions::FilteringUseRegex) pattern = GlobToRegex(pattern);
+    if (COptions::FilteringUseRegex) pattern = L"regex::" + GlobToRegex(pattern);
 
     CWinDirStatModel::Get()->StopScanningEngine();
     std::wstring& current = COptions::FilteringExcludeFiles.Obj();
