@@ -60,7 +60,7 @@ void CListCtrl::SyncDragScrollTimer(const int delta)
     }
 }
 
-bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags)
+bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags, const bool toggleMode)
 {
     if ((GetStyle() & LVS_SINGLESEL) != 0 || row < 0 || row >= GetItemCount()) return false;
 
@@ -87,7 +87,7 @@ bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags)
         m_dragAdditive = ctrl;
         m_dragInvert = false;
     }
-    else if (ctrl)
+    else if (ctrl || toggleMode)
     {
         const bool wasSelected = (GetItemState(row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
         const bool target = !wasSelected;

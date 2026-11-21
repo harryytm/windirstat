@@ -211,7 +211,7 @@ class CListCtrl : public MessageTarget<CListCtrl, CWnd>
 {
 public:
     bool IsDragSelecting() const { return m_dragAnchor >= 0; }
-    bool BeginDragSelect(int row, UINT nFlags);
+    bool BeginDragSelect(int row, UINT nFlags, bool toggleMode = false);
     void EndDragSelect();
     static std::span<const RouteEntry> Routes();
 

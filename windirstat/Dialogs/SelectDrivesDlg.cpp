@@ -484,7 +484,8 @@ namespace
         COL_DRIVES_TOTAL,
         COL_DRIVES_FREE,
         COL_DRIVES_GRAPH,
-        COL_DRIVES_PERCENT_USED
+        COL_DRIVES_PERCENT_USED,
+        COL_DRIVES_CHECK
     };
 
     // Stopped distributions and volumes without reported capacity have no usage data.
@@ -596,6 +597,7 @@ int CDriveItem::Compare(const CWdsListItem* baseOther, const int subitem) const
         case COL_DRIVES_FREE: return usignum(m_freeBytes, other->m_freeBytes);
         case COL_DRIVES_GRAPH:
         case COL_DRIVES_PERCENT_USED: return signum(m_used - other->m_used);
+        case COL_DRIVES_CHECK: return 0;
         default: assert(false);
     }
 
@@ -607,6 +609,24 @@ bool CDriveItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT s
     if (subitem == COL_DRIVES_NAME)
     {
         DrawLabel(m_driveList, pdc, rc, state, width, focusLeft);
+        return true;
+    }
+
+    if (subitem == COL_DRIVES_CHECK)
+    {
+        if (width != nullptr)
+        {
+            *width = m_driveList->IsMultiSelect() ? m_driveList->ScaleForDpi(24) : 0;
+            return true;
+        }
+        if (m_driveList->IsMultiSelect() && rc.Width() > 0)
+        {
+            const SIZE sz = GetCheckGlyphSize(m_driveList->Handle(), *pdc);
+            const int x = rc.left + (rc.Width() - sz.cx) / 2;
+            const int y = rc.top + (rc.Height() - sz.cy) / 2;
+            DrawCheckGlyph(m_driveList->Handle(), *pdc, CRect(x, y, x + sz.cx, y + sz.cy),
+                (state & ODS_SELECTED) != 0 ? BST_CHECKED : BST_UNCHECKED);
+        }
         return true;
     }
 
@@ -642,6 +662,8 @@ std::wstring CDriveItem::GetText(const int subitem) const
             break;
         case COL_DRIVES_PERCENT_USED:
             if (m_success && !IsSUBSTed()) return FormatDouble(m_used * 100) + L"%";
+            break;
+        case COL_DRIVES_CHECK:
             break;
         default:
             assert(false);
@@ -685,6 +707,197 @@ void CDrivesList::OnDoubleClick(NMHDR* /*pNMHDR*/, LRESULT* pResult)
     SetItemState(i, selection, selection);
 
     (void) GetParent().SendMessage(WM_WDS_SELECT_DRIVES_OK);
+}
+
+bool CDrivesList::IsMultiSelect() const
+{
+    return GetParent().IsChecked(IDC_MULTI_SELECT_CHECKBOX);
+}
+
+int CDrivesList::CheckColumn() const
+{
+    return SubItemToColumn(COL_DRIVES_CHECK);
+}
+
+void CDrivesList::SyncMultiSelectColumn()
+{
+    const int checkCol = CheckColumn();
+    const int nameCol = SubItemToColumn(COL_DRIVES_NAME);
+    if (checkCol < 0 || nameCol < 0) return;
+
+    // Pin the checkbox column at display position 0.
+    std::vector<int> order(static_cast<size_t>(GetHeader().GetItemCount()));
+    GetColumnOrder(order);
+    std::erase(order, checkCol);
+    order.insert(order.begin(), checkCol);
+    SetColumnOrder(order);
+
+    const bool multiSelect = IsMultiSelect();
+    const int targetWidth = multiSelect ? ScaleForDpi(24) : 0;
+    const ScopedValue updating(m_updatingCheckColumn, true);
+    COptions::SetColumnVisible(*m_columnVisibility, COL_DRIVES_CHECK, multiSelect);
+
+    LVCOLUMN colInfo{ .mask = LVCF_FMT };
+    const bool hasColInfo = GetColumn(checkCol, &colInfo);
+    if (hasColInfo)
+    {
+        colInfo.fmt &= ~LVCFMT_FIXED_WIDTH;
+        SetColumn(checkCol, &colInfo);
+    }
+    SetColumnWidth(checkCol, targetWidth);
+    if (hasColInfo)
+    {
+        colInfo.fmt |= LVCFMT_FIXED_WIDTH;
+        SetColumn(checkCol, &colInfo);
+    }
+
+    if (multiSelect && m_borrowedNameWidth == 0)
+    {
+        const int currentName = GetColumnWidth(nameCol);
+        m_borrowedNameWidth = std::max(0, std::min(targetWidth, currentName - ScaleForDpi(40)));
+        if (m_borrowedNameWidth > 0) SetColumnWidth(nameCol, currentName - m_borrowedNameWidth);
+    }
+    else if (!multiSelect && m_borrowedNameWidth > 0)
+    {
+        SetColumnWidth(nameCol, GetColumnWidth(nameCol) + std::exchange(m_borrowedNameWidth, 0));
+    }
+
+    Invalidate();
+    GetHeader().Invalidate();
+}
+
+void CDrivesList::SavePersistentAttributes() const
+{
+    CWdsListControl::SavePersistentAttributes();
+    if (m_borrowedNameWidth <= 0) return;
+
+    if (const int nameCol = SubItemToColumn(COL_DRIVES_NAME);
+        nameCol >= 0 && nameCol < static_cast<int>(m_columnWidths->size()))
+        (*m_columnWidths)[nameCol] += m_borrowedNameWidth;
+}
+
+void CDrivesList::OnHeaderBeginTrack(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (reinterpret_cast<LPNMHEADER>(pNMHDR)->iItem == CheckColumn()) { *pResult = TRUE; return; }
+    CWdsListControl::OnHdnBeginTrack(pNMHDR, pResult);
+}
+
+void CDrivesList::OnHeaderDividerDblClick(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (reinterpret_cast<LPNMHEADER>(pNMHDR)->iItem == CheckColumn()) { *pResult = TRUE; return; }
+    CWdsListControl::OnHdnDividerdblclick(pNMHDR, pResult);
+}
+
+void CDrivesList::OnHeaderItemChanging(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    const auto* header = reinterpret_cast<LPNMHEADER>(pNMHDR);
+    if (header->iItem == CheckColumn() && !m_updatingCheckColumn &&
+        header->pitem != nullptr && (header->pitem->mask & HDI_WIDTH) != 0)
+    {
+        *pResult = TRUE;
+        return;
+    }
+    CWdsListControl::OnHdnItemchanging(pNMHDR, pResult);
+}
+
+void CDrivesList::OnHeaderBeginDrag(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (reinterpret_cast<LPNMHEADER>(pNMHDR)->iItem == CheckColumn())
+    {
+        *pResult = TRUE;
+        return;
+    }
+    *pResult = CallDefaultHandler();
+}
+
+void CDrivesList::OnHeaderEndDrag(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    const auto* header = reinterpret_cast<LPNMHEADER>(pNMHDR);
+    if (IsMultiSelect() && header->pitem != nullptr &&
+        (header->pitem->mask & HDI_ORDER) != 0 && header->pitem->iOrder == 0)
+    {
+        *pResult = TRUE;
+        return;
+    }
+    *pResult = CallDefaultHandler();
+}
+
+void CDrivesList::OnHeaderItemClick(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (reinterpret_cast<LPNMHEADER>(pNMHDR)->iItem == CheckColumn())
+    {
+        *pResult = FALSE;
+        if (IsMultiSelect() && GetItemCount() > 0)
+        {
+            const bool selectAll = std::cmp_less(GetSelectedCount(), GetItemCount());
+            SetItemState(-1, selectAll ? LVIS_SELECTED : 0, LVIS_SELECTED);
+            GetHeader().Invalidate();
+        }
+        return;
+    }
+    CWdsListControl::OnHdnItemClick(pNMHDR, pResult);
+}
+
+void CDrivesList::OnHeaderCustomDraw(NMHDR* pNMHDR, LRESULT* pResult) const
+{
+    if (pNMHDR->hwndFrom != GetHeader().Handle() || !IsMultiSelect())
+    {
+        CWdsListControl::OnCustomDraw(pNMHDR, pResult);
+        return;
+    }
+
+    const auto* cd = reinterpret_cast<NMCUSTOMDRAW*>(pNMHDR);
+    if (cd->dwDrawStage == CDDS_PREPAINT)
+    {
+        *pResult = CDRF_NOTIFYITEMDRAW;
+    }
+    else if (cd->dwDrawStage == CDDS_ITEMPREPAINT)
+    {
+        if (DarkMode::IsDarkModeActive())
+            ::SetTextColor(cd->hdc, DarkMode::SystemColor(COLOR_BTNTEXT));
+        *pResult = static_cast<int>(cd->dwItemSpec) == CheckColumn() ? CDRF_NOTIFYPOSTPAINT : CDRF_DODEFAULT;
+    }
+    else if (cd->dwDrawStage == CDDS_ITEMPOSTPAINT &&
+        static_cast<int>(cd->dwItemSpec) == CheckColumn() && cd->rc.right > cd->rc.left)
+    {
+        const int total = GetItemCount();
+        const int selected = GetSelectedCount();
+        const int checkState = total == 0 || selected == 0 ? BST_UNCHECKED :
+            (selected >= total ? BST_CHECKED : BST_INDETERMINATE);
+        const CRect rc(cd->rc);
+        const SIZE sz = GetCheckGlyphSize(GetHeader().Handle(), cd->hdc);
+        const int x = rc.left + (rc.Width() - sz.cx) / 2;
+        const int y = rc.top + (rc.Height() - sz.cy) / 2;
+        DrawCheckGlyph(GetHeader().Handle(), cd->hdc, CRect(x, y, x + sz.cx, y + sz.cy), checkState);
+        *pResult = CDRF_DODEFAULT;
+    }
+    else
+    {
+        *pResult = CDRF_DODEFAULT;
+    }
+}
+
+void CDrivesList::OnLButtonDown(const UINT nFlags, const CPoint point)
+{
+    if (IsMultiSelect() && (nFlags & MK_SHIFT) == 0)
+    {
+        if (const int i = HitTest(point); i >= 0)
+        {
+            BeginDragSelect(i, nFlags, true);
+            GetHeader().Invalidate();
+        }
+        else
+        {
+            SetFocus();
+        }
+        return;
+    }
+    if (CurrentMessage().message == WM_LBUTTONDBLCLK)
+    {
+        CallDefaultHandler();
+        return;
+    }
+    CListCtrl::OnLButtonDown(nFlags, point);
 }
 
 void CDrivesList::OnLvnDeleteItem(NMHDR* pNMHDR, LRESULT* pResult) const
@@ -815,12 +1028,14 @@ bool CSelectDrivesDlg::OnInitDialog()
     // Restore local scan preferences.
     SetChecked(IDC_SCAN_DUPLICATES, COptions::ScanForDuplicates);
     SetChecked(IDC_FAST_SCAN_CHECKBOX, COptions::UseFastScanEngine);
+    SetChecked(IDC_MULTI_SELECT_CHECKBOX, COptions::UseMultiSelect);
     SetActiveRadio(IDC_RADIO_TARGET_DRIVES_ALL + COptions::SelectDrivesRadio);
 
     ModifyStyle(0, WS_CLIPCHILDREN);
 
     for (const int id : { IDOK, IDCANCEL }) m_layout.AddControl(id, 1, 1, 0, 0);
     m_layout.AddControl(IDC_TARGET_DRIVES_LIST, 0, 0, 1, 1);
+    m_layout.AddControl(IDC_MULTI_SELECT_CHECKBOX, 1, 1, 0, 0);
     m_layout.AddControl(IDC_RADIO_TARGET_DRIVES_ALL, 0, 0, 1, 0);
     m_layout.AddControl(IDC_RADIO_TARGET_DRIVES_SUBSET, 0, 0, 1, 0);
     m_layout.AddControl(IDC_RADIO_TARGET_FOLDER, 0, 1, 0, 0);
@@ -855,8 +1070,10 @@ bool CSelectDrivesDlg::OnInitDialog()
         LVCFMT_LEFT, ScaleForDpi(100), COL_DRIVES_GRAPH);
     m_driveList.InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_USED_TOTAL),
         LVCFMT_RIGHT, ScaleForDpi(75), COL_DRIVES_PERCENT_USED);
+    m_driveList.InsertColumn(CHAR_MAX, L"", LVCFMT_LEFT | LVCFMT_FIXED_WIDTH, 0, COL_DRIVES_CHECK);
 
-    m_driveList.OnColumnsInserted();
+    m_driveList.OnColumnsInserted({}, { COL_DRIVES_CHECK });
+    m_driveList.SyncMultiSelectColumn();
 
     // Restore local folder history independently of cloud selections.
     for (const auto& folder : COptions::SelectDrivesFolder.Obj())
@@ -1027,6 +1244,7 @@ bool CSelectDrivesDlg::SaveSelection()
     COptions::SelectDrivesDrives.Obj() = std::move(selectedDrives);
     COptions::ScanForDuplicates = IsChecked(IDC_SCAN_DUPLICATES);
     COptions::UseFastScanEngine = IsChecked(IDC_FAST_SCAN_CHECKBOX);
+    COptions::UseMultiSelect = IsChecked(IDC_MULTI_SELECT_CHECKBOX);
     return true;
 }
 
@@ -1121,6 +1339,13 @@ void CSelectDrivesDlg::OnLvnItemChangedDrives(NMHDR* /*pNMHDR*/, LRESULT* pResul
 
     SetActiveRadio(IDC_RADIO_TARGET_DRIVES_SUBSET);
     UpdateButtons();
+    if (m_driveList.IsMultiSelect()) m_driveList.GetHeader().Invalidate();
+}
+
+void CSelectDrivesDlg::OnBnClickedMultiSelectCheckbox()
+{
+    m_driveList.SyncMultiSelectColumn();
+    UpdateButtons();
 }
 
 void CSelectDrivesDlg::OnBnClickedUpdateButtons()
@@ -1193,7 +1418,7 @@ bool CSelectDrivesDlg::PreprocessMessage(MSG* pMsg)
 
     // Toggle the highlighted history entry on Ctrl+Enter without submitting the dialog
     else if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN &&
-        IsKeyDown(VK_CONTROL) &&
+        IsBrowseFolderMultiSelect() &&
         (pMsg->hwnd == m_browseList.Handle() || ::GetParent(pMsg->hwnd) == m_browseList.Handle()) &&
         m_browseList.SendMessage(CB_GETDROPPEDSTATE) != 0)
     {
@@ -1378,7 +1603,7 @@ bool CSelectDrivesDlg::HandleBrowseDragMessage(const HWND window, const UINT mes
         return true;
     }
 
-    if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) && IsKeyDown(VK_CONTROL))
+    if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) && IsBrowseFolderMultiSelect())
     {
         RECT clientRect{};
         ::GetClientRect(window, &clientRect);
@@ -1418,7 +1643,7 @@ bool CSelectDrivesDlg::HandleBrowseDragMessage(const HWND window, const UINT mes
             EndBrowseDragSelect();
             return true;
         }
-        if (IsKeyDown(VK_CONTROL))
+        if (IsBrowseFolderMultiSelect())
         {
             RECT clientRect{};
             ::GetClientRect(window, &clientRect);
@@ -1640,7 +1865,7 @@ void CSelectDrivesDlg::ToggleBrowseFolderSelection(const int selection, const bo
 void CSelectDrivesDlg::OnSelendokBrowseFolder()
 {
     const auto previous = std::exchange(m_browseTextBeforeDropdown, std::nullopt);
-    if (!previous || previous->empty() || !IsKeyDown(VK_CONTROL)) return;
+    if (!previous || previous->empty() || !IsBrowseFolderMultiSelect()) return;
 
     ToggleBrowseFolderSelection(m_browseList.GetCurSel(), true, *previous);
 }
