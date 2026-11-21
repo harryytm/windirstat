@@ -227,6 +227,7 @@
 #define IDC_REMOTE_TARGET               1203
 #define IDC_SCAN_WSL_DISKS              1204
 #define IDC_GROUPFILES                  1205
+#define IDC_MULTI_SELECT_CHECKBOX       1206
 #define IDC_SCAN_ARCHIVES               1207
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
