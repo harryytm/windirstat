@@ -8,11 +8,6 @@
 #include "Filtering.h"
 #include "PageFiltering.h"
 
-static int MaxFilteringAgeDays()
-{
-    return static_cast<int>(std::bit_cast<ULONGLONG>(CurrentSystemFileTime()) / 864'000'000'000ULL);
-}
-
 CPageFiltering::CPageFiltering(const bool refreshOnFilteringChange) :
     MessageTarget(IDD, L"IDS_PAGE_FILTERING_TITLE"),
     m_refreshOnFilteringChange(refreshOnFilteringChange)
@@ -45,7 +40,7 @@ void CPageFiltering::InitializePage()
     LoadBinds(FilterBindings);
 
     UpdateSizeLimit();
-    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, MaxFilteringAgeDays());
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_MAX_AGE_DAYS), 0, CFiltering::MaximumAgeDays());
 
     // Initialize the tooltip control
     m_toolTip.Create(this);
@@ -152,9 +147,8 @@ void CPageFiltering::BeforeApply()
 
 void CPageFiltering::UpdateSizeLimit()
 {
-    const int unit = std::clamp(m_ctlFilteringSizeUnits.GetCurSel(), 0, 4);
-    const ULONGLONG maximumSize = std::min<ULONGLONG>(INT_MAX, ULLONG_MAX >> (10 * unit));
-    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_SIZE_MIN), 0, maximumSize);
+    NumericInputLimiter::Attach(GetDlgItem(IDC_FILTERING_SIZE_MIN), 0,
+        CFiltering::MaximumSize(m_ctlFilteringSizeUnits.GetCurSel()));
 }
 
 void CPageFiltering::OnSettingChanged()

@@ -1246,54 +1246,168 @@ struct NumericInputLimiter::SubclassData
     ULONGLONG min = 0;
     ULONGLONG max = 0;
     size_t maxLen = 0;
-    UINT delay = 0;
+    std::optional<UINT> delay;
     UINT_PTR timerId = 0;
     bool allowEmpty = false;
-    std::wstring textBuffer;
-
-    SubclassData(const ULONGLONG minVal, const ULONGLONG maxVal, const size_t maxLenVal, const UINT delayVal, const UINT_PTR timerIdVal, const bool allowEmptyVal)
-        : min(minVal), max(maxVal), maxLen(maxLenVal), delay(delayVal), timerId(timerIdVal), allowEmpty(allowEmptyVal)
-    {
-        textBuffer.reserve(24);
-    }
+    bool inEnforce = false;
 };
 
-void NumericInputLimiter::Attach(const WindowRef wnd, const ULONGLONG min, const ULONGLONG max, const bool allowEmpty, const std::optional<UINT> delay)
+static size_t CountDigits(ULONGLONG number) noexcept
 {
-    assert(wnd.m_hWnd != nullptr && (wnd.GetStyle() & ES_NUMBER));
-    if (!wnd.m_hWnd || !(wnd.GetStyle() & ES_NUMBER)) return;
+    size_t digits = 1;
+    for (; number >= 10; number /= 10) ++digits;
+    return digits;
+}
 
-    constexpr auto countDigits = [](ULONGLONG number) noexcept -> size_t
+static void StopLimiterTimer(const HWND hWnd, UINT_PTR& timerId) noexcept
+{
+    if (const auto id = std::exchange(timerId, 0)) KillTimer(hWnd, id);
+}
+
+static bool TryParseUnsigned(const std::wstring_view text, ULONGLONG& value, bool& overflow) noexcept
+{
+    value = 0;
+    overflow = false;
+    constexpr ULONGLONG maxVal = std::numeric_limits<ULONGLONG>::max();
+    for (const wchar_t ch : text)
     {
-        size_t digits = 1;
-        for (; number >= 10; number /= 10) ++digits;
-        return digits;
-    };
+        if (ch < L'0' || ch > L'9') return false;
+        const ULONGLONG digit = static_cast<ULONGLONG>(ch - L'0');
+        if (value > (maxVal - digit) / 10)
+            overflow = true;
+        else
+            value = value * 10 + digit;
+    }
+    return true;
+}
+
+static bool IsClipboardPasteNumeric(const HWND hWnd) noexcept
+{
+    if (!OpenClipboard(hWnd)) return true;
+
+    bool valid = true;
+    if (const HANDLE handle = GetClipboardData(CF_UNICODETEXT))
+    {
+        if (const auto* text = static_cast<const wchar_t*>(GlobalLock(handle)))
+        {
+            // Single-line EDIT controls truncate pasted text at the first CR/LF.
+            for (; *text != L'\0' && *text != L'\r' && *text != L'\n'; ++text)
+            {
+                if (*text < L'0' || *text > L'9')
+                {
+                    valid = false;
+                    break;
+                }
+            }
+            GlobalUnlock(handle);
+        }
+    }
+    CloseClipboard();
+    return valid;
+}
+
+void NumericInputLimiter::Attach(WindowRef wnd, const ULONGLONG min, const ULONGLONG max, const bool allowEmpty, const std::optional<UINT> delay)
+{
+    const HWND hWnd = wnd.Handle();
+    assert(hWnd != nullptr && IsWindowClass(hWnd, WC_EDIT) && min <= max);
+    if (hWnd == nullptr || !IsWindowClass(hWnd, WC_EDIT) || min > max) return;
+    if (!(wnd.GetStyle() & ES_NUMBER)) wnd.ModifyStyle(0, ES_NUMBER);
 
     DWORD_PTR refData = 0;
-    const UINT effectiveDelay = delay.value_or(COptions::LimitNumericInputDelay.Obj());
-    if (GetWindowSubclass(wnd.m_hWnd, &NumericInputLimiter::SubclassProc, NumericInputLimiter::SubclassId, &refData) && refData != 0)
+    if (GetWindowSubclass(hWnd, &SubclassProc, SubclassId, &refData) && refData != 0)
     {
         auto* const existingData = reinterpret_cast<SubclassData*>(refData);
-        existingData->delay = effectiveDelay;
-        const bool allowEmptyChanged = (existingData->allowEmpty != allowEmpty);
+        existingData->delay = delay;
+        const bool changed = existingData->min != min || existingData->max != max || existingData->allowEmpty != allowEmpty;
+        existingData->min = min;
+        existingData->max = max;
+        existingData->maxLen = CountDigits(max);
         existingData->allowEmpty = allowEmpty;
-        if (existingData->min != min || existingData->max != max || allowEmptyChanged)
-        {
-            existingData->min = min;
-            existingData->max = max;
-            existingData->maxLen = countDigits(max);
-            wnd.SendMessage(WM_NULL, NumericInputLimiter::SubclassId, 0);
-        }
+        if (changed) Enforce(wnd, *existingData, true);
         return;
     }
 
-    auto data = std::make_unique<SubclassData>(min, max, countDigits(max), effectiveDelay, 0, allowEmpty);
-    if (SetWindowSubclass(wnd.m_hWnd, &NumericInputLimiter::SubclassProc, NumericInputLimiter::SubclassId,
-        reinterpret_cast<DWORD_PTR>(data.get())))
+    auto data = std::make_unique<SubclassData>(min, max, CountDigits(max), delay, 0, allowEmpty, false);
+    if (SetWindowSubclass(hWnd, &SubclassProc, SubclassId, reinterpret_cast<DWORD_PTR>(data.get())))
     {
         data.release();
     }
+}
+
+void NumericInputLimiter::Detach(const WindowRef wnd) noexcept
+{
+    const HWND hWnd = wnd.Handle();
+    DWORD_PTR refData = 0;
+    if (hWnd == nullptr || !GetWindowSubclass(hWnd, &SubclassProc, SubclassId, &refData)) return;
+    const std::unique_ptr<SubclassData> owned(reinterpret_cast<SubclassData*>(refData));
+    if (owned) StopLimiterTimer(hWnd, owned->timerId);
+    RemoveWindowSubclass(hWnd, &SubclassProc, SubclassId);
+}
+
+void NumericInputLimiter::Enforce(const WindowRef wnd, SubclassData& data, const bool commit)
+{
+    if (data.inEnforce) return;
+    const ScopedValue<bool> guard(data.inEnforce, true);
+
+    StopLimiterTimer(wnd.Handle(), data.timerId);
+
+    auto clamp = [&](const ULONGLONG targetVal, const bool selectAll)
+    {
+        MessageBeep(MB_OK);
+        const std::wstring text = std::to_wstring(targetVal);
+        wnd.SetText(text);
+        const LPARAM pos = selectAll ? -1 : static_cast<LPARAM>(text.size());
+        wnd.SendMessage(EM_SETSEL, selectAll ? 0 : pos, pos);
+    };
+
+    const std::wstring text = wnd.GetText();
+    if (text.empty())
+    {
+        if (!data.allowEmpty) clamp(data.min, true);
+        return;
+    }
+
+    ULONGLONG value = 0;
+    bool overflow = false;
+    if (!TryParseUnsigned(text, value, overflow))
+    {
+        clamp(data.min, true);
+        return;
+    }
+    if (overflow || value > data.max)
+    {
+        clamp(data.max, true);
+        return;
+    }
+    if (text.front() == L'0' && (data.min > 0 || text.size() > 1))
+    {
+        const bool inRange = value >= data.min;
+        clamp(inRange ? value : data.min, !inRange);
+        return;
+    }
+    if (value >= data.min) return;
+
+    if (!commit)
+    {
+        ULONGLONG maxReachable = value;
+        for (size_t i = text.size(); i < data.maxLen && maxReachable < data.min; ++i)
+        {
+            if (maxReachable > (std::numeric_limits<ULONGLONG>::max() - 9) / 10)
+            {
+                maxReachable = std::numeric_limits<ULONGLONG>::max();
+                break;
+            }
+            maxReachable = maxReachable * 10 + 9;
+        }
+        if (maxReachable >= data.min)
+        {
+            data.timerId = reinterpret_cast<UINT_PTR>(&data);
+            wnd.SetTimer(data.timerId, data.delay.value_or(static_cast<UINT>(COptions::LimitNumericInputDelay)));
+            return;
+        }
+    }
+
+    clamp(data.min, true);
 }
 
 LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
@@ -1303,110 +1417,80 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
     const WindowRef wnd(hWnd);
 
-    auto triggerClamp = [&](const ULONGLONG targetVal)
-        {
-            MessageBeep(MB_OK);
-            wnd.SetText(std::to_wstring(targetVal));
-            wnd.SendMessage(EM_SETSEL, 0, -1);
-        };
-
-    auto validateAndEnforce = [&]()
-        {
-            if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
-
-            const int textLen = GetWindowTextLengthW(hWnd);
-            data->textBuffer.resize(static_cast<size_t>(textLen));
-
-            if (textLen > 0) GetWindowTextW(hWnd, data->textBuffer.data(), textLen + 1);
-            const std::wstring& string = data->textBuffer;
-            if (string.empty() && data->allowEmpty) return;
-
-            if (!string.empty())
-            {
-                const bool allDigits = std::ranges::all_of(string, [](const wchar_t ch) noexcept { return ch >= L'0' && ch <= L'9'; });
-                if (!allDigits) return triggerClamp(data->min);
-                errno = 0;
-                const ULONGLONG value = std::wcstoull(string.c_str(), nullptr, 10);
-                if (errno == ERANGE || value > data->max) return triggerClamp(data->max);
-                if (string.front() == L'0' && (data->min > 0 || string.length() > 1))
-                    return triggerClamp(std::max(data->min, value));
-                if (value >= data->min) return;
-
-                ULONGLONG maxReachable = value;
-                for (size_t i = string.size(); i < data->maxLen && maxReachable < data->min; ++i)
-                {
-                    if (maxReachable > (std::numeric_limits<ULONGLONG>::max() - 9) / 10)
-                    {
-                        maxReachable = std::numeric_limits<ULONGLONG>::max();
-                        break;
-                    }
-                    maxReachable = maxReachable * 10 + 9;
-                }
-                if (maxReachable >= data->min)
-                {
-                    data->timerId = reinterpret_cast<UINT_PTR>(data);
-                    SetTimer(hWnd, data->timerId, data->delay, nullptr);
-                    return;
-                }
-            }
-            triggerClamp(data->min);
-        };
-
-    if (uMsg == WM_NCDESTROY)
+    switch (uMsg)
+    {
+    case WM_NCDESTROY:
     {
         const std::unique_ptr<SubclassData> owned(data);
-        if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
-        RemoveWindowSubclass(hWnd, &NumericInputLimiter::SubclassProc, uIdSubclass);
+        StopLimiterTimer(hWnd, data->timerId);
+        RemoveWindowSubclass(hWnd, &SubclassProc, uIdSubclass);
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }
 
-    if (uMsg == WM_TIMER && wParam == data->timerId)
-    {
-        KillTimer(hWnd, std::exchange(data->timerId, 0));
-        const std::wstring string = wnd.GetText();
-        if (!string.empty() && std::wcstoull(string.c_str(), nullptr, 10) < data->min)
-            triggerClamp(data->min);
-        return 0;
-    }
+    case WM_TIMER:
+        if (data->timerId != 0 && wParam == data->timerId)
+        {
+            Enforce(wnd, *data, true);
+            return 0;
+        }
+        break;
 
-    if (uMsg == WM_KILLFOCUS)
-    {
-        if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
-        const std::wstring string = wnd.GetText();
-        if (string.empty() ? !data->allowEmpty : std::wcstoull(string.c_str(), nullptr, 10) < data->min)
-            triggerClamp(data->min);
-        return DefSubclassProc(hWnd, uMsg, wParam, lParam);
-    }
+    case WM_KILLFOCUS:
+        Enforce(wnd, *data, true);
+        break;
 
-    if (uMsg == WM_PASTE)
-    {
-        const std::wstring previous = wnd.GetText();
-        DWORD selStart = 0, selEnd = 0;
-        wnd.SendMessage(EM_GETSEL, reinterpret_cast<WPARAM>(&selStart), reinterpret_cast<LPARAM>(&selEnd));
-        const LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-        const std::wstring pasted = wnd.GetText();
-        if (!std::ranges::all_of(pasted, [](const wchar_t ch) noexcept { return ch >= L'0' && ch <= L'9'; }))
+    case WM_PASTE:
+        if (!IsClipboardPasteNumeric(hWnd))
         {
             MessageBeep(MB_OK);
-            wnd.SetText(previous);
-            wnd.SendMessage(EM_SETSEL, selStart, selEnd);
-            return result;
+            return 0;
         }
-        validateAndEnforce();
+        [[fallthrough]];
+
+    case WM_CUT:
+    case WM_CLEAR:
+    case WM_UNDO:
+    case EM_UNDO:
+    case EM_REPLACESEL:
+    {
+        const LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+        Enforce(wnd, *data, false);
         return result;
     }
 
-    auto isAnyOf = [](const auto val, const auto... set) noexcept { return ((std::cmp_equal(val, set)) || ...); };
-    auto forwardAndValidate = [&]()
+    case WM_GETDLGCODE:
+        if (data->timerId != 0 && lParam != 0)
+        {
+            const auto* msg = reinterpret_cast<const MSG*>(lParam);
+            if (msg->message == WM_KEYDOWN && msg->wParam == VK_RETURN)
+                return DefSubclassProc(hWnd, uMsg, wParam, lParam) | DLGC_WANTMESSAGE;
+        }
+        break;
+
+    case WM_CHAR:
+        if (wParam == VK_RETURN) return 0;
+        if (wParam == VK_BACK || wParam >= 0x20)
         {
             const LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
-            validateAndEnforce();
+            Enforce(wnd, *data, false);
             return result;
-        };
+        }
+        break;
 
-    if (isAnyOf(uMsg, WM_CHAR, WM_CUT, WM_CLEAR)) return forwardAndValidate();
-    if (uMsg == WM_KEYDOWN && wParam == VK_DELETE) return forwardAndValidate();
-    if (uMsg == WM_NULL && wParam == SubclassId) return forwardAndValidate();
+    case WM_KEYDOWN:
+        if (wParam == VK_RETURN && data->timerId != 0)
+        {
+            Enforce(wnd, *data, true);
+            return 0;
+        }
+        if (wParam == VK_DELETE)
+        {
+            const LRESULT result = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+            Enforce(wnd, *data, false);
+            return result;
+        }
+        break;
+    }
 
     return DefSubclassProc(hWnd, uMsg, wParam, lParam);
 }
