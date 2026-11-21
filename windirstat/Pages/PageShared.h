@@ -29,7 +29,12 @@ protected:
             if constexpr (std::same_as<T, bool>) SetChecked(binding.controlId, value);
             else if constexpr (std::same_as<T, std::wstring>) SetText(binding.controlId, value);
             else if (binding.selectionOffset) SetComboSelection(binding.controlId, value - *binding.selectionOffset);
-            else SetText(binding.controlId, value);
+            else
+            {
+                SetText(binding.controlId, value);
+                if (setting.Min() >= 0)
+                    NumericInputLimiter::Attach(GetDlgItem(binding.controlId), setting.Min(), setting.Max());
+            }
         }
     }
 

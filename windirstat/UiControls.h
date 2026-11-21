@@ -475,18 +475,34 @@ private:
     ConsoleOutput m_console;
     std::jthread m_thread;
 };
+
 class NumericInputLimiter final
 {
 public:
     NumericInputLimiter() = delete;
 
-    static void Attach(const WindowRef wnd, const ULONGLONG min, const ULONGLONG max,
+    // Uses COptions::LimitNumericInputDelay when delay is std::nullopt.
+    static void Attach(WindowRef wnd, const ULONGLONG min, const ULONGLONG max,
         const bool allowEmpty = false, const std::optional<UINT> delay = std::nullopt);
+
+    template <std::integral TMin, std::integral TMax>
+        requires (!std::same_as<TMin, ULONGLONG> || !std::same_as<TMax, ULONGLONG>)
+    static void Attach(WindowRef wnd, const TMin min, const TMax max,
+        const bool allowEmpty = false, const std::optional<UINT> delay = std::nullopt)
+    {
+        const bool valid = !std::cmp_less(min, 0) && !std::cmp_less(max, 0);
+        assert(valid);
+        if (valid) Attach(wnd, static_cast<ULONGLONG>(min), static_cast<ULONGLONG>(max), allowEmpty, delay);
+    }
+
+    static void Detach(const WindowRef wnd) noexcept;
 
 private:
     static constexpr UINT_PTR SubclassId = 0x4E554D;
     struct SubclassData;
 
+    static void Enforce(const WindowRef wnd, SubclassData& data, const bool commit);
+    static LRESULT ForwardAndEnforce(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, SubclassData& data);
     static LRESULT CALLBACK SubclassProc(HWND hWnd, UINT uMsg,
         WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData);
 };

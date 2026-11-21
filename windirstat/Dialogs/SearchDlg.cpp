@@ -124,6 +124,11 @@ bool SearchDlg::PreprocessMessage(MSG* pMsg)
     return CLayoutDialog::PreprocessMessage(pMsg);
 }
 
+static int SizeUnitShift(const int selection) noexcept
+{
+    return 10 * std::clamp(selection, 0, 4);
+}
+
 bool SearchDlg::ReadCriteria(SearchCriteria& criteria) const
 {
     criteria = {
@@ -144,7 +149,7 @@ bool SearchDlg::ReadCriteria(SearchCriteria& criteria) const
         if (text.empty()) return true;
 
         // Check against the largest value that can still be scaled to bytes.
-        const int shift = 10 * std::clamp(GetComboSelection(unitsId), 0, 4);
+        const int shift = SizeUnitShift(GetComboSelection(unitsId));
         const ULONGLONG maximum = std::numeric_limits<ULONGLONG>::max() >> shift;
 
         ULONGLONG value = 0;
@@ -256,10 +261,9 @@ void SearchDlg::UpdateSizeLimits()
            std::tuple{ IDC_SEARCH_SIZE_MIN, IDC_SEARCH_SIZE_MAX, IDC_SEARCH_SIZE_UNITS },
            std::tuple{ IDC_SEARCH_PHYSICAL_MIN, IDC_SEARCH_PHYSICAL_MAX, IDC_SEARCH_PHYSICAL_UNITS } })
     {
-        const int shift = 10 * std::clamp<int>(GetComboSelection(units), 0, 4);
-        const ULONGLONG maximumVal = std::numeric_limits<ULONGLONG>::max() >> shift;
-        NumericInputLimiter::Attach(GetDlgItem(minimum), 0, maximumVal, true);
-        NumericInputLimiter::Attach(GetDlgItem(maximum), 0, maximumVal, true);
+        const ULONGLONG maximumVal = std::numeric_limits<ULONGLONG>::max() >> SizeUnitShift(GetComboSelection(units));
+        NumericInputLimiter::Attach(GetDlgItem(minimum), 0ull, maximumVal, true);
+        NumericInputLimiter::Attach(GetDlgItem(maximum), 0ull, maximumVal, true);
     }
 }
 
@@ -267,6 +271,12 @@ void SearchDlg::OnChangeUnits()
 {
     UpdateSizeLimits();
     UpdateControlStatus();
+}
+
+void SearchDlg::OnUnitSelChange(const UINT controlId)
+{
+    // Wait for CBN_SELENDOK while the dropdown is open so Esc cancels without clamping.
+    if (!GetDlgItem(static_cast<int>(controlId)).SendMessage(CB_GETDROPPEDSTATE)) OnChangeUnits();
 }
 
 void SearchDlg::OnGetMinMaxInfo(MINMAXINFO* pMMI)

@@ -180,7 +180,7 @@ std::optional<std::wstring> CFiltering::ValidateFilters(
 
 int CFiltering::MaximumSize(const int units)
 {
-    return static_cast<int>(std::min<ULONGLONG>(INT_MAX, ULLONG_MAX >> (10 * units)));
+    return static_cast<int>(std::min<ULONGLONG>(INT_MAX, ULLONG_MAX >> (10 * std::clamp(units, 0, 4))));
 }
 
 int CFiltering::MaximumAgeDays()
