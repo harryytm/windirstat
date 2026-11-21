@@ -1434,13 +1434,6 @@ struct NumericInputLimiter::SubclassData
     UINT delay = 0;
     UINT_PTR timerId = 0;
     bool allowEmpty = false;
-    std::wstring textBuffer;
-
-    SubclassData(const ULONGLONG minVal, const ULONGLONG maxVal, const size_t maxLenVal, const UINT delayVal, const UINT_PTR timerIdVal, const bool allowEmptyVal)
-        : min(minVal), max(maxVal), maxLen(maxLenVal), delay(delayVal), timerId(timerIdVal), allowEmpty(allowEmptyVal)
-    {
-        textBuffer.reserve(24);
-    }
 };
 
 void NumericInputLimiter::Attach(const WindowRef wnd, const ULONGLONG min, const ULONGLONG max, const bool allowEmpty, const std::optional<UINT> delay)
@@ -1488,6 +1481,11 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
     const WindowRef wnd(hWnd);
 
+    auto stopTimer = [&]() noexcept
+        {
+            if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
+        };
+
     auto triggerClamp = [&](const ULONGLONG targetVal)
         {
             MessageBeep(MB_OK);
@@ -1497,13 +1495,8 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
     auto validateAndEnforce = [&]()
         {
-            if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
-
-            const int textLen = GetWindowTextLengthW(hWnd);
-            data->textBuffer.resize(static_cast<size_t>(textLen));
-
-            if (textLen > 0) GetWindowTextW(hWnd, data->textBuffer.data(), textLen + 1);
-            const std::wstring& string = data->textBuffer;
+            stopTimer();
+            const std::wstring string = wnd.GetText();
             if (string.empty() && data->allowEmpty) return;
 
             if (!string.empty())
@@ -1530,7 +1523,7 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
                 if (maxReachable >= data->min)
                 {
                     data->timerId = reinterpret_cast<UINT_PTR>(data);
-                    SetTimer(hWnd, data->timerId, data->delay, nullptr);
+                    wnd.SetTimer(data->timerId, data->delay);
                     return;
                 }
             }
@@ -1540,14 +1533,14 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
     if (uMsg == WM_NCDESTROY)
     {
         const std::unique_ptr<SubclassData> owned(data);
-        if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
+        stopTimer();
         RemoveWindowSubclass(hWnd, &NumericInputLimiter::SubclassProc, uIdSubclass);
         return DefSubclassProc(hWnd, uMsg, wParam, lParam);
     }
 
     if (uMsg == WM_TIMER && wParam == data->timerId)
     {
-        KillTimer(hWnd, std::exchange(data->timerId, 0));
+        stopTimer();
         const std::wstring string = wnd.GetText();
         if (!string.empty() && std::wcstoull(string.c_str(), nullptr, 10) < data->min)
             triggerClamp(data->min);
@@ -1556,7 +1549,7 @@ LRESULT NumericInputLimiter::SubclassProc(HWND hWnd, UINT uMsg, WPARAM wParam, L
 
     if (uMsg == WM_KILLFOCUS)
     {
-        if (const auto id = std::exchange(data->timerId, 0)) KillTimer(hWnd, id);
+        stopTimer();
         const std::wstring string = wnd.GetText();
         if (string.empty() ? !data->allowEmpty : std::wcstoull(string.c_str(), nullptr, 10) < data->min)
             triggerClamp(data->min);
