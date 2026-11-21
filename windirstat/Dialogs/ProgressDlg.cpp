@@ -28,6 +28,9 @@ bool CProgressDlg::OnInitDialog()
     m_progressCtrl.SubclassDlgItem(IDC_PROGRESS_BAR, this);
     m_cancelButton.SubclassDlgItem(IDCANCEL, this);
 
+    m_lastUpdate = std::chrono::steady_clock::now();
+    m_lastCurrent = 0;
+
     // Render the initial reading before the worker starts.
     SetText(wds::strWinDirStat);
     UpdateDisplay();
@@ -116,11 +119,26 @@ void CProgressDlg::UpdateDisplay()
             m_progressCtrl.Invalidate(false);
         }
         const double percent = (static_cast<double>(current) * 100) / total;
+
+        if (HasFlag(Flags::ShowRate))
+        {
+            const auto now = std::chrono::steady_clock::now();
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count();
+            if (ms >= 1000)
+            {
+                const ULONGLONG delta = current >= m_lastCurrent ? current - m_lastCurrent : 0;
+                const double perSecond = (static_cast<double>(delta) * 1000.0) / static_cast<double>(ms);
+                m_speedSuffix = std::format(L" ({}/s)", FormatDouble(perSecond));
+                m_lastUpdate = now;
+                m_lastCurrent = current;
+            }
+        }
+
         m_progressCtrl.SetPos(static_cast<int>(std::clamp(percent, 0.0, 100.0)));
         progressText = HasFlag(Flags::PercentageOnly) ?
-            std::format(L"{}: {}%", m_message, FormatDouble(percent)) :
-            std::format(L"{}: {}% ({} / {})", m_message, FormatDouble(percent), FormatCount(current),
-                FormatCount(total));
+            std::format(L"{}: {}%{}", m_message, FormatDouble(percent), m_speedSuffix) :
+            std::format(L"{}: {}% ({} / {}){}", m_message, FormatDouble(percent), FormatCount(current),
+                FormatCount(total), m_speedSuffix);
     }
 
     if (m_messageCtrl.GetText() == progressText) return;
