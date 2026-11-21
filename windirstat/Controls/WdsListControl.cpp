@@ -963,7 +963,7 @@ void CWdsListControl::ShowColumnContextMenu(const CPoint point)
             .pszText = text.data(),
             .cchTextMax = static_cast<int>(text.size())
         };
-        if (!GetColumn(column, &item)) continue;
+        if (!GetColumn(column, &item) || text[0] == L'\0') continue;
 
         const int subitem = ColumnToSubItem(column);
         const bool required = IsColumnRequired(subitem);

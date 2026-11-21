@@ -37,7 +37,7 @@ CListCtrl::DragMetrics CListCtrl::GetDragMetrics() const
     return { top, bottom, rowHeight };
 }
 
-bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags)
+bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags, const bool toggleMode)
 {
     if ((GetStyle() & LVS_SINGLESEL) != 0 || row < 0 || row >= GetItemCount()) return false;
 
@@ -61,7 +61,7 @@ bool CListCtrl::BeginDragSelect(const int row, const UINT nFlags)
         SetItemState(row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
         m_dragSelect.Begin(anchor, row, ctrl, false);
     }
-    else if (ctrl)
+    else if (ctrl || toggleMode)
     {
         const bool wasSelected = (GetItemState(row, LVIS_SELECTED) & LVIS_SELECTED) != 0;
         const bool target = !wasSelected;

@@ -89,17 +89,31 @@ public:
     CDriveItem* GetItem(const int i) const { return reinterpret_cast<CDriveItem*>(CWdsListControl::GetItem(i)); }
     void SelectItem(const CDriveItem* item);
     bool IsItemSelected(const int i) const { return LVIS_SELECTED == GetItemState(i, LVIS_SELECTED); }
+    bool IsMultiSelect() const;
+    void SyncMultiSelectColumn();
+    void SavePersistentAttributes() const override;
     bool IsSorting() const { return m_sortInProgress; }
     void SortItems() override;
 
 static std::span<const RouteEntry> Routes();
 
 protected:
+    int CheckColumn() const;
     void OnLvnDeleteItem(NMHDR* pNMHDR, LRESULT* pResult) const;
     void OnDoubleClick(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderBeginTrack(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderDividerDblClick(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderItemChanging(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderBeginDrag(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderEndDrag(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderItemClick(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnHeaderCustomDraw(NMHDR* pNMHDR, LRESULT* pResult) const;
+    void OnLButtonDown(UINT nFlags, CPoint point);
 
 private:
     bool m_sortInProgress = false;
+    int m_borrowedNameWidth = 0;
+    bool m_updatingCheckColumn = false;
 };
 
 //
@@ -162,6 +176,7 @@ protected:
     void ApplyBrowseFolderText(const std::wstring& text);
     void ApplyBrowseFolderDragSelection();
     void ToggleBrowseFolderSelection(int selection, bool deferApply, std::wstring_view baseText = {});
+    void OnBnClickedMultiSelectCheckbox();
     void OnBnClickedUpdateButtons();
     void OnBnClickedFastScanCheckbox();
     void OnLvnItemChangedDrives(NMHDR* pNMHDR, LRESULT* pResult);
@@ -226,6 +241,16 @@ inline std::span<const RouteEntry> CDrivesList::Routes()
     {
         Route::ReflectNotify<&OnLvnDeleteItem>(LVN_DELETEITEM),
         Route::ReflectNotify<&OnDoubleClick>(NM_DBLCLK),
+        Route::Notify<&OnHeaderBeginTrack>(HDN_BEGINTRACK, 0),
+        Route::Notify<&OnHeaderDividerDblClick>(HDN_DIVIDERDBLCLICK, 0),
+        Route::Notify<&OnHeaderItemChanging>(HDN_ITEMCHANGING, 0),
+        Route::Notify<&OnHeaderBeginDrag>(HDN_BEGINDRAG, 0),
+        Route::Notify<&OnHeaderEndDrag>(HDN_ENDDRAG, 0),
+        Route::Notify<&OnHeaderItemClick>(HDN_ITEMCLICK, 0),
+        Route::Notify<&OnHeaderItemClick>(HDN_ITEMDBLCLICK, 0),
+        Route::Notify<&OnHeaderCustomDraw>(NM_CUSTOMDRAW, 0),
+        Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
+        Route::Window<&OnLButtonDown>(WM_LBUTTONDBLCLK),
     };
     return entries;
 }
@@ -242,6 +267,7 @@ inline std::span<const RouteEntry> CSelectDrivesDlg::Routes()
         Route::Control<&OnBnClickedRadioTargetDrivesSubset>(BN_CLICKED, IDC_RADIO_TARGET_DRIVES_SUBSET),
         Route::Control<&OnBnClickedRadioTargetFolder>(BN_CLICKED, IDC_RADIO_TARGET_FOLDER),
         Route::Control<&OnBnClickedUpdateButtons>(BN_CLICKED, IDC_SCAN_DUPLICATES),
+        Route::Control<&OnBnClickedMultiSelectCheckbox>(BN_CLICKED, IDC_MULTI_SELECT_CHECKBOX),
         Route::Control<&OnBnDoubleclickedRadio>(BN_DOUBLECLICKED, IDC_RADIO_TARGET_DRIVES_ALL),
         Route::Control<&OnBnDoubleclickedRadio>(BN_DOUBLECLICKED, IDC_RADIO_TARGET_DRIVES_SUBSET),
         Route::Control<&OnBnDoubleclickedRadio>(BN_DOUBLECLICKED, IDC_RADIO_TARGET_FOLDER),
