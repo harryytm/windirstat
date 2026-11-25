@@ -238,6 +238,331 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     return true;
 }
 
+static bool FetchRetrievalPointers(const HANDLE handle, std::vector<BYTE>& buffer, BlockingQueue<CItem*>* queue)
+{
+    STARTING_VCN_INPUT_BUFFER input = {};
+    ULONG bytesReturned = 0;
+    bool fetched = false;
+    while ((fetched = DeviceIoControl(handle, FSCTL_GET_RETRIEVAL_POINTERS, &input, sizeof(input),
+        buffer.data(), static_cast<DWORD>(buffer.size()), &bytesReturned, nullptr)) == 0 &&
+        GetLastError() == ERROR_MORE_DATA)
+    {
+        queue->WaitIfSuspended();
+        buffer.resize(buffer.size() * 2);
+    }
+    return fetched;
+}
+
+static bool ReadVolumeChunk(const HANDLE volumeHandle, const HANDLE event, void* buffer,
+    const ULONG toRead, const LARGE_INTEGER fileOffset, ULONG& bytesRead,
+    BlockingQueue<CItem*>* queue, const std::atomic<bool>* abortFlag = nullptr) noexcept
+{
+    bytesRead = 0;
+    OVERLAPPED overlapped{ .Offset = fileOffset.LowPart, .OffsetHigh = static_cast<DWORD>(fileOffset.HighPart), .hEvent = event };
+    if (ReadFile(volumeHandle, buffer, toRead, &bytesRead, &overlapped) == 0)
+    {
+        if (GetLastError() != ERROR_IO_PENDING) return false;
+        DWORD waitResult;
+        while ((waitResult = WaitForSingleObject(event, 50)) == WAIT_TIMEOUT)
+        {
+            if ((abortFlag != nullptr && abortFlag->load()) || queue->IsPauseOrCancelRequested()) break;
+        }
+        if (waitResult != WAIT_OBJECT_0) CancelIoEx(volumeHandle, &overlapped);
+        if (!GetOverlappedResult(volumeHandle, &overlapped, &bytesRead, true)) return false;
+    }
+    return bytesRead > 0;
+}
+
+struct MftDataRun
+{
+    ULONGLONG vcnStart = 0;
+    LONGLONG lcnStart = 0;
+    ULONGLONG clusterCount = 0;
+    ULONGLONG bytesRead = 0;
+};
+
+class NtfsMftPlan final
+{
+    AlignedBuffer m_bits;
+    size_t m_byteCount = 0;
+    ULONG m_clusterSize = 0;
+    ULONG m_recordSize = 0;
+    ULONGLONG m_minHoleBytes = 0;
+    ULONGLONG m_scanBlockBytes = 0;
+    int m_chunkMiB = 0;
+    bool m_incursSeekPenalty = false;
+
+    bool HasBitmap() const noexcept { return m_bits && m_byteCount > 0; }
+
+    void ResolveTuning(const HANDLE volumeHandle) noexcept
+    {
+        const StorageMedia media = QueryStorageMedia(volumeHandle);
+        m_incursSeekPenalty = media == StorageMedia::Hdd;
+
+        int holeKiB = COptions::FastScanMftSparseHoleKiB;
+        int chunkMiB = COptions::FastScanMftChunkMiB;
+        if (holeKiB < 0 || chunkMiB < 0)
+        {
+            int autoHoleKiB = 256, autoChunkMiB = 0;
+            switch (media)
+            {
+            case StorageMedia::Hdd:     autoHoleKiB = 4096; autoChunkMiB = 0;  break;
+            case StorageMedia::Nvme:    autoHoleKiB = 128;  autoChunkMiB = 32; break;
+            case StorageMedia::SataSsd: autoHoleKiB = 256;  autoChunkMiB = 64; break;
+            default: break;
+            }
+            if (holeKiB < 0) holeKiB = autoHoleKiB;
+            if (chunkMiB < 0) chunkMiB = autoChunkMiB;
+        }
+        m_minHoleBytes = static_cast<ULONGLONG>(std::max(0, holeKiB)) * wds::Ki;
+        m_chunkMiB = m_incursSeekPenalty ? 0 : std::max(0, chunkMiB);
+        if (m_minHoleBytes > 0 && m_clusterSize > 0)
+        {
+            m_minHoleBytes = std::max<ULONGLONG>(m_minHoleBytes, m_clusterSize);
+            m_scanBlockBytes = std::max<ULONGLONG>(m_clusterSize,
+                (std::min<ULONGLONG>(m_minHoleBytes / 4, 64ull * wds::Ki) / m_clusterSize) * m_clusterSize);
+        }
+    }
+
+    void LoadBitmap(const std::wstring& volumePath, const HANDLE volumeHandle, BlockingQueue<CItem*>* queue)
+    {
+        if (!COptions::UseFastScanMftSparseLoad) return;
+        const SmartPointer handle(CloseHandle, CreateFileW((volumePath + L"\\$MFT::$BITMAP").c_str(),
+            FILE_READ_ATTRIBUTES | SYNCHRONIZE, FILE_SHARE_WRITE | FILE_SHARE_READ | FILE_SHARE_DELETE,
+            nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING, nullptr));
+        std::vector<BYTE> runsBuf(512);
+        if (handle == INVALID_HANDLE_VALUE || !FetchRetrievalPointers(handle, runsBuf, queue)) return;
+
+        const auto* retrieval = ByteOffset<RETRIEVAL_POINTERS_BUFFER>(runsBuf.data(), 0);
+        const std::span extents(retrieval->Extents, retrieval->ExtentCount);
+        const ULONGLONG totalBytes = extents.empty() ? 0 :
+            static_cast<ULONGLONG>(extents.back().NextVcn.QuadPart) * m_clusterSize;
+        if (totalBytes == 0 || totalBytes > 64ull * wds::Mi) return;
+
+        const SmartPointer event(CloseHandle, CreateEvent(nullptr, false, false, nullptr));
+        AlignedBuffer bits = AllocAligned(static_cast<size_t>(totalBytes));
+        if (!bits || event == nullptr) return;
+
+        struct BitmapRun { ULONGLONG destOffset; LONGLONG lcn; ULONGLONG runBytes; };
+        std::vector<BitmapRun> diskRuns;
+        diskRuns.reserve(extents.size());
+        auto vcnStart = retrieval->StartingVcn.QuadPart;
+        for (const auto& extent : extents)
+        {
+            const auto vcnNext = extent.NextVcn.QuadPart;
+            const ULONGLONG runBytes = static_cast<ULONGLONG>(vcnNext - vcnStart) * m_clusterSize;
+            const ULONGLONG destOffset = static_cast<ULONGLONG>(vcnStart) * m_clusterSize;
+            if (destOffset + runBytes > totalBytes) return;
+            if (extent.Lcn.QuadPart < 0)
+            {
+                std::memset(bits.get() + destOffset, 0, static_cast<size_t>(runBytes));
+            }
+            else
+            {
+                diskRuns.push_back({ destOffset, extent.Lcn.QuadPart, runBytes });
+            }
+            vcnStart = vcnNext;
+        }
+        if (m_incursSeekPenalty && diskRuns.size() > 1)
+        {
+            std::ranges::sort(diskRuns, {}, &BitmapRun::lcn);
+        }
+        for (const auto& run : diskRuns)
+        {
+            ULONGLONG destOffset = run.destOffset;
+            LARGE_INTEGER fileOffset{ .QuadPart = run.lcn * static_cast<LONGLONG>(m_clusterSize) };
+            for (ULONGLONG remaining = run.runBytes; remaining > 0;)
+            {
+                if (queue->IsPauseOrCancelRequested()) return;
+                ULONG bytesRead = 0;
+                const ULONG toRead = static_cast<ULONG>(std::min<ULONGLONG>(remaining, 4ull * wds::Mi));
+                if (!ReadVolumeChunk(volumeHandle, event, bits.get() + destOffset, toRead, fileOffset, bytesRead, queue) ||
+                    bytesRead > remaining) return;
+                destOffset += bytesRead;
+                fileOffset.QuadPart += bytesRead;
+                remaining -= bytesRead;
+            }
+        }
+        m_bits = std::move(bits);
+        m_byteCount = static_cast<size_t>(totalBytes);
+    }
+
+    std::pair<ULONGLONG, ULONGLONG> RecordRange(const ULONGLONG mftByteOffset, const ULONGLONG byteCount) const noexcept
+    {
+        if (m_recordSize == 0 || byteCount == 0) return { 0, 0 };
+        return { mftByteOffset / m_recordSize, (mftByteOffset + byteCount) / m_recordSize };
+    }
+
+    template <bool StopOnAny>
+    ULONGLONG ScanLiveBits(const ULONGLONG firstRecord, const ULONGLONG endRecord) const noexcept
+    {
+        const ULONGLONG mappedEnd = std::clamp<ULONGLONG>(
+            static_cast<ULONGLONG>(m_byteCount) << 3, firstRecord, endRecord);
+        ULONGLONG live = endRecord - mappedEnd;
+        if constexpr (StopOnAny) { if (live != 0) return 1; }
+
+        const BYTE* const bits = m_bits.get();
+        const auto scanTail = [&](const ULONGLONG start, const ULONGLONG stop) noexcept
+        {
+            for (ULONGLONG rec = start; rec < stop; ++rec)
+            {
+                if ((bits[static_cast<size_t>(rec >> 3)] & (1u << (rec & 7))) == 0) continue;
+                if constexpr (StopOnAny) return true;
+                else ++live;
+            }
+            return false;
+        };
+
+        const ULONGLONG alignedStart = std::min(mappedEnd, (firstRecord + 7) & ~7ull);
+        if (scanTail(firstRecord, alignedStart)) return 1;
+
+        size_t bytePos = static_cast<size_t>(alignedStart >> 3);
+        const size_t fullEnd = static_cast<size_t>(mappedEnd >> 3);
+        while (bytePos + sizeof(uint64_t) <= fullEnd)
+        {
+            uint64_t word = 0;
+            std::memcpy(&word, bits + bytePos, sizeof(word));
+            if constexpr (StopOnAny) { if (word != 0) return 1; }
+            else live += std::popcount(word);
+            bytePos += sizeof(uint64_t);
+        }
+        while (bytePos < fullEnd)
+        {
+            const BYTE b = bits[bytePos++];
+            if constexpr (StopOnAny) { if (b != 0) return 1; }
+            else live += std::popcount(b);
+        }
+        if (scanTail(static_cast<ULONGLONG>(fullEnd) << 3, mappedEnd)) return 1;
+        return live;
+    }
+
+public:
+    struct ReadWindow { ULONGLONG skipBytes = 0; ULONGLONG readBytes = 0; };
+
+    static NtfsMftPlan Create(const std::wstring& volumePath, const HANDLE volumeHandle,
+        const NTFS_VOLUME_DATA_BUFFER& volumeInfo, BlockingQueue<CItem*>* queue)
+    {
+        NtfsMftPlan plan;
+        plan.m_clusterSize = volumeInfo.BytesPerCluster;
+        plan.m_recordSize = volumeInfo.BytesPerFileRecordSegment;
+        plan.ResolveTuning(volumeHandle);
+        plan.LoadBitmap(volumePath, volumeHandle, queue);
+        return plan;
+    }
+
+    bool IncursSeekPenalty() const noexcept { return m_incursSeekPenalty; }
+
+    bool IsLive(const ULONGLONG recordIndex) const noexcept
+    {
+        const size_t byteIndex = static_cast<size_t>(recordIndex >> 3);
+        return byteIndex >= m_byteCount || (m_bits.get()[byteIndex] & (1u << (recordIndex & 7))) != 0;
+    }
+
+    bool IsByteRangeEmpty(const ULONGLONG mftByteOffset, const ULONGLONG byteCount) const noexcept
+    {
+        if (!HasBitmap()) return false;
+        const auto [first, end] = RecordRange(mftByteOffset, byteCount);
+        return end > first && ScanLiveBits<true>(first, end) == 0;
+    }
+
+    ULONGLONG CountLive(const ULONGLONG mftByteOffset, const ULONGLONG byteCount) const noexcept
+    {
+        const auto [first, end] = RecordRange(mftByteOffset, byteCount);
+        return end > first ? (HasBitmap() ? ScanLiveBits<false>(first, end) : end - first) : 0;
+    }
+
+    void PrepareRuns(std::vector<MftDataRun>& dataRuns) const
+    {
+        if (m_clusterSize == 0) return;
+        const bool pruneEmpty = HasBitmap() && m_minHoleBytes > 0;
+        const ULONGLONG recordAlign = std::max<ULONGLONG>(1, m_recordSize / m_clusterSize);
+        ULONGLONG chunkClusters = std::numeric_limits<ULONGLONG>::max();
+        if (m_chunkMiB > 0)
+        {
+            chunkClusters = std::max<ULONGLONG>(recordAlign,
+                ((static_cast<ULONGLONG>(m_chunkMiB) * wds::Mi) / m_clusterSize / recordAlign) * recordAlign);
+            ULONGLONG totalClusters = 0;
+            for (const auto& run : dataRuns)
+            {
+                if (run.lcnStart >= 0) totalClusters += run.clusterCount;
+            }
+            const ULONGLONG maxSplits = std::numeric_limits<USHORT>::max() / 2;
+            if (totalClusters / chunkClusters + dataRuns.size() > maxSplits)
+            {
+                chunkClusters = ((totalClusters / maxSplits + recordAlign) / recordAlign) * recordAlign;
+            }
+        }
+
+        const bool needSplit = pruneEmpty || std::ranges::any_of(dataRuns,
+            [&](const auto& run) { return run.lcnStart < 0 || run.clusterCount > chunkClusters; });
+        if (!needSplit) return;
+
+        std::vector<MftDataRun> split;
+        split.reserve(dataRuns.size());
+        for (const auto& run : dataRuns)
+        {
+            if (run.lcnStart < 0) continue;
+            ULONGLONG vcn = run.vcnStart;
+            LONGLONG lcn = run.lcnStart;
+            for (ULONGLONG remaining = run.clusterCount; remaining > 0;)
+            {
+                const ULONGLONG take = std::min(chunkClusters, remaining);
+                if (!pruneEmpty || !IsByteRangeEmpty(vcn * m_clusterSize, take * m_clusterSize))
+                {
+                    split.push_back({ vcn, lcn, take, 0ull });
+                }
+                vcn += take;
+                lcn += static_cast<LONGLONG>(take);
+                remaining -= take;
+            }
+        }
+        if (split.size() <= std::numeric_limits<USHORT>::max()) dataRuns = std::move(split);
+    }
+
+    ReadWindow NextReadWindow(const ULONGLONG mftByteOffset, const ULONGLONG remainingBytes,
+        const size_t maxReadBytes) const noexcept
+    {
+        const ULONGLONG defaultRead = std::min<ULONGLONG>(remainingBytes, maxReadBytes);
+        if (!HasBitmap() || m_minHoleBytes == 0 || m_scanBlockBytes == 0) return { 0, defaultRead };
+
+        ULONGLONG skipBytes = 0;
+        while (skipBytes < remainingBytes)
+        {
+            const ULONGLONG step = std::min<ULONGLONG>(m_scanBlockBytes, remainingBytes - skipBytes);
+            if (!IsByteRangeEmpty(mftByteOffset + skipBytes, step)) break;
+            skipBytes += step;
+        }
+        if (skipBytes == remainingBytes) return { skipBytes, 0 };
+        if (skipBytes < m_minHoleBytes) skipBytes = 0;
+
+        const ULONGLONG readStart = mftByteOffset + skipBytes;
+        const ULONGLONG maxLen = std::min<ULONGLONG>(remainingBytes - skipBytes, maxReadBytes);
+        ULONGLONG readBytes = 0;
+        ULONGLONG trailingZero = 0;
+        while (readBytes < maxLen)
+        {
+            const ULONGLONG step = std::min<ULONGLONG>(m_scanBlockBytes, maxLen - readBytes);
+            if (IsByteRangeEmpty(readStart + readBytes, step))
+            {
+                trailingZero += step;
+                if (trailingZero >= m_minHoleBytes)
+                {
+                    readBytes -= (trailingZero - step);
+                    break;
+                }
+            }
+            else
+            {
+                trailingZero = 0;
+            }
+            readBytes += step;
+        }
+        if (readBytes == remainingBytes - skipBytes && trailingZero > 0) readBytes -= trailingZero;
+        if (readBytes == 0) readBytes = std::min<ULONGLONG>(m_scanBlockBytes, maxLen);
+        return { skipBytes, readBytes };
+    }
+};
+
 bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>* queue)
 {
     queue->WaitIfSuspended();
@@ -261,35 +586,22 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     if (fileHandle == INVALID_HANDLE_VALUE) return false;
 
     std::vector<BYTE> dataRunsBuffer(sizeof(RETRIEVAL_POINTERS_BUFFER) + 32 * sizeof(LARGE_INTEGER));
-    STARTING_VCN_INPUT_BUFFER input = {};
-    bool pointersFetched = false;
-    while ((pointersFetched = DeviceIoControl(fileHandle, FSCTL_GET_RETRIEVAL_POINTERS, &input, sizeof(input), dataRunsBuffer.data(),
-        static_cast<DWORD>(dataRunsBuffer.size()), &bytesReturned, nullptr)) == 0 && GetLastError() == ERROR_MORE_DATA)
-    {
-        queue->WaitIfSuspended();
-        dataRunsBuffer.resize(dataRunsBuffer.size() * 2);
-    }
-    if (!pointersFetched)
-    {
-        return false;
-    }
+    if (!FetchRetrievalPointers(fileHandle, dataRunsBuffer, queue)) return false;
 
     // Extract data run origins and cluster counts
     RETRIEVAL_POINTERS_BUFFER* retrievalBuffer = ByteOffset<RETRIEVAL_POINTERS_BUFFER>(dataRunsBuffer.data(), 0);
     const std::span extents(retrievalBuffer->Extents, retrievalBuffer->ExtentCount);
     if (extents.size() > std::numeric_limits<USHORT>::max()) return false;
-    std::vector<std::tuple<ULONGLONG, LONGLONG, ULONGLONG, ULONGLONG>> dataRuns(extents.size(), {});
+    std::vector<MftDataRun> dataRuns(extents.size());
     auto vcnStart = retrievalBuffer->StartingVcn.QuadPart;
     for (const auto [i, extent] : std::views::enumerate(extents))
     {
         const auto vcnNext = extent.NextVcn.QuadPart;
-        dataRuns[i] = std::make_tuple(
-            static_cast<ULONGLONG>(vcnStart),
-            extent.Lcn.QuadPart,
-            static_cast<ULONGLONG>(vcnNext - vcnStart), 0ull
-        );
+        dataRuns[i] = { static_cast<ULONGLONG>(vcnStart), extent.Lcn.QuadPart, static_cast<ULONGLONG>(vcnNext - vcnStart), 0ull };
         vcnStart = vcnNext;
     }
+    const NtfsMftPlan mftPlan = NtfsMftPlan::Create(m_volumePath, volumeHandle, volumeInfo, queue);
+    mftPlan.PrepareRuns(dataRuns);
 
     // Index base records directly by MFT record number across the full MFT capacity
     const size_t totalRecords = static_cast<size_t>(
@@ -310,11 +622,20 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     std::atomic<bool> readFailed = false;
     const auto readRun = [&](const size_t runIndex)
     {
+        if (readFailed || queue->IsPauseOrCancelRequested()) return;
+        auto& [runVcnStart, clusterStart, clusterCount, bytesReadFromRun] = dataRuns[runIndex];
+        const ULONGLONG runTotalBytes = clusterCount * volumeInfo.BytesPerCluster;
+        ULONGLONG bytesToRead = runTotalBytes - bytesReadFromRun;
+        if (clusterStart < 0 || bytesToRead == 0)
+        {
+            bytesReadFromRun = runTotalBytes;
+            return;
+        }
+
         // Page alignment satisfies FILE_FLAG_NO_BUFFERING for any sector size; pool threads do not retain it
         constexpr size_t bufferSize = 4ull * wds::Mi;
-        constexpr size_t bufferAlignment = 4ull * wds::Ki;
-        const std::unique_ptr<UCHAR, decltype(&_aligned_free)> buffer(
-            static_cast<UCHAR*>(_aligned_malloc(bufferSize, bufferAlignment)), &_aligned_free);
+        const size_t allocSize = static_cast<size_t>(std::min<ULONGLONG>(bufferSize, bytesToRead));
+        const AlignedBuffer buffer = AllocAligned(allocSize);
         const SmartPointer event(CloseHandle, CreateEvent(nullptr, false, false, nullptr));
         if (!buffer || event == nullptr)
         {
@@ -322,16 +643,16 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
             return;
         }
 
-        auto& [runVcnStart, clusterStart, clusterCount, bytesReadFromRun] = dataRuns[runIndex];
+        const ULONGLONG mftRunOffset = runVcnStart * volumeInfo.BytesPerCluster;
         auto& partition = partitions[runIndex];
-        partition.nameArena.reserve(static_cast<size_t>(
-            clusterCount * volumeInfo.BytesPerCluster / volumeInfo.BytesPerFileRecordSegment * 16));
+        if (bytesReadFromRun == 0)
+        {
+            partition.nameArena.reserve(static_cast<size_t>(mftPlan.CountLive(mftRunOffset, runTotalBytes) * 16));
+        }
 
         // Enumerate over the data run in buffer-sized chunks
-        ULONGLONG bytesToRead = clusterCount * volumeInfo.BytesPerCluster - bytesReadFromRun;
         LARGE_INTEGER fileOffset{ .QuadPart = static_cast<LONGLONG>(
             clusterStart * volumeInfo.BytesPerCluster + bytesReadFromRun) };
-        const ULONGLONG mftRunOffset = runVcnStart * volumeInfo.BytesPerCluster;
         ULONG bytesRead = 0;
         for (; bytesToRead > 0;
             bytesReadFromRun += bytesRead, bytesToRead -= bytesRead, fileOffset.QuadPart += bytesRead)
@@ -343,42 +664,32 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
 
             // Set file pointer for synchronous read
             bytesRead = 0;
-            const ULONG bytesThisRead = static_cast<ULONG>(std::min<ULONGLONG>(bytesToRead, bufferSize));
-            OVERLAPPED overlapped = { .Offset = fileOffset.LowPart, .OffsetHigh = static_cast<DWORD>(fileOffset.HighPart), .hEvent = event };
-            if (ReadFile(volumeHandle, buffer.get(), bytesThisRead, &bytesRead, &overlapped) == 0)
+            const auto window = mftPlan.NextReadWindow(mftRunOffset + bytesReadFromRun, bytesToRead, bufferSize);
+            if (window.skipBytes > 0)
             {
-                if (GetLastError() != ERROR_IO_PENDING)
-                {
-                    readFailed = true;
-                    return;
-                }
-
-                DWORD waitResult;
-                while ((waitResult = WaitForSingleObject(event, 50)) == WAIT_TIMEOUT)
-                {
-                    if (readFailed || queue->IsPauseOrCancelRequested()) break;
-                }
-                if (waitResult != WAIT_OBJECT_0) CancelIoEx(volumeHandle, &overlapped);
-                if (!GetOverlappedResult(volumeHandle, &overlapped, &bytesRead, true))
-                {
-                    if (!queue->IsPauseOrCancelRequested()) readFailed = true;
-                    return;
-                }
+                bytesReadFromRun += window.skipBytes;
+                bytesToRead -= window.skipBytes;
+                fileOffset.QuadPart += static_cast<LONGLONG>(window.skipBytes);
+                if (window.readBytes == 0) continue;
             }
-            if (bytesRead == 0)
+            if (!ReadVolumeChunk(volumeHandle, event, buffer.get(), static_cast<ULONG>(window.readBytes),
+                fileOffset, bytesRead, queue, &readFailed))
             {
-                readFailed = true;
+                if (!queue->IsPauseOrCancelRequested()) readFailed = true;
                 return;
             }
 
             for (ULONG offset = 0; offset + volumeInfo.BytesPerFileRecordSegment <= bytesRead; offset += volumeInfo.BytesPerFileRecordSegment)
             {
+                const auto currentRecord = (mftRunOffset + bytesReadFromRun + offset) / volumeInfo.BytesPerFileRecordSegment;
+                if (!mftPlan.IsLive(currentRecord)) continue;
+
                 // Process MFT record inline
                 const auto fileRecord = ByteOffset<FILE_RECORD>(buffer.get(), offset);
 
                 // Bounds check for fixup array access
                 constexpr auto MFT_RECORD_SECTOR_SIZE = 512u;
-                if (!fileRecord->IsValid() ||
+                if (!fileRecord->IsValid() || !fileRecord->IsInUse() ||
                     fileRecord->UsaCount != volumeInfo.BytesPerFileRecordSegment / MFT_RECORD_SECTOR_SIZE + 1 ||
                     fileRecord->UsaOffset < sizeof(FILE_RECORD) || fileRecord->UsaOffset % sizeof(USHORT) != 0 ||
                     fileRecord->UsaOffset + sizeof(USHORT) * fileRecord->UsaCount >
@@ -404,9 +715,6 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                 // Skip if corrupt record detected
                 if (skipRecord) [[unlikely]] continue;
 
-                // Only process records that have valid headers and are in use
-                if (!fileRecord->IsValid() || !fileRecord->IsInUse()) continue;
-                const auto currentRecord = (mftRunOffset + bytesReadFromRun + offset) / volumeInfo.BytesPerFileRecordSegment;
                 const bool isExtensionRecord = fileRecord->BaseFileRecordNumber > 0;
                 const auto baseRecordIndex = isExtensionRecord ? fileRecord->BaseFileRecordNumber : currentRecord;
                 const ULONGLONG baseRecordSequence = isExtensionRecord ?
@@ -522,15 +830,14 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
         }
     };
 
-    // Concurrent reads of separate runs make rotational drives seek between them, so those read the runs in order
-    STORAGE_PROPERTY_QUERY seekPenaltyQuery{ .PropertyId = StorageDeviceSeekPenaltyProperty, .QueryType = PropertyStandardQuery };
-    DEVICE_SEEK_PENALTY_DESCRIPTOR seekPenalty{};
-    const bool readRunsInOrder = DeviceIoControl(volumeHandle, IOCTL_STORAGE_QUERY_PROPERTY, &seekPenaltyQuery,
-        sizeof(seekPenaltyQuery), &seekPenalty, sizeof(seekPenalty), &bytesReturned, nullptr) && seekPenalty.IncursSeekPenalty;
-
-    // Sort runs by disk position so a fragmented MFT is read in one pass instead of seeking back and forth
-    auto diskOrder = runIndices | std::ranges::to<std::vector>();
-    std::ranges::sort(diskOrder, {}, [&](const size_t i) { return std::get<1>(dataRuns[i]); });
+    // Concurrent reads of separate runs make rotational drives seek between them, so sort and read those runs in disk order
+    const bool readRunsInOrder = mftPlan.IncursSeekPenalty();
+    std::vector<size_t> diskOrder;
+    if (readRunsInOrder)
+    {
+        diskOrder = runIndices | std::ranges::to<std::vector>();
+        std::ranges::sort(diskOrder, {}, [&](const size_t i) { return dataRuns[i].lcnStart; });
+    }
     do
     {
         if (readRunsInOrder) std::ranges::for_each(diskOrder, readRun);
@@ -545,14 +852,16 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     }
     while (std::ranges::any_of(dataRuns, [&](const auto& run)
     {
-        return std::get<3>(run) < std::get<2>(run) * volumeInfo.BytesPerCluster;
+        return run.bytesRead < run.clusterCount * volumeInfo.BytesPerCluster;
     }));
 
-    // Adopt the first run's child map outright, since an unfragmented MFT has no other runs to combine.
+    // Adopt the largest partition's child map outright to avoid rehashing it during merges.
     m_nameArenas.resize(partitions.size());
     if (!partitions.empty())
     {
-        m_parentToChildMap.swap(partitions.front().children);
+        const auto largest = std::ranges::max_element(partitions, {},
+            [](const RecordPartition& p) { return p.children.size(); });
+        m_parentToChildMap.swap(largest->children);
     }
 
     // Merge extension records into the flat MFT record table and combine child maps.
