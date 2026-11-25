@@ -1391,9 +1391,11 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
             continue;
         }
 
-        // Release any partial MFT before falling back to directory enumeration.
-        if (item->IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) && COptions::UseFastScanEngine && !contextNtfs.LoadRoot(item, queue))
-            contextNtfs = {};
+        // Try to load NTFS MFT (LoadRoot releases any partial MFT if loading fails)
+        if (FinderNtfsContext::CanLoad(item))
+        {
+            contextNtfs.LoadRoot(item, queue);
+        }
 
         if (item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY))
         {
