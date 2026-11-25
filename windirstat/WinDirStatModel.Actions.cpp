@@ -1450,10 +1450,11 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
 
         // Share a bounded worker pool for folder roots while keeping volume metadata separate.
         const CItem* volumeRoot = item->GetVolumeRoot();
-        const bool basicFolder = volumeRoot->IsTypeOrFlag(IT_DIRECTORY) && volumeRoot->SupportsFilesystemApis() &&
-            !volumeRoot->IsTypeOrFlag(ITF_WSL);
+        const std::wstring ntfsKey = FinderNtfsContext::GetQueueKey(item);
+        const bool basicFolder = ntfsKey.empty() && volumeRoot->IsTypeOrFlag(IT_DIRECTORY) &&
+            volumeRoot->SupportsFilesystemApis() && !volumeRoot->IsTypeOrFlag(ITF_WSL);
         if (basicFolder) folderContexts.try_emplace(volumeRoot, volumeRoot);
-        m_queues[basicFolder ? std::wstring{} : volumeRoot->GetPath()].Push(item);
+        m_queues[basicFolder ? std::wstring{} : (ntfsKey.empty() ? volumeRoot->GetPath() : ntfsKey)].Push(item);
     }
 
     // Discover WSL disks and start the workers off the UI thread.
