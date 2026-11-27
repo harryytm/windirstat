@@ -209,16 +209,18 @@ void CMainFrame::UpdateProgress()
     {
         if (root->IsDone()) return;
         m_workingItem = root;
+        m_progressPos = 0;
         m_progressRange = COptions::ExcludeVolumeMountPoints && COptions::ExcludeJunctions &&
             COptions::ExcludeSymbolicLinksDirectory ? root->GetProgressRange() : 0;
         if (m_progressRange) CreateStatusProgress();
         else CreatePacmanProgress();
     }
 
-    // Hard links can count more than once until the scan finishes.
-    const auto pos = m_progressRange ? root->GetProgressPos() : 0;
+    // Hard links can count more than once until the scan finishes, and hold at 99% while duplicate hashes remain.
+    m_progressPos = m_progressRange ? CFileDupeControl::AdjustProgressPos(root->GetProgressPos(), m_progressPos) : 0;
+    const bool hashingPending = CFileDupeControl::HasPendingHashes();
     const int percent = m_progressRange ? static_cast<int>(
-        std::min(100.0, static_cast<double>(pos) * 100 / m_progressRange)) : 0;
+        std::min(hashingPending ? 99.0 : 100.0, static_cast<double>(m_progressPos) * 100 / m_progressRange)) : 0;
 
     // Keep the bar moving while drive metadata loads before the first percent.
     if (m_progress == nullptr) m_pacman.Drive();
@@ -235,7 +237,11 @@ void CMainFrame::UpdateProgress()
         else if (m_progress != nullptr) state = TBPF_INDETERMINATE;
         if (state != m_taskbarButtonState && SUCCEEDED(m_taskbarList->SetProgressState(*this, state)))
             m_taskbarButtonState = state;
-        if (measured) m_taskbarList->SetProgressValue(*this, pos, m_progressRange);
+        if (measured)
+        {
+            const ULONGLONG taskbarPos = hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos;
+            m_taskbarList->SetProgressValue(*this, taskbarPos, m_progressRange);
+        }
     }
 
     // Show the scan target with either its percentage or the localized scanning label.
@@ -295,6 +301,7 @@ void CMainFrame::DestroyProgress()
 
     m_workingItem = nullptr;
     m_progressRange = 0;
+    m_progressPos = 0;
     UpdatePaneText();
 }
 

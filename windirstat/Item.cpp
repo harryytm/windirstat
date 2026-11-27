@@ -80,6 +80,7 @@ public:
     void Flush()
     {
         if (m_children.empty()) return;
+        if (!m_duplicates.empty()) CFileDupeControl::DeferProgressBatch(m_duplicates);
         m_parent->UpwardAddSizePhysical(std::exchange(m_physical, 0));
         m_parent->UpwardAddSizeLogical(std::exchange(m_logical, 0));
         m_parent->UpwardAddCounts(std::exchange(m_files, 0), std::exchange(m_folders, 0));
@@ -323,7 +324,26 @@ bool CItem::MutateHiddenChildren(const std::function<void()>& mutation) const
     if (IsTypeOrFlag(IT_DRIVE, IT_MYCOMPUTER) && CMainFrame::Get() != nullptr) return false;
     std::shared_lock lock(CTreeListControl::s_viewStateMutex);
     if (CTreeListControl::s_viewStates.contains(this)) return false;
-    mutation();
+
+    // Serialize concurrent worker mutations (e.g., Flush + SetDone) on the same hidden folder.
+    struct LockPool
+    {
+        std::array<SRWLOCK, 64> locks{};
+        LockPool() { for (SRWLOCK& l : locks) InitializeSRWLock(&l); }
+    };
+    static LockPool pool;
+    SRWLOCK& itemLock = pool.locks[(reinterpret_cast<std::uintptr_t>(this) >> 6) & (pool.locks.size() - 1)];
+    AcquireSRWLockExclusive(&itemLock);
+    try
+    {
+        mutation();
+    }
+    catch (...)
+    {
+        ReleaseSRWLockExclusive(&itemLock);
+        throw;
+    }
+    ReleaseSRWLockExclusive(&itemLock);
     return true;
 }
 
@@ -1203,12 +1223,16 @@ void CItem::UpwardSetUndone() noexcept
 void CItem::UpwardAddReadJobs(const ULONG count) const noexcept
 {
     if (IsLeaf() || count == 0) return;
-    auto* info = GetFolderInfo();
-    if (info->m_jobs == 0) info->m_tstart = GetScanTickCount();
     for (auto p = this; p != nullptr; p = p->GetParent())
     {
         if (p->IsTypeOrFlag(IT_FILE)) continue;
-        p->GetFolderInfo()->m_jobs += count;
+        auto* const info = p->GetFolderInfo();
+        if (info->m_jobs.fetch_add(count) == 0)
+        {
+            info->m_tfinish = 0;
+            ULONG expected = 0;
+            info->m_tstart.compare_exchange_strong(expected, GetScanTickCount());
+        }
     }
 }
 
@@ -1227,8 +1251,12 @@ void CItem::UpwardSubtractReadJobs(const ULONG count) noexcept
 ULONGLONG CItem::GetTicksWorked() const noexcept
 {
     if (IsLeaf()) return 0;
-    return GetFolderInfo()->m_tfinish > 0 ? (GetFolderInfo()->m_tfinish - GetFolderInfo()->m_tstart) :
-        (GetFolderInfo()->m_tstart > 0) ? (GetScanTickCount() - GetFolderInfo()->m_tstart) : 0;
+    const auto* const info = GetFolderInfo();
+    const ULONG start = info->m_tstart;
+    if (start == 0) return 0;
+    const ULONG finish = info->m_tfinish;
+    const ULONG end = (info->m_jobs == 0 && IsDone() && finish > 0) ? finish : GetScanTickCount();
+    return end >= start ? (end - start) : 0;
 }
 
 void CItem::ResetScanStartTime() const noexcept

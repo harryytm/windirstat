@@ -137,6 +137,7 @@ public:
     bool m_toolBarRefreshPending = false;
     bool m_shuttingDown = false;    // Marks the process is shutting down so we can exit timers
     ULONGLONG m_progressRange = 0;  // Progress range. A range of 0 means Pacman should be used.
+    ULONGLONG m_progressPos = 0;    // Progress position (<= progressRange, monotonic high-water mark)
     CItem* m_workingItem = nullptr;
 
     CSplitterWnd m_subSplitter{ COptions::SubSplitterPos.Obj() }; // Nested splitter holding two of the panes
