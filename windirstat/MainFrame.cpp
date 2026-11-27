@@ -375,7 +375,7 @@ void CMainFrame::UpdateProgress()
     if (!m_progressVisible || m_workingItem == nullptr || currentRoot == nullptr) return;
 
     // Update pacman graphic (does nothing if hidden)
-    m_progressPos = m_workingItem->GetProgressPos();
+    m_progressPos = CFileDupeControl::AdjustProgressPos(m_workingItem->GetProgressPos(), m_progressPos);
     m_pacman.Drive();
 
     std::wstring titlePrefix;
@@ -390,8 +390,9 @@ void CMainFrame::UpdateProgress()
 
     if (m_progressRange > 0 && m_progress.m_hWnd != nullptr)
     {
-        // Limit progress at 100% as hard-linked files will count twice
-        const int pos = std::min(static_cast<int>((m_progressPos * 100ull) / m_progressRange), 100);
+        // Limit progress at 100% as hard-linked files will count twice, and hold at 99% while duplicate hashes remain
+        const bool hashingPending = CFileDupeControl::HasPendingHashes();
+        const int pos = std::min(static_cast<int>((m_progressPos * 100ull) / m_progressRange), hashingPending ? 99 : 100);
         m_progress.SetPos(pos);
 
         titlePrefix = std::to_wstring(pos) + L"% " + suspended;
@@ -406,7 +407,8 @@ void CMainFrame::UpdateProgress()
             else
             {
                 m_taskbarList->SetProgressState(*this, m_taskbarButtonState = TBPF_NORMAL);
-                m_taskbarList->SetProgressValue(*this, m_progressPos, m_progressRange);
+                const ULONGLONG taskbarPos = hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos;
+                m_taskbarList->SetProgressValue(*this, taskbarPos, m_progressRange);
             }
         }
     }

@@ -71,7 +71,14 @@ bool CreateShadowCopy(const std::wstring& volumePath);
 // Disk utilities
 enum class StorageMedia : std::uint8_t { Unknown, Hdd, SataSsd, Nvme, Mtp };
 
+struct StorageDeviceInfo
+{
+    std::wstring key;
+    StorageMedia media = StorageMedia::Unknown;
+};
+
 StorageMedia QueryStorageMedia(HANDLE device) noexcept;
+StorageDeviceInfo QueryVolumeDeviceInfo(const class CItem* volumeRoot) noexcept;
 std::vector<std::wstring> GetDriveList(
     const std::vector<UINT> & driveTypes = {DRIVE_FIXED, DRIVE_REMOTE,
     DRIVE_REMOVABLE, DRIVE_RAMDISK }, bool checkLocal = true, bool checkRemote = false);
@@ -118,9 +125,23 @@ DWORD CreateHardlinkFromFile(const std::wstring& sourcePath, const std::wstring&
 
 // File hashing
 class CItem;
+template <typename T> class BlockingQueue;
 HRESULT OpenMtpStream(const CItem* item, CComPtr<IStream>& stream);
 HRESULT ReadFileContent(HANDLE file, IStream* stream, void* buffer, ULONG size, ULONG* bytesRead,
     std::optional<ULONGLONG> offset = std::nullopt);
+HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
+    BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead,
+    bool(*onChunk)(void* context, const BYTE* data, DWORD size), void* context);
+
+template <typename Fn>
+HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
+    BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead, Fn&& onChunk)
+{
+    using Callable = std::remove_reference_t<Fn>;
+    return ReadFileOverlapped(file, fileSize, bytesToRead, sampled, queue, totalBytesRead,
+        [](void* ctx, const BYTE* data, DWORD size) -> bool { return (*static_cast<Callable*>(ctx))(data, size); },
+        std::addressof(onChunk));
+}
 std::wstring ComputeFileHashes(const CItem* item, CProgressDlg* pProgressDlg);
 
 // Process priority and VHD optimization

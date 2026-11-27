@@ -166,6 +166,31 @@ StorageMedia QueryStorageMedia(HANDLE device) noexcept
     return isNvme ? StorageMedia::Nvme : StorageMedia::SataSsd;
 }
 
+StorageDeviceInfo QueryVolumeDeviceInfo(const CItem* volumeRoot) noexcept
+{
+    if (volumeRoot == nullptr) return { L"default", StorageMedia::Unknown };
+    const std::wstring rootPath = volumeRoot->GetPath();
+    if (volumeRoot->IsTypeOrFlag(ITF_MTP)) return { L"mtp:" + rootPath, StorageMedia::Mtp };
+
+    StorageDeviceInfo info{ L"vol:" + rootPath, StorageMedia::Unknown };
+    if (!volumeRoot->SupportsFilesystemApis() || volumeRoot->IsTypeOrFlag(ITF_WSL)) return info;
+
+    WCHAR volumeName[64]{};
+    std::wstring devicePath = GetVolumeNameForVolumeMountPointW(rootPath.c_str(), volumeName, static_cast<DWORD>(std::size(volumeName))) ?
+        std::wstring(volumeName) : (rootPath.size() >= 2 && rootPath[1] == L':' ? L"\\\\.\\" + rootPath.substr(0, 2) : std::wstring{});
+    if (devicePath.ends_with(L'\\')) devicePath.pop_back();
+    if (devicePath.empty()) return info;
+
+    const SmartPointer handle(CloseHandle, CreateFileW(devicePath.c_str(), 0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+    if (handle == INVALID_HANDLE_VALUE) return info;
+
+    if (STORAGE_DEVICE_NUMBER sdn{}; QueryStorageIoctl(handle, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, sdn))
+        info.key = std::format(L"disk:{}:{}", sdn.DeviceType, sdn.DeviceNumber);
+    info.media = QueryStorageMedia(handle);
+    return info;
+}
+
 std::vector<std::wstring> GetDriveList(const std::vector<UINT>& driveTypes, const bool checkLocal, const bool checkRemote)
 {
     std::vector<std::wstring> drives;
@@ -894,6 +919,102 @@ HRESULT ReadFileContent(HANDLE file, IStream* stream, void* buffer, const ULONG 
     if (offset)
         if (const HRESULT result = stream->Seek(position, STREAM_SEEK_SET, nullptr); FAILED(result)) return result;
     return stream->Read(buffer, size, bytesRead);
+}
+
+HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
+    BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead,
+    bool(*onChunk)(void* context, const BYTE* data, DWORD size), void* context)
+{
+    if (sampled && fileSize < wds::Mi) return HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
+    if (bytesToRead == 0) return S_OK;
+
+    struct OverlappedSlot
+    {
+        std::vector<BYTE> buf;
+        SmartPointer<HANDLE, decltype(&CloseHandle)> evt{ CloseHandle, HANDLE{} };
+        OVERLAPPED ov{};
+        DWORD requested = 0;
+        bool pending = false;
+    };
+    thread_local std::array<OverlappedSlot, 4> s_slots;
+    const std::span slots(s_slots.data(), sampled ? 4u : 2u);
+    struct DrainGuard
+    {
+        HANDLE file;
+        std::span<OverlappedSlot> slots;
+        ~DrainGuard() noexcept
+        {
+            for (auto& s : slots)
+            {
+                if (!s.pending) continue;
+                CancelIoEx(file, &s.ov);
+                DWORD ignored = 0;
+                GetOverlappedResult(file, &s.ov, &ignored, true);
+                s.pending = false;
+            }
+        }
+    } drain{ file, slots };
+
+    HRESULT hr = S_OK;
+    bool eof = false;
+    ULONGLONG cursor = 0;
+    const ULONGLONG span = sampled ? (fileSize - wds::Mi) : 0;
+    const auto issue = [&](OverlappedSlot& slot) -> bool
+    {
+        if (eof || cursor >= (sampled ? 4ull : bytesToRead)) return true;
+        const ULONGLONG offset = sampled ? (span / 3 * cursor + span % 3 * cursor / 3) : cursor;
+        const DWORD len = sampled ? static_cast<DWORD>(wds::Mi) :
+            static_cast<DWORD>(std::min<ULONGLONG>(bytesToRead - cursor, wds::Mi));
+        cursor += sampled ? 1ull : len;
+
+        if (slot.buf.size() != wds::Mi) slot.buf.resize(wds::Mi);
+        if (!slot.evt.IsValid() && !(slot.evt = CreateEvent(nullptr, true, false, nullptr)))
+            return SUCCEEDED(hr = HRESULT_FROM_WIN32(GetLastError()));
+
+        ResetEvent(slot.evt);
+        slot.requested = len;
+        slot.ov = { .Offset = static_cast<DWORD>(offset), .OffsetHigh = static_cast<DWORD>(offset >> 32), .hEvent = slot.evt };
+        if (DWORD imm = 0; ReadFile(file, slot.buf.data(), len, &imm, &slot.ov) || GetLastError() == ERROR_IO_PENDING)
+        {
+            slot.pending = true;
+            return true;
+        }
+        const DWORD err = GetLastError();
+        eof = (err == ERROR_HANDLE_EOF);
+        hr = eof ? (sampled ? HRESULT_FROM_WIN32(ERROR_HANDLE_EOF) : S_FALSE) : HRESULT_FROM_WIN32(err);
+        return SUCCEEDED(hr);
+    };
+
+    for (auto& slot : slots) if (!issue(slot)) return hr;
+
+    for (size_t cur = 0; slots[cur].pending; cur = (cur + 1) % slots.size())
+    {
+        auto& slot = slots[cur];
+        DWORD readBytes = 0;
+        for (DWORD wait; (wait = WaitForSingleObject(slot.ov.hEvent, 50)) != WAIT_OBJECT_0;)
+        {
+            if (wait != WAIT_TIMEOUT) { hr = HRESULT_FROM_WIN32(GetLastError()); return hr; }
+            if (queue != nullptr && queue->IsPauseOrCancelRequested()) queue->WaitIfSuspended();
+        }
+        slot.pending = false;
+        if (!GetOverlappedResult(file, &slot.ov, &readBytes, false))
+        {
+            const DWORD err = GetLastError();
+            eof = eof || (err == ERROR_HANDLE_EOF);
+            hr = err == ERROR_HANDLE_EOF ? S_FALSE : HRESULT_FROM_WIN32(err);
+            break;
+        }
+        if (readBytes == 0) { hr = S_FALSE; eof = true; break; }
+        if (!onChunk(context, slot.buf.data(), readBytes)) break;
+        totalBytesRead += readBytes;
+        if (sampled) { if (readBytes < slot.requested) break; continue; }
+        if (readBytes < slot.requested) eof = true;
+        if (totalBytesRead >= bytesToRead || eof) break;
+        if (queue != nullptr) queue->WaitIfSuspended();
+        if (!issue(slot)) break;
+    }
+
+    return (!sampled && eof && hr == S_FALSE) ? S_OK : hr;
 }
 
 std::wstring ComputeFileHashes(const CItem* item, CProgressDlg* pProgressDlg)
