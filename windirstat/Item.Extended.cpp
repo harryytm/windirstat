@@ -6,6 +6,7 @@
 
 #include "pch.h"
 #include "Item.h"
+#include "FileDupeControl.h"
 #include "FinderBasic.h"
 #include "FinderWsl.h"
 
@@ -1195,6 +1196,8 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     }
 
     // Open content for reading - avoid filesystem files that are actively being written to
+    const bool overlappedLocal = !IsTypeOrFlag(ITF_MTP) &&
+        CFileDupeControl::IsDualLaneHashingEnabled() && (sampled || hashSizeLimit > wds::Mi);
     SmartPointer hFile(CloseHandle, HANDLE{});
     CComPtr<IStream> fileStream;
     if (IsTypeOrFlag(ITF_MTP))
@@ -1203,8 +1206,8 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     }
     else if ((hFile = CreateFile(GetPathLong().c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | (sampled ? FILE_FLAG_RANDOM_ACCESS : FILE_FLAG_SEQUENTIAL_SCAN),
-        nullptr)) == INVALID_HANDLE_VALUE) return {};
+        FILE_FLAG_BACKUP_SEMANTICS | (sampled ? FILE_FLAG_RANDOM_ACCESS : FILE_FLAG_SEQUENTIAL_SCAN) |
+        (overlappedLocal ? FILE_FLAG_OVERLAPPED : 0), nullptr)) == INVALID_HANDLE_VALUE) return {};
 
     // Hash data one read at a time
     HRESULT iReadResult = E_FAIL;
@@ -1213,7 +1216,17 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     ULONGLONG totalBytesHashed = 0;
     const ULONGLONG bytesToHash = sampled ? 4ull * wds::Mi : hashSizeLimit;
 
-    while (totalBytesHashed < bytesToHash)
+    if (overlappedLocal)
+    {
+        iReadResult = ReadFileOverlapped(hFile, GetSizeLogical(), bytesToHash, sampled, queue, totalBytesHashed,
+            [&](const BYTE* data, DWORD size) -> bool
+        {
+            UpwardDrivePacman();
+            if (useXxHash) { XXH3_64bits_update(xxHasher, data, size); return true; }
+            return (iHashResult = BCryptHashData(hashHandle, const_cast<BYTE*>(data), size, 0)) == 0;
+        });
+    }
+    else while (totalBytesHashed < bytesToHash)
     {
         std::optional<ULONGLONG> offset;
         auto bytesToRead = std::min<ULONGLONG>(bytesToHash - totalBytesHashed, fileBuffer.size());
