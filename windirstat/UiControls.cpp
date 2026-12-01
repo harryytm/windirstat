@@ -829,7 +829,7 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
 
     m_previous = std::move(previous);
     m_focusRect = focusRect;
-    m_startTick = GetTickCount64();
+    m_startTick = 0;
     m_timerId = timerId;
     m_durationMs = durationMs;
     m_style = style;
@@ -851,6 +851,11 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
 bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) noexcept
 {
     if (!IsActive() || timerId != m_timerId) return false;
+    if (m_startTick == 0)
+    {
+        if (window) window.Invalidate(false);
+        return true;
+    }
 
     const ULONGLONG elapsed = GetTickCount64() - m_startTick;
     if (elapsed >= m_durationMs)
@@ -870,6 +875,7 @@ bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) no
 bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP currentBitmap) const noexcept
 {
     if (!IsActive() || currentBitmap == nullptr || viewport.IsEmpty()) return false;
+    if (m_startTick == 0) m_startTick = GetTickCount64();
 
     CDC prevDc(&targetDc);
     CDC currDc(&targetDc);

@@ -366,7 +366,7 @@ public:
     };
 
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap&& previous,
-        Style style, CRect focusRect = {}, DWORD durationMs = 160) noexcept;
+        Style style, CRect focusRect = {}, DWORD durationMs = 280) noexcept;
     void SetFocusRect(CRect focusRect) noexcept { m_focusRect = focusRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
@@ -380,9 +380,9 @@ private:
 
     CBitmap m_previous;
     CRect m_focusRect;
-    ULONGLONG m_startTick = 0;
+    mutable ULONGLONG m_startTick = 0;
     UINT_PTR m_timerId = 0;
-    DWORD m_durationMs = 160;
+    DWORD m_durationMs = 280;
     Style m_style = Style::CrossFade;
     double m_progress = 1.0;
 };
