@@ -367,12 +367,12 @@ public:
 
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap&& previous,
         Style style, CRect focusRect = {}, COLORREF highlightColor = CLR_NONE,
-        DWORD durationMs = 280) noexcept;
+        DWORD durationMs = 280, bool wireframe = false) noexcept;
     void SetFocusRect(CRect focusRect) noexcept { m_focusRect = focusRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
-    bool IsActive() const noexcept { return m_previous && m_timerId != 0; }
+    bool IsActive() const noexcept { return m_timerId != 0; }
 
 private:
     static bool AnimationsEnabled() noexcept;
@@ -387,6 +387,7 @@ private:
     UINT_PTR m_timerId = 0;
     DWORD m_durationMs = 280;
     Style m_style = Style::CrossFade;
+    bool m_wireframe = false;
     double m_linear = 1.0;
     double m_progress = 1.0;
 };

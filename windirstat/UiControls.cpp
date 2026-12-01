@@ -832,22 +832,28 @@ void CViewTransition::DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF c
 }
 
 bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap&& previous,
-    const Style style, const CRect focusRect, const COLORREF highlightColor, const DWORD durationMs) noexcept
+    const Style style, const CRect focusRect, const COLORREF highlightColor,
+    const DWORD durationMs, const bool wireframe) noexcept
 {
     Cancel(window);
-    if (!window || timerId == 0 || !previous || durationMs == 0 || !AnimationsEnabled())
+    const bool needsPrevious = !(wireframe && style == Style::ZoomOut);
+    const bool missingFocus = wireframe && style != Style::ZoomOut && focusRect.IsEmpty();
+    if (!window || timerId == 0 || (needsPrevious && !previous) ||
+        missingFocus || durationMs == 0 || !AnimationsEnabled())
     {
         previous.Reset();
         return false;
     }
 
-    m_previous = std::move(previous);
+    if (needsPrevious) m_previous = std::move(previous);
+    else previous.Reset();
     m_focusRect = focusRect;
     m_highlightColor = highlightColor;
     m_startTick = 0;
     m_timerId = timerId;
     m_durationMs = durationMs;
     m_style = style;
+    m_wireframe = wireframe;
     m_linear = 0.0;
     m_progress = 0.0;
     window.SetTimer(m_timerId, 16);
@@ -862,6 +868,7 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
     m_highlightColor = CLR_NONE;
     m_startTick = 0;
     m_timerId = 0;
+    m_wireframe = false;
     m_linear = 1.0;
     m_progress = 1.0;
 }
@@ -896,16 +903,32 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
     if (!IsActive() || currentBitmap == nullptr || viewport.IsEmpty()) return false;
     if (m_startTick == 0) m_startTick = GetTickCount64();
 
+    const CRect bounds(0, 0, viewport.Width(), viewport.Height());
+    CRect focus;
+    focus.Intersect(m_focusRect - viewport.TopLeft(), bounds);
+
+    if (m_wireframe)
+    {
+        if (focus.IsEmpty() || m_style == Style::CrossFade) return false;
+        const HBITMAP baseBitmap = m_style == Style::ZoomIn ? static_cast<HBITMAP>(m_previous) : currentBitmap;
+        if (baseBitmap == nullptr) return false;
+        CDC srcDc(&targetDc);
+        if (!srcDc) return false;
+        const GdiObjectSelection selectBase(&srcDc, baseBitmap);
+        targetDc.BitBlt(viewport.left, viewport.top, viewport.Width(), viewport.Height(), &srcDc, 0, 0, SRCCOPY);
+        const CRect frame = (m_style == Style::ZoomIn
+            ? LerpRect(focus, bounds, m_progress)
+            : LerpRect(bounds, focus, m_progress)) + viewport.TopLeft();
+        DrawFocusFrame(targetDc, frame, m_highlightColor);
+        return true;
+    }
+
     CDC prevDc(&targetDc);
     CDC currDc(&targetDc);
     if (!prevDc || !currDc) return false;
 
     const GdiObjectSelection selectPrev(&prevDc, &m_previous);
     const GdiObjectSelection selectCurr(&currDc, currentBitmap);
-
-    const CRect bounds(0, 0, viewport.Width(), viewport.Height());
-    CRect focus;
-    focus.Intersect(m_focusRect - viewport.TopLeft(), bounds);
 
     const Style effectiveStyle = focus.Width() > 0 && focus.Height() > 0 ? m_style : Style::CrossFade;
     if (effectiveStyle == Style::CrossFade)
