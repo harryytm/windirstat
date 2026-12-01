@@ -34,7 +34,7 @@ void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, const UINT nIndex, const bo
 
     for (const int i : std::views::iota(0, pPopupMenu.GetItemCount()))
     {
-        if (const MenuRef sub = pPopupMenu.GetSubMenu(i); sub && sub.GetItemId(0) == ID_VIEW_ZOOM_ANIMATION_OFF)
+        if (const MenuRef sub = pPopupMenu.GetSubMenu(i); sub && sub.GetItemId(0) == ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS)
         {
             pPopupMenu.CheckItem(static_cast<UINT>(i), MF_BYPOSITION |
                 (COptions::GetZoomAnimationMode() != ZoomAnimationMode::Off ? MF_CHECKED : MF_UNCHECKED));
@@ -538,18 +538,19 @@ void CMainFrame::OnUpdateViewGraphPreset(CCmdUI* pCmdUI) const
     pCmdUI->SetRadio(custom ? !current : current == preset);
 }
 
-static_assert(ID_VIEW_ZOOM_ANIMATION_OFF + std::to_underlying(ZoomAnimationMode::Morph) == ID_VIEW_ZOOM_ANIMATION_MORPH
-    && ID_VIEW_ZOOM_ANIMATION_OFF + std::to_underlying(ZoomAnimationMode::Wireframe) == ID_VIEW_ZOOM_ANIMATION_WIREFRAME);
+static_assert(ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Off) == ID_VIEW_ZOOM_ANIMATION_OFF
+    && ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Morph) == ID_VIEW_ZOOM_ANIMATION_MORPH
+    && ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Wireframe) == ID_VIEW_ZOOM_ANIMATION_WIREFRAME);
 
 void CMainFrame::OnViewZoomAnimation(const UINT commandId) const
 {
-    COptions::GraphViewZoomAnimationMode = static_cast<int>(commandId - ID_VIEW_ZOOM_ANIMATION_OFF);
+    COptions::GraphViewZoomAnimationMode = static_cast<int>(commandId - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS);
 }
 
 void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
 {
     pCmdUI->SetRadio(COptions::GraphViewZoomAnimationMode ==
-        static_cast<int>(pCmdUI->m_nID - ID_VIEW_ZOOM_ANIMATION_OFF));
+        static_cast<int>(pCmdUI->m_nID - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS));
 }
 
 static GraphPane GraphPaneForCommand(const UINT commandId)

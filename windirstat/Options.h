@@ -47,6 +47,7 @@ enum class GraphPane : std::uint8_t
 
 enum class ZoomAnimationMode : std::uint8_t
 {
+    UseWindows,
     Off,
     Morph,
     Wireframe,
@@ -233,7 +234,7 @@ public:
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
     inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
-    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::Morph), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
+    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Wireframe) };
     inline static Setting<int> GraphViewZoomAnimationMs{ OptionsGeneral, L"GraphViewZoomAnimationMs", 280, 0, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
@@ -408,7 +409,14 @@ public:
     static std::optional<CTreeMap::Options> GetCustomTreeMapPreset();
     static ZoomAnimationMode GetZoomAnimationMode() noexcept
     {
-        return static_cast<ZoomAnimationMode>(GraphViewZoomAnimationMode.Obj());
+        const auto mode = static_cast<ZoomAnimationMode>(GraphViewZoomAnimationMode.Obj());
+        if (mode != ZoomAnimationMode::UseWindows) return mode;
+        const auto spi = [](const UINT action) noexcept { BOOL v = TRUE; SystemParametersInfoW(action, 0, &v, 0); return v != FALSE; };
+        if (!spi(SPI_GETCLIENTAREAANIMATION)) return ZoomAnimationMode::Off;
+        SYSTEM_POWER_STATUS power{};
+        const bool saver = GetSystemPowerStatus(&power) != FALSE && power.SystemStatusFlag != 0;
+        return (GetSystemMetrics(SM_REMOTESESSION) != 0 || !spi(SPI_GETDRAGFULLWINDOWS) || saver)
+            ? ZoomAnimationMode::Wireframe : ZoomAnimationMode::Morph;
     }
 
     static LCID GetLocaleForFormatting();

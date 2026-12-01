@@ -69,7 +69,7 @@ void CPageTreeMap::InitializePage()
         m_presetCombo.AddString(GetLocalizedMenuText(preset));
     }
     assert(m_presetCombo.GetCount() == static_cast<int>(CTreeMap::Preset::HighContrast) + 2);
-    for (const auto mode : { IDS_MENU_ZOOM_ANIMATION_OFF,
+    for (const auto mode : { IDS_GENERIC_USE_WINDOWS_SETTING, IDS_MENU_ZOOM_ANIMATION_OFF,
         IDS_MENU_ZOOM_ANIMATION_MORPH, IDS_MENU_ZOOM_ANIMATION_WIREFRAME })
     {
         m_zoomAnimationCombo.AddString(GetLocalizedMenuText(mode));

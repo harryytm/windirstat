@@ -788,12 +788,6 @@ int CToolBar::AddImage(const CBitmap& bmp)
     return index;
 }
 
-static bool AnimationsEnabled() noexcept
-{
-    BOOL enabled = TRUE;
-    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || enabled != FALSE;
-}
-
 static constexpr float EaseOut(const float t) noexcept
 {
     const float inv = 1.0f - std::clamp(t, 0.0f, 1.0f);
@@ -937,8 +931,7 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     CRect clippedFocus;
     if (window) clippedFocus.Intersect(options.focusRect, window.GetClientRect());
     const bool missingFocus = options.wireframe && options.style != Style::ZoomOut && clippedFocus.IsEmpty();
-    if (!window || timerId == 0 || (needsPrevious && !previous) ||
-        missingFocus || options.durationMs == 0 || !AnimationsEnabled())
+    if (!window || timerId == 0 || (needsPrevious && !previous) || missingFocus || options.durationMs == 0)
         return false;
 
     if (needsPrevious) m_previous = std::move(previous);
