@@ -1000,15 +1000,9 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     if (effectiveStyle == Style::ZoomIn)
     {
         const CRect dst = zoomRect(moveT);
-        if (outer == bounds)
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
-            BlendRect(targetDc, scratchDc, viewport, LerpRect(bounds, focus, moveT), 255);
-        }
-        else
-        {
-            const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
-            BlendRect(targetDc, scratchDc, viewport, bounds, 255);
+            if (dst != viewport) BlendRect(targetDc, scratchDc, viewport, bounds, 255);
             BlendRect(targetDc, scratchDc, dst, focus, 255);
         }
         if (fadeAlpha > 0)
