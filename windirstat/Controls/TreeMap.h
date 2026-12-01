@@ -286,6 +286,7 @@ public:
     std::span<const VisibleItem> GetVisibleItems() const { return m_visibleItems; }
     void ClearLayout();
     void TrimMemory();
+    void EraseLabels(HDC dc, CRect clipRect = {}) const;
 
     // Draws a sample rectangle in the given style (for color legend)
     void DrawColorPreview(HDC dc, const CRect& rc, COLORREF color, const Options* options = nullptr);
@@ -296,6 +297,26 @@ protected:
     {
         COLORREF* bits;
         std::size_t stride;
+    };
+
+    struct FolderHeaderPatch
+    {
+        CRect rc;
+        COLORREF color = 0;
+    };
+
+    struct ExtensionLabelPatch
+    {
+        CRect rc;
+        DWORD color = 0;
+        std::array<double, 4> surface{};
+    };
+
+    struct ExtensionLabelCandidate
+    {
+        const CItem* item = nullptr;
+        CRect rc;
+        std::array<double, 4> surface{};
     };
 
     // Returns true if height and scaleFactor are > 0 and ambientLight is < 1.0
@@ -318,7 +339,8 @@ protected:
     static void AddRidge(const CRect& rc, std::array<double, 4>& surface, double h);
 
     // Draws file extension/filename labels on leaf items
-    void DrawTreeMapLabels(HDC dc, const CPoint& offset, BitmapView bitmap) const;
+    void DrawTreeMapLabels(HDC dc, const CPoint& offset, BitmapView bitmap,
+        std::span<const ExtensionLabelCandidate> candidates);
 
     void AddVisibleItem(CItem* item, const CRect& rectangle, int depth);
     void BuildHitTestIndex();
@@ -366,10 +388,13 @@ protected:
     static constexpr int HitTestCellSize = 16;
     CFolderColors m_folderColors;
     const CItem* m_layoutRoot = nullptr;
+    CPoint m_layoutOrigin{ 0, 0 };
     CRect m_layoutArea;
     int m_hitTestColumns = 0;
     int m_hitTestRows = 0;
     std::vector<VisibleItem> m_visibleItems;
+    std::vector<FolderHeaderPatch> m_folderHeaderPatches;
+    std::vector<ExtensionLabelPatch> m_extensionLabelPatches;
     std::unordered_map<const CItem*, std::size_t> m_itemToVisibleIndex;
     // Compressed per-cell candidate lists avoid one heap allocation for every
     // spatial bucket while keeping mouse hit-testing bounded to a 16px cell.

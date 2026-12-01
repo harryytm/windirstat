@@ -43,6 +43,7 @@ public:
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
+    void PrepareTransitionSnapshot(HBITMAP snapshot, CRect clipRect) override;
 
     static constexpr int ZoomFrameWidth = 4;
 

@@ -465,8 +465,10 @@ bool CGraphView::StartZoomTransition()
         .wireframe = COptions::GraphViewZoomAnimationWireframe,
     }))
     {
-        if (!COptions::GraphViewZoomAnimationWireframe && style != CViewTransition::Style::CrossFade)
-            PrepareTransitionSnapshot(m_zoomTransition.GetPreviousBitmap());
+        if (!COptions::GraphViewZoomAnimationWireframe &&
+            (style == CViewTransition::Style::ZoomOut || (style == CViewTransition::Style::ZoomIn && !focusRect.IsEmpty())))
+            PrepareTransitionSnapshot(m_zoomTransition.GetPreviousBitmap(),
+                style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
         return true;
     }
 

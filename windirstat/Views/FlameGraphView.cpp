@@ -425,14 +425,14 @@ CRect CFlameGraphView::GetTransitionBounds(const CRect& viewport) const
     return bounds.IsEmpty() ? viewport : bounds;
 }
 
-void CFlameGraphView::PrepareTransitionSnapshot(const HBITMAP snapshot)
+void CFlameGraphView::PrepareTransitionSnapshot(const HBITMAP snapshot, const CRect clipRect)
 {
     if (snapshot == nullptr) return;
     CClientDC windowDc(this);
     CDC memoryDc(&windowDc);
     if (!memoryDc) return;
     const GdiObjectSelection selectBitmap(&memoryDc, snapshot);
-    RenderViewport(&memoryDc, GetClientRect(), false);
+    RenderViewport(&memoryDc, clipRect.IsEmpty() ? GetClientRect() : clipRect, false);
 }
 
 void CFlameGraphView::OnVisualizationChanged(const MODEL_CHANGE change)

@@ -49,7 +49,7 @@ protected:
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
     CRect GetTransitionBounds(const CRect& viewport) const override;
-    void PrepareTransitionSnapshot(HBITMAP snapshot) override;
+    void PrepareTransitionSnapshot(HBITMAP snapshot, CRect clipRect) override;
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 
     void DiscardBase(bool invalidateFullHeight);

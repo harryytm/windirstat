@@ -195,6 +195,16 @@ bool CTreeMapView::TryGetTransitionRect(const CItem* item, CRect& rect) const
     return !rect.IsEmpty();
 }
 
+void CTreeMapView::PrepareTransitionSnapshot(const HBITMAP snapshot, const CRect clipRect)
+{
+    if (snapshot == nullptr) return;
+    CClientDC windowDc(this);
+    CDC memoryDc(&windowDc);
+    if (!memoryDc) return;
+    const GdiObjectSelection selectBitmap(&memoryDc, snapshot);
+    m_treeMap.EraseLabels(memoryDc.Handle(), clipRect);
+}
+
 void CTreeMapView::DrillDown(CItem* item)
 {
     if (item != CWinDirStatModel::Get()->GetZoomItem())
