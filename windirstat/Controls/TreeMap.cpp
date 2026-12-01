@@ -1173,31 +1173,19 @@ bool CTreeMap::TryGetDibBitmapView(HDC dc, const CRect& area, BitmapView& bitmap
     return true;
 }
 
-void CTreeMap::EraseLabels(HDC dc, const CRect clipRect) const
+void CTreeMap::EraseLabels(HDC dc) const
 {
     if (dc == nullptr) return;
-
     for (const auto& header : m_folderHeaderPatches)
-    {
-        CRect fillRc = header.rc;
-        if (!clipRect.IsEmpty() && !fillRc.Intersect(fillRc, clipRect)) continue;
-        FillSolidRect(dc, fillRc, header.color);
-    }
+        FillSolidRect(dc, header.rc, header.color);
 
     BitmapView bitmap{};
     if (m_extensionLabelPatches.empty() ||
         !TryGetDibBitmapView(dc, CRect(m_layoutOrigin, m_layoutOrigin + m_layoutArea.Size()), bitmap))
-    {
         return;
-    }
 
-    const CRect clipLocal = clipRect.IsEmpty() ? CRect{} : clipRect - m_layoutOrigin;
     for (const auto& label : m_extensionLabelPatches)
-    {
-        CRect patch = label.rc;
-        if (!clipLocal.IsEmpty() && !patch.Intersect(patch, clipLocal)) continue;
-        RenderRectangle(bitmap, patch, label.surface, label.color);
-    }
+        RenderRectangle(bitmap, label.rc, label.surface, label.color);
 }
 
 /////////////////////////////////////////////////////////////////////////////

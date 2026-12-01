@@ -42,8 +42,7 @@ public:
     void ClearVisualizationLayout() override;
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
-    bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
-    bool HasTransitionSnapshot() const override { return true; }
+    std::optional<CRect> GetTransitionRect(const CItem* item) const override;
     void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override;
 
     static constexpr int ZoomFrameWidth = 4;

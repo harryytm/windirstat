@@ -287,7 +287,7 @@ public:
     std::span<const VisibleItem> GetVisibleItems() const { return m_visibleItems; }
     void ClearLayout();
     void TrimMemory();
-    void EraseLabels(HDC dc, CRect clipRect = {}) const;
+    void EraseLabels(HDC dc) const;
 
     // Draws a sample rectangle in the given style (for color legend)
     void DrawColorPreview(HDC dc, const CRect& rc, COLORREF color, const Options* options = nullptr);

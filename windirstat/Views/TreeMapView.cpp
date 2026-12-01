@@ -186,11 +186,12 @@ void CTreeMapView::OnRenderCacheTrimmed()
     m_treeMap.TrimMemory();
 }
 
-bool CTreeMapView::TryGetTransitionRect(const CItem* item, CRect& rect) const
+std::optional<CRect> CTreeMapView::GetTransitionRect(const CItem* item) const
 {
-    if (!m_treeMap.TryGetItemRectangle(item, rect)) return false;
+    CRect rect;
+    if (item == nullptr || !m_treeMap.TryGetItemRectangle(item, rect)) return std::nullopt;
     rect.Offset(m_treeMap.GetLayoutOrigin());
-    return !rect.IsEmpty();
+    return rect.IsEmpty() ? std::nullopt : std::optional(rect);
 }
 
 void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const CRect clipRect)
@@ -200,14 +201,13 @@ void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const CRect clipRect)
         m_treeMap.EraseLabels(dc.Handle());
         return;
     }
-    if (CItem* const zoomItem = CWinDirStatModel::Get()->GetZoomItem(); zoomItem != nullptr)
-    {
-        auto options = COptions::TreeMapOptions;
-        options.grid = false;
-        options.showFolderFrames = false;
-        options.showExtensions = false;
-        m_treeMap.DrawTreeMap(dc.Handle(), clipRect, zoomItem, &options, false);
-    }
+    CItem* const zoomItem = CWinDirStatModel::Get()->GetZoomItem();
+    if (zoomItem == nullptr) return;
+    auto options = COptions::TreeMapOptions;
+    options.grid = false;
+    options.showFolderFrames = false;
+    options.showExtensions = false;
+    m_treeMap.DrawTreeMap(dc.Handle(), clipRect, zoomItem, &options, false);
 }
 
 void CTreeMapView::DrillDown(CItem* item)

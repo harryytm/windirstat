@@ -405,15 +405,14 @@ bool CFlameGraphView::CanReuseVisualizationLayout(const MODEL_CHANGE change) con
     return change == MODEL_CHANGE_TREEMAP_STYLE;
 }
 
-bool CFlameGraphView::TryGetTransitionRect(const CItem* item, CRect& rect) const
+std::optional<CRect> CFlameGraphView::GetTransitionRect(const CItem* item) const
 {
-    CRect rc;
-    if (!m_flameGraph.TryGetSubtreeRectangle(item, rc)) return false;
+    CRect rc, rect;
+    if (item == nullptr || !m_flameGraph.TryGetSubtreeRectangle(item, rc)) return std::nullopt;
     rc.Offset(0, -m_scrollPos);
-    const CRect client = GetClientRect();
-    CRect graphArea = client;
-    graphArea.top = std::min(m_flameGraph.GetBreadcrumbHeight(), client.Height());
-    return rect.Intersect(rc, graphArea) && !rect.IsEmpty();
+    CRect graphArea = GetClientRect();
+    graphArea.top = std::min(m_flameGraph.GetBreadcrumbHeight(), graphArea.Height());
+    return (rect.Intersect(rc, graphArea) && !rect.IsEmpty()) ? std::optional(rect) : std::nullopt;
 }
 
 CRect CFlameGraphView::GetTransitionBounds(const CRect& viewport) const

@@ -54,9 +54,8 @@ protected:
     {
         return false;
     }
-    virtual bool TryGetTransitionRect(const CItem* /*item*/, CRect& /*rect*/) const { return false; }
+    virtual std::optional<CRect> GetTransitionRect(const CItem* /*item*/) const { return std::nullopt; }
     virtual CRect GetTransitionBounds(const CRect& viewport) const { return viewport; }
-    virtual bool HasTransitionSnapshot() const { return false; }
     virtual void PrepareTransitionSnapshot(CDC& /*dc*/, CRect /*clipRect*/) {}
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);

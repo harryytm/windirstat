@@ -428,29 +428,23 @@ const CItem* CGraphView::GetSingleSelectedDisplayItem()
 
 void CGraphView::ResolvePendingZoomTransition()
 {
-    if (const CItem* const zoomOut = m_pendingTransition.zoomOut; zoomOut != nullptr)
+    const CItem* const zoomOut = m_pendingTransition.zoomOut;
+    const CItem* settle = m_pendingTransition.zoomInSettle;
+    m_pendingTransition.zoomOut = nullptr;
+    m_pendingTransition.zoomInSettle = nullptr;
+    if (zoomOut != nullptr)
     {
-        m_pendingTransition.zoomOut = nullptr;
-        if (CRect focusRect; TryGetTransitionRect(zoomOut, focusRect))
+        const auto focusRect = GetTransitionRect(zoomOut);
+        if (!focusRect)
         {
-            m_zoomTransition.SetFocusRect(focusRect);
-            if (const CItem* const display = GetSingleSelectedDisplayItem(); display != nullptr)
-            {
-                if (CRect settleRect; TryGetTransitionRect(display, settleRect))
-                    m_zoomTransition.SetSettleRect(settleRect);
-            }
+            if (COptions::GraphViewZoomAnimationWireframe) CancelZoomTransition();
+            return;
         }
-        else if (COptions::GraphViewZoomAnimationWireframe)
-        {
-            CancelZoomTransition();
-        }
+        m_zoomTransition.SetFocusRect(*focusRect);
+        settle = GetSingleSelectedDisplayItem();
     }
-    if (const CItem* const settle = m_pendingTransition.zoomInSettle; settle != nullptr)
-    {
-        m_pendingTransition.zoomInSettle = nullptr;
-        if (CRect settleRect; TryGetTransitionRect(settle, settleRect))
-            m_zoomTransition.SetSettleRect(settleRect);
-    }
+    if (const auto settleRect = GetTransitionRect(settle))
+        m_zoomTransition.SetSettleRect(*settleRect);
 }
 
 bool CGraphView::StartZoomTransition()
@@ -470,13 +464,10 @@ bool CGraphView::StartZoomTransition()
     if (oldZoom->IsAncestorOf(newZoom))
     {
         style = CViewTransition::Style::ZoomIn;
-        TryGetTransitionRect(newZoom, focusRect);
+        focusRect = GetTransitionRect(newZoom).value_or(CRect{});
         pending.zoomInBounds = true;
-        if (const CItem* const display = GetSingleSelectedDisplayItem();
-            display != nullptr && display != newZoom && newZoom->IsAncestorOf(display))
-        {
-            pending.zoomInSettle = display;
-        }
+        const CItem* const display = GetSingleSelectedDisplayItem();
+        pending.zoomInSettle = (display != nullptr && display != newZoom && newZoom->IsAncestorOf(display)) ? display : nullptr;
     }
     else if (newZoom->IsAncestorOf(oldZoom))
     {
@@ -499,15 +490,16 @@ bool CGraphView::StartZoomTransition()
     }
 
     m_pendingTransition = pending;
-    if (HasTransitionSnapshot() && !COptions::GraphViewZoomAnimationWireframe &&
-        (style == CViewTransition::Style::ZoomOut || (style == CViewTransition::Style::ZoomIn && !focusRect.IsEmpty())))
+    if (COptions::GraphViewZoomAnimationWireframe ||
+        (style != CViewTransition::Style::ZoomOut && (style != CViewTransition::Style::ZoomIn || focusRect.IsEmpty())))
     {
-        CClientDC windowDc(this);
-        if (CDC memoryDc(&windowDc); memoryDc)
-        {
-            const GdiObjectSelection selectBitmap(&memoryDc, m_zoomTransition.GetPreviousBitmap());
-            PrepareTransitionSnapshot(memoryDc, style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
-        }
+        return true;
+    }
+    CClientDC windowDc(this);
+    if (CDC memoryDc(&windowDc); memoryDc)
+    {
+        const GdiObjectSelection selectBitmap(&memoryDc, m_zoomTransition.GetPreviousBitmap());
+        PrepareTransitionSnapshot(memoryDc, style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
     }
     return true;
 }
