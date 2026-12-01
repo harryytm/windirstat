@@ -889,14 +889,14 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
             scratchDc.FillSolidRect(highlightPixel, options.highlightColor);
             if (hasContrast) scratchDc.FillSolidRect(contrastPixel, options.contrastColor);
         }
-        struct Trail { float lag; BYTE highlightAlpha; BYTE contrastAlpha; BYTE wakeAlpha; };
+        struct Trail { float lag; BYTE wakeAlpha; BYTE highlightAlpha = 0; BYTE contrastAlpha = 0; };
         constexpr std::array<Trail, 6> trails{ {
-            { 0.24f,  40,  85, 20 },
-            { 0.18f,  65, 115, 34 },
-            { 0.13f,  95, 145, 48 },
-            { 0.09f, 130, 175, 62 },
-            { 0.055f, 165, 205, 76 },
-            { 0.025f, 200, 230, 90 },
+            { 0.24f,  20 },
+            { 0.18f,  34 },
+            { 0.13f,  48,  75, 125 },
+            { 0.09f,  62 },
+            { 0.055f, 76, 150, 195 },
+            { 0.025f, 90 },
         } };
         std::array<std::pair<CRect, Trail>, trails.size()> active{};
         size_t count = 0;
@@ -904,7 +904,15 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
         {
             if (progress - minProgress <= trail.lag) continue;
             const CRect rect = rectAt(progress - trail.lag);
-            if (rect.IsEmpty() || rect == leadRect || (count > 0 && rect == active[count - 1].first)) continue;
+            if (rect.IsEmpty() || rect == leadRect) continue;
+            if (count > 0 && rect == active[count - 1].first)
+            {
+                auto& prev = active[count - 1].second;
+                prev.wakeAlpha = trail.wakeAlpha;
+                prev.highlightAlpha = std::max(prev.highlightAlpha, trail.highlightAlpha);
+                prev.contrastAlpha = std::max(prev.contrastAlpha, trail.contrastAlpha);
+                continue;
+            }
             active[count++] = { rect, trail };
         }
         if (hasContrast)
@@ -932,6 +940,7 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
         for (size_t i = 0; i < count; ++i)
         {
             const auto& [rect, trail] = active[i];
+            if (trail.highlightAlpha == 0) continue;
             DrawBorderedFrame(rect, scale, hasContrast, [&](const CRect strip, const bool isContrast) noexcept
             {
                 targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel,
