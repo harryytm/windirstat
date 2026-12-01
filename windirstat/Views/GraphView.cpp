@@ -95,11 +95,8 @@ void CGraphView::OnDraw(CDC* pDC)
 
     CRect rect = GetClientRect();
     if (!PrepareDrawing(pDC, rect)) return;
-    if (m_pendingTransition.zoomInBounds)
-    {
+    if (std::exchange(m_pendingTransition.zoomInBounds, false))
         m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
-        m_pendingTransition.zoomInBounds = false;
-    }
 
     CDC memoryDc(pDC);
     if (!memoryDc)
@@ -428,10 +425,8 @@ const CItem* CGraphView::GetSingleSelectedDisplayItem()
 
 void CGraphView::ResolvePendingZoomTransition()
 {
-    const CItem* const zoomOut = m_pendingTransition.zoomOut;
-    const CItem* settle = m_pendingTransition.zoomInSettle;
-    m_pendingTransition.zoomOut = nullptr;
-    m_pendingTransition.zoomInSettle = nullptr;
+    const CItem* const zoomOut = std::exchange(m_pendingTransition.zoomOut, nullptr);
+    const CItem* settle = std::exchange(m_pendingTransition.zoomInSettle, nullptr);
     if (zoomOut != nullptr)
     {
         const auto focusRect = GetTransitionRect(zoomOut);
@@ -459,29 +454,30 @@ bool CGraphView::StartZoomTransition()
     const CItem* const oldZoom = m_lastZoomItem;
     if (oldZoom == nullptr || newZoom == nullptr || oldZoom == newZoom) return false;
 
-    auto style = CViewTransition::Style::CrossFade;
-    CRect focusRect;
+    using enum CViewTransition::Style;
+    auto style = CrossFade;
+    std::optional<CRect> zoomInRect;
     CRect outerRect;
     PendingTransition pending;
     m_pendingTransition = {};
     if (oldZoom->IsAncestorOf(newZoom))
     {
-        style = CViewTransition::Style::ZoomIn;
-        focusRect = GetTransitionRect(newZoom).value_or(CRect{});
+        style = ZoomIn;
+        zoomInRect = GetTransitionRect(newZoom);
         pending.zoomInBounds = true;
         const CItem* const display = GetSingleSelectedDisplayItem();
         pending.zoomInSettle = (display != nullptr && display != newZoom && newZoom->IsAncestorOf(display)) ? display : nullptr;
     }
     else if (newZoom->IsAncestorOf(oldZoom))
     {
-        style = CViewTransition::Style::ZoomOut;
+        style = ZoomOut;
         pending.zoomOut = oldZoom;
         outerRect = GetTransitionBounds(GetClientRect());
     }
 
     if (!m_zoomTransition.Start(*this, ZoomTransitionTimerId, m_bitmap, {
         .style = style,
-        .focusRect = focusRect,
+        .focusRect = zoomInRect.value_or(CRect{}),
         .outerRect = outerRect,
         .highlightColor = COptions::TreeMapHighlightColor,
         .contrastColor = CColorSpace::GetContrastingColor(COptions::TreeMapHighlightColor),
@@ -493,16 +489,15 @@ bool CGraphView::StartZoomTransition()
     }
 
     m_pendingTransition = pending;
-    if (wireframe ||
-        (style != CViewTransition::Style::ZoomOut && (style != CViewTransition::Style::ZoomIn || focusRect.IsEmpty())))
+    const bool cleanSnapshot = !wireframe && (style == ZoomOut || (style == ZoomIn && zoomInRect));
+    if (cleanSnapshot)
     {
-        return true;
-    }
-    CClientDC windowDc(this);
-    if (CDC memoryDc(&windowDc); memoryDc)
-    {
-        const GdiObjectSelection selectBitmap(&memoryDc, m_zoomTransition.GetPreviousBitmap());
-        PrepareTransitionSnapshot(memoryDc, style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
+        CClientDC windowDc(this);
+        if (CDC memoryDc(&windowDc); memoryDc)
+        {
+            const GdiObjectSelection selectBitmap(&memoryDc, m_zoomTransition.GetPreviousBitmap());
+            PrepareTransitionSnapshot(memoryDc, zoomInRect);
+        }
     }
     return true;
 }

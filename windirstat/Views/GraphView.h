@@ -56,7 +56,7 @@ protected:
     }
     virtual std::optional<CRect> GetTransitionRect(const CItem* /*item*/) const { return std::nullopt; }
     virtual CRect GetTransitionBounds(const CRect& viewport) const { return viewport; }
-    virtual void PrepareTransitionSnapshot(CDC& /*dc*/, CRect /*clipRect*/) {}
+    virtual void PrepareTransitionSnapshot(CDC& /*dc*/, std::optional<CRect> /*zoomInRect*/) {}
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);
     void ResetZoom(CPoint point);

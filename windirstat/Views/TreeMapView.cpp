@@ -194,9 +194,9 @@ std::optional<CRect> CTreeMapView::GetTransitionRect(const CItem* item) const
     return rect.IsEmpty() ? std::nullopt : std::optional(rect);
 }
 
-void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const CRect clipRect)
+void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const std::optional<CRect> zoomInRect)
 {
-    if (clipRect.IsEmpty())
+    if (!zoomInRect)
     {
         m_treeMap.EraseLabels(dc.Handle());
         return;
@@ -207,7 +207,7 @@ void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const CRect clipRect)
     options.grid = false;
     options.showFolderFrames = false;
     options.showExtensions = false;
-    m_treeMap.DrawTreeMap(dc.Handle(), clipRect, zoomItem, &options, false);
+    m_treeMap.DrawTreeMap(dc.Handle(), *zoomInRect, zoomItem, &options, false);
 }
 
 void CTreeMapView::DrillDown(CItem* item)

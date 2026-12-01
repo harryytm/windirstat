@@ -43,7 +43,7 @@ public:
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
     std::optional<CRect> GetTransitionRect(const CItem* item) const override;
-    void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override;
+    void PrepareTransitionSnapshot(CDC& dc, std::optional<CRect> zoomInRect) override;
 
     static constexpr int ZoomFrameWidth = 4;
 
