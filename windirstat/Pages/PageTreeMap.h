@@ -41,7 +41,6 @@ protected:
 
     CComboBox m_styleCombo;
     CComboBox m_presetCombo;
-    CComboBox m_zoomAnimationCombo;
     CColorButton m_highlightColor;
     CColorButton m_gridColor;
 
@@ -69,7 +68,6 @@ inline std::span<const RouteEntry> CPageTreeMap::Routes()
         Route::Control<&OnSomethingChanged>(CBN_SELCHANGE, IDC_TREEMAPSTYLE),
         Route::Control<&OnSomethingChanged>(BN_CLICKED, IDC_TREEMAPGRID),
         Route::Control<&OnPresetChanged>(CBN_SELCHANGE, IDC_TREEMAPPRESET),
-        Route::Control<&OnSettingChanged>(CBN_SELCHANGE, IDC_ZOOMANIMATION),
         Route::Notify<&OnSomethingChanged>(CXySlider::XYSLIDER_CHANGED, IDC_LIGHTSOURCE),
     };
     return entries;

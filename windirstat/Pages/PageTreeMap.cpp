@@ -37,7 +37,6 @@ void CPageTreeMap::InitializePage()
     m_preview.SubclassDlgItem(IDC_PREVIEW, this);
     m_styleCombo.SubclassDlgItem(IDC_TREEMAPSTYLE, this);
     m_presetCombo.SubclassDlgItem(IDC_TREEMAPPRESET, this);
-    m_zoomAnimationCombo.SubclassDlgItem(IDC_ZOOMANIMATION, this);
     m_highlightColor.SubclassDlgItem(IDC_TREEMAPHIGHLIGHTCOLOR, this);
     m_gridColor.SubclassDlgItem(IDC_TREEMAPGRIDCOLOR, this);
     m_brightness.SubclassDlgItem(IDC_BRIGHTNESS, this);
@@ -69,14 +68,6 @@ void CPageTreeMap::InitializePage()
         m_presetCombo.AddString(GetLocalizedMenuText(preset));
     }
     assert(m_presetCombo.GetCount() == static_cast<int>(CTreeMap::Preset::HighContrast) + 2);
-    for (const auto mode : { IDS_GENERIC_USE_WINDOWS_SETTING, IDS_MENU_ZOOM_ANIMATION_OFF,
-        IDS_MENU_ZOOM_ANIMATION_MORPH, IDS_MENU_ZOOM_ANIMATION_WIREFRAME })
-    {
-        m_zoomAnimationCombo.AddString(GetLocalizedMenuText(mode));
-    }
-    assert(m_zoomAnimationCombo.GetCount() ==
-        COptions::GraphViewZoomAnimationMode.Max() - COptions::GraphViewZoomAnimationMode.Min() + 1);
-    m_zoomAnimationCombo.SetCurSel(COptions::GraphViewZoomAnimationMode - COptions::GraphViewZoomAnimationMode.Min());
 
     UpdateOptions(false);
     UpdatePresetSelection();
@@ -89,8 +80,6 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
     int style = 0;
     if (auto error = ReadSelection(IDC_TREEMAPSTYLE, style,
         COptions::TreeMapStyle.Min(), COptions::TreeMapStyle.Max())) return error;
-    int zoomAnimation = 0;
-    if (auto error = ReadSelection(IDC_ZOOMANIMATION, zoomAnimation, 0, m_zoomAnimationCombo.GetCount() - 1)) return error;
     UpdateOptions(true);
     Stage([options = m_options, customOptions = m_customOptions]
     {
@@ -98,7 +87,6 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
         COptions::SetTreeMapOptions(options, false);
     });
     Stage(COptions::TreeMapHighlightColor, m_highlightColor.GetColor());
-    Stage(COptions::GraphViewZoomAnimationMode, zoomAnimation + COptions::GraphViewZoomAnimationMode.Min());
     StageEffect([]
     {
         CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
