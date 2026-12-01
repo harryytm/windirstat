@@ -408,7 +408,7 @@ bool CFlameGraphView::CanReuseVisualizationLayout(const MODEL_CHANGE change) con
 bool CFlameGraphView::TryGetTransitionRect(const CItem* item, CRect& rect) const
 {
     CRect rc;
-    if (!m_flameGraph.TryGetItemRectangle(item, rc) || m_flameGraph.IsBreadcrumb(item)) return false;
+    if (!m_flameGraph.TryGetSubtreeRectangle(item, rc)) return false;
     rc.Offset(0, -m_scrollPos);
     const CRect client = GetClientRect();
     CRect graphArea = client;

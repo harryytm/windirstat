@@ -36,6 +36,7 @@ public:
     // Access the most recently computed flame-graph layout without using the
     // rectangle cache owned by the treemap projection.
     bool TryGetItemRectangle(const CItem* item, CRect& rectangle) const;
+    bool TryGetSubtreeRectangle(const CItem* item, CRect& rectangle) const;
     bool IsBreadcrumb(const CItem* item) const;
     int GetBreadcrumbHeight() const { return m_breadcrumbs.empty() ? 0 : m_rowHeight; }
     void ClearLayout();

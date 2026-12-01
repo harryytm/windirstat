@@ -149,6 +149,29 @@ bool CFlameGraph::TryGetItemRectangle(const CItem* item, CRect& rectangle) const
     return true;
 }
 
+bool CFlameGraph::TryGetSubtreeRectangle(const CItem* item, CRect& rectangle) const
+{
+    const auto found = m_layout.find(item);
+    if (found == m_layout.end() || found->second.breadcrumb) return false;
+
+    rectangle = found->second.rectangle;
+    const LONG relativeTop = rectangle.top - m_renderArea.top;
+    if (relativeTop < 0 || m_rowHeight <= 0) return true;
+
+    for (std::size_t rowIndex = static_cast<std::size_t>(relativeTop / m_rowHeight) + 1;
+        rowIndex < m_rows.size(); ++rowIndex)
+    {
+        const auto& row = m_rows[rowIndex];
+        const auto entry = std::ranges::upper_bound(row, rectangle.left,
+            std::ranges::less{}, [](const RowItem& rowItem) {
+                return rowItem.rectangle.right;
+            });
+        if (entry == row.end() || entry->rectangle.left >= rectangle.right) break;
+        rectangle.bottom = entry->rectangle.bottom;
+    }
+    return true;
+}
+
 CFlameGraph::LayoutEntry& CFlameGraph::AddLayoutEntry(const CItem* item,
     const CRect rectangle, const int depth, const bool breadcrumb)
 {
