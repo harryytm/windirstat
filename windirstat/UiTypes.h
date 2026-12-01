@@ -585,11 +585,6 @@ public:
     }
     void FrameRect(const LPCRECT rc, CBrush* pBrush) noexcept { ::FrameRect(m_hDC, rc, pBrush ? static_cast<HBRUSH>(pBrush->m_hObject) : nullptr); }
     void FrameRect(const RECT& rc, CBrush* pBrush) noexcept { FrameRect(&rc, pBrush); }
-    void FrameSolidRect(const RECT& rc, const COLORREF clr) noexcept
-    {
-        SetDCBrushColor(clr);
-        ::FrameRect(m_hDC, &rc, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-    }
     void Draw3dRect(const RECT& rc, const COLORREF topLeft, const COLORREF bottomRight) noexcept
     {
         const int width = rc.right - rc.left;

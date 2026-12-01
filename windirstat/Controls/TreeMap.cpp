@@ -812,9 +812,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         {
             RenderLeaf(bitmap, item, state.rc, state.surface);
             if (m_options.showExtensions && state.rc.Width() >= 16 && state.rc.Height() >= 16)
-            {
                 extensionCandidates.push_back({ item, state.rc, state.surface });
-            }
             continue;
         }
 
@@ -1147,11 +1145,7 @@ void CTreeMap::DrawTreeMapLabels(HDC dc, const CPoint& offset, const BitmapView 
             localCenter.x + (textSize.cx + 1) / 2 + patchMargin,
             localCenter.y + (textSize.cy + 1) / 2 + patchMargin);
         CRect leafDrawn = candidate.rc;
-        if (m_options.grid)
-        {
-            leafDrawn.top++;
-            leafDrawn.left++;
-        }
+        if (m_options.grid) leafDrawn.Deflate(1, 1, 0, 0);
         CRect patch;
         if (patch.Intersect(textPatch, leafDrawn) && !patch.IsEmpty())
         {

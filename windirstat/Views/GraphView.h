@@ -81,10 +81,18 @@ private:
     bool DrawDimmedView(CDC* pDC);
     void DiscardRenderCache(bool clearLayout = true);
     void ResetInputState();
-    void ResolvePendingZoomOut();
+    void ResolvePendingZoomTransition();
     bool StartZoomTransition();
+    static const CItem* GetSingleSelectedDisplayItem();
 
 protected:
+    struct PendingTransition
+    {
+        const CItem* zoomOut = nullptr;
+        const CItem* zoomInSettle = nullptr;
+        bool zoomInBounds = false;
+    };
+
     static constexpr UINT_PTR ZoomTransitionTimerId = 1;
     std::wstring m_paneTextOverride;
     ULONGLONG m_paneSizeOverride = 0;
@@ -94,9 +102,7 @@ protected:
     int m_zoomWheelDeltaRemainder = 0;
     const CItem* m_hoverItem = nullptr;
     const CItem* m_lastZoomItem = nullptr;
-    const CItem* m_pendingZoomOutItem = nullptr;
-    const CItem* m_pendingZoomInSettleItem = nullptr;
-    bool m_pendingZoomInBounds = false;
+    PendingTransition m_pendingTransition;
     CSize m_size{ 0, 0 };
     CBitmap m_bitmap;
     CSize m_dimmedSize{ 0, 0 };

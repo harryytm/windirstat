@@ -828,69 +828,45 @@ static int FrameScale(const CDC& targetDc) noexcept
     return std::max(1, MulDiv(targetDc.GetDeviceCaps(LOGPIXELSX), 1, USER_DEFAULT_SCREEN_DPI));
 }
 
-static void DrawSolidFrame(CDC& targetDc, const CRect rect, const int thickness, const COLORREF color) noexcept
+template <typename Fn>
+static void ForEachFrameStrip(const CRect rect, const int thickness, Fn&& draw) noexcept
 {
-    if (color == CLR_NONE || thickness <= 0 || rect.IsEmpty()) return;
-    const int width = rect.Width();
-    const int height = rect.Height();
-    if (width <= 2 * thickness || height <= 2 * thickness)
-    {
-        targetDc.FillSolidRect(rect, color);
-        return;
-    }
-    targetDc.FillSolidRect(rect.left, rect.top, width, thickness, color);
-    targetDc.FillSolidRect(rect.left, rect.bottom - thickness, width, thickness, color);
-    targetDc.FillSolidRect(rect.left, rect.top + thickness, thickness, height - 2 * thickness, color);
-    targetDc.FillSolidRect(rect.right - thickness, rect.top + thickness, thickness, height - 2 * thickness, color);
+    if (thickness <= 0 || rect.IsEmpty()) return;
+    if (rect.Width() <= 2 * thickness || rect.Height() <= 2 * thickness) { draw(rect); return; }
+    draw({ rect.left, rect.top, rect.right, rect.top + thickness });
+    draw({ rect.left, rect.bottom - thickness, rect.right, rect.bottom });
+    draw({ rect.left, rect.top + thickness, rect.left + thickness, rect.bottom - thickness });
+    draw({ rect.right - thickness, rect.top + thickness, rect.right, rect.bottom - thickness });
 }
 
-static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect,
-    const CRect pixelRect, const int thickness, const BYTE alpha) noexcept
-{
-    if (alpha == 0 || thickness <= 0 || rect.IsEmpty()) return;
-    const int width = rect.Width();
-    const int height = rect.Height();
-    if (width <= 2 * thickness || height <= 2 * thickness)
-    {
-        targetDc.Blend(rect, &pixelDc, pixelRect, alpha);
-        return;
-    }
-    targetDc.Blend({ rect.left, rect.top, rect.right, rect.top + thickness }, &pixelDc, pixelRect, alpha);
-    targetDc.Blend({ rect.left, rect.bottom - thickness, rect.right, rect.bottom }, &pixelDc, pixelRect, alpha);
-    targetDc.Blend({ rect.left, rect.top + thickness, rect.left + thickness, rect.bottom - thickness }, &pixelDc, pixelRect, alpha);
-    targetDc.Blend({ rect.right - thickness, rect.top + thickness, rect.right, rect.bottom - thickness }, &pixelDc, pixelRect, alpha);
-}
-
-template <typename DrawRing, typename FillRect>
-static void DrawBorderedFrame(CRect rect, const int scale, const bool hasContrast,
-    DrawRing&& drawRing, FillRect&& fillRect) noexcept
+template <typename DrawRect>
+static void DrawBorderedFrame(CRect rect, const int scale, const bool hasContrast, DrawRect&& draw) noexcept
 {
     if (rect.IsEmpty()) return;
     const int border = scale;
     const int core = 2 * scale;
+    const auto ring = [&](const CRect r, const int t, const bool isContrast) noexcept
+    {
+        ForEachFrameStrip(r, t, [&](const CRect strip) noexcept { draw(strip, isContrast); });
+    };
     if (std::min(rect.Width(), rect.Height()) <= core)
     {
-        if (hasContrast)
-        {
-            CRect outer = rect;
-            outer.Inflate(border, border);
-            drawRing(outer, border, true);
-        }
-        fillRect(rect);
+        if (hasContrast) { CRect outer = rect; outer.Inflate(border, border); ring(outer, border, true); }
+        draw(rect, false);
         return;
     }
     if (hasContrast)
     {
-        drawRing(rect, border, true);
+        ring(rect, border, true);
         rect.Deflate(border, border);
         if (rect.IsEmpty()) return;
     }
-    drawRing(rect, core, false);
+    ring(rect, core, false);
     if (hasContrast)
     {
         rect.Deflate(core, core);
         if (rect.Width() > 2 * border && rect.Height() > 2 * border)
-            drawRing(rect, border, true);
+            ring(rect, border, true);
     }
 }
 
@@ -898,13 +874,9 @@ static void DrawFocusFrame(CDC& targetDc, const CRect rect, const COLORREF color
 {
     if (color == CLR_NONE || rect.IsEmpty()) return;
     DrawBorderedFrame(rect, FrameScale(targetDc), contrast != CLR_NONE,
-        [&](const CRect r, const int thickness, const bool isContrast) noexcept
+        [&](const CRect strip, const bool isContrast) noexcept
         {
-            DrawSolidFrame(targetDc, r, thickness, isContrast ? contrast : color);
-        },
-        [&](const CRect r) noexcept
-        {
-            targetDc.FillSolidRect(r, color);
+            targetDc.FillSolidRect(strip, isContrast ? contrast : color);
         });
 }
 
@@ -938,15 +910,10 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
                 if (progress - minProgress <= lag) continue;
                 const CRect rect = rectAt(progress - lag);
                 if (rect == leadRect || rect == lastRect) continue;
-                DrawBorderedFrame(rect, scale, hasContrast,
-                    [&](const CRect r, const int thickness, const bool isContrast) noexcept
-                    {
-                        DrawAlphaFrame(targetDc, scratchDc, r, isContrast ? contrastPixel : highlightPixel, thickness, alpha);
-                    },
-                    [&](const CRect r) noexcept
-                    {
-                        targetDc.Blend(r, &scratchDc, highlightPixel, alpha);
-                    });
+                DrawBorderedFrame(rect, scale, hasContrast, [&](const CRect strip, const bool isContrast) noexcept
+                {
+                    targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel, alpha);
+                });
                 lastRect = rect;
             }
         }
@@ -996,9 +963,9 @@ void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
     const int settleSpan = settleRect.Width() + settleRect.Height();
     if (refSpan <= 0) return;
 
-    const float relRatio = static_cast<float>(settleSpan) / static_cast<float>(refSpan);
-    const float absRatio = static_cast<float>(settleSpan) / 160.0f;
-    const float ratio = std::min(relRatio, absRatio);
+    const float ratio = std::min(
+        static_cast<float>(settleSpan) / static_cast<float>(refSpan),
+        static_cast<float>(settleSpan) / 160.0f);
     if (ratio < 0.5f)
     {
         m_effectiveDurationMs += static_cast<DWORD>(
@@ -1046,7 +1013,9 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
 {
     if (focus.IsEmpty() || m_options.style == Style::CrossFade) return false;
     const bool zoomIn = m_options.style == Style::ZoomIn;
-    const bool hasSettle = !settle.IsEmpty() && settle != (zoomIn ? outer : focus) && (!zoomIn || currentBitmap != nullptr);
+    const CRect& startRect = zoomIn ? focus : outer;
+    const CRect& endRect = zoomIn ? outer : focus;
+    const bool hasSettle = !settle.IsEmpty() && settle != endRect && (!zoomIn || currentBitmap != nullptr);
     const float settleSplit = ScaledPhase(TransitionSettleSplit);
     const HBITMAP baseBitmap = (zoomIn && (!hasSettle || m_linear <= settleSplit))
         ? static_cast<HBITMAP>(m_previous) : currentBitmap;
@@ -1054,18 +1023,17 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
     BlendBitmap(targetDc, scratchDc, baseBitmap, viewport, bounds, 255);
-    if (m_options.highlightColor == CLR_NONE) return true;
 
     const auto wireRect = [&](const float t) noexcept
     {
         if (hasSettle)
         {
             const CRect rect = t <= settleSplit
-                ? CRect::Lerp(zoomIn ? focus : outer, zoomIn ? outer : focus, EaseOut(t / settleSplit))
-                : CRect::Lerp(zoomIn ? outer : focus, settle, EaseInOut((t - settleSplit) / (1.0f - settleSplit)));
+                ? CRect::Lerp(startRect, endRect, EaseOut(t / settleSplit))
+                : CRect::Lerp(endRect, settle, EaseInOut((t - settleSplit) / (1.0f - settleSplit)));
             return rect + viewport.TopLeft();
         }
-        return (zoomIn ? CRect::Lerp(focus, outer, EaseOut(t)) : CRect::Lerp(outer, focus, EaseOut(t))) + viewport.TopLeft();
+        return CRect::Lerp(startRect, endRect, EaseOut(t)) + viewport.TopLeft();
     };
 
     const float minProgress = (zoomIn && hasSettle && m_linear > settleSplit) ? settleSplit : 0.0f;
@@ -1101,14 +1069,16 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         return true;
     }
 
-    if (effectiveStyle == Style::ZoomIn)
+    const bool zoomIn = effectiveStyle == Style::ZoomIn;
+    const CRect& settleStart = zoomIn ? outer : focus;
+    const bool hasSettle = !settle.IsEmpty() && settle != settleStart;
+    const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
+    const float moveT = EaseOut(m_linear / split);
+    const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
+    const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
+    const CRect dst = CRect::Lerp(zoomIn ? focus : outer, settleStart, moveT) + viewport.TopLeft();
+    if (zoomIn)
     {
-        const bool hasSettle = !settle.IsEmpty() && settle != outer;
-        const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
-        const float moveT = EaseOut(m_linear / split);
-        const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
-        const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
-        const CRect dst = CRect::Lerp(focus, outer, moveT) + viewport.TopLeft();
         if (fadeAlpha < 255)
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
@@ -1116,43 +1086,23 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
             targetDc.Blend(dst, &scratchDc, focus);
         }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
-        if (hasSettle && m_linear > split)
-        {
-            const auto rectAt = [&](const float t) noexcept
-            {
-                return CRect::Lerp(outer, settle, EaseInOut((t - split) / (1.0f - split))) + viewport.TopLeft();
-            };
-            DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
-                m_linear, split, rectAt);
-        }
-        else if (fadeAlpha == 0)
-        {
-            DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);
-        }
     }
     else
     {
-        const bool hasSettle = !settle.IsEmpty() && settle != focus;
-        const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
-        const float moveT = EaseOut(m_linear / split);
-        const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
-        const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
-        const CRect dstPrev = CRect::Lerp(outer, focus, moveT) + viewport.TopLeft();
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
-        BlendBitmap(targetDc, scratchDc, m_previous, dstPrev, outer, static_cast<BYTE>(255 - fadeAlpha));
-        if (hasSettle && m_linear > split)
-        {
-            const auto rectAt = [&](const float t) noexcept
+        BlendBitmap(targetDc, scratchDc, m_previous, dst, outer, static_cast<BYTE>(255 - fadeAlpha));
+    }
+    if (hasSettle && m_linear > split)
+    {
+        DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
+            m_linear, split, [&](const float t) noexcept
             {
-                return CRect::Lerp(focus, settle, EaseInOut((t - split) / (1.0f - split))) + viewport.TopLeft();
-            };
-            DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
-                m_linear, split, rectAt);
-        }
-        else
-        {
-            DrawFocusFrame(targetDc, dstPrev, m_options.highlightColor, m_options.contrastColor);
-        }
+                return CRect::Lerp(settleStart, settle, EaseInOut((t - split) / (1.0f - split))) + viewport.TopLeft();
+            });
+    }
+    else if (!zoomIn || fadeAlpha == 0)
+    {
+        DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);
     }
     return true;
 }
