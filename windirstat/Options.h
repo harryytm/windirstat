@@ -45,12 +45,12 @@ enum class GraphPane : std::uint8_t
     Sunburst,
 };
 
-enum class ZoomAnimationMode : std::uint8_t
+enum class ZoomAnimationMode : std::int8_t
 {
-    UseWindows,
-    Off,
-    Morph,
-    Wireframe,
+    UseWindows = -1,
+    Off = 0,
+    Morph = 1,
+    Wireframe = 2,
 };
 
 // GraphPaneStyle historically stored treemap layouts (0, 1, 4, 5) alongside

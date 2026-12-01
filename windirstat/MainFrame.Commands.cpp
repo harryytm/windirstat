@@ -538,19 +538,20 @@ void CMainFrame::OnUpdateViewGraphPreset(CCmdUI* pCmdUI) const
     pCmdUI->SetRadio(custom ? !current : current == preset);
 }
 
-static_assert(ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Off) == ID_VIEW_ZOOM_ANIMATION_OFF
-    && ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Morph) == ID_VIEW_ZOOM_ANIMATION_MORPH
-    && ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS + std::to_underlying(ZoomAnimationMode::Wireframe) == ID_VIEW_ZOOM_ANIMATION_WIREFRAME);
+static_assert(std::to_underlying(ZoomAnimationMode::Off) == 0
+    && ID_VIEW_ZOOM_ANIMATION_OFF + std::to_underlying(ZoomAnimationMode::UseWindows) == ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS
+    && ID_VIEW_ZOOM_ANIMATION_OFF + std::to_underlying(ZoomAnimationMode::Morph) == ID_VIEW_ZOOM_ANIMATION_MORPH
+    && ID_VIEW_ZOOM_ANIMATION_OFF + std::to_underlying(ZoomAnimationMode::Wireframe) == ID_VIEW_ZOOM_ANIMATION_WIREFRAME);
 
 void CMainFrame::OnViewZoomAnimation(const UINT commandId) const
 {
-    COptions::GraphViewZoomAnimationMode = static_cast<int>(commandId - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS);
+    COptions::GraphViewZoomAnimationMode = static_cast<int>(commandId) - ID_VIEW_ZOOM_ANIMATION_OFF;
 }
 
 void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
 {
     pCmdUI->SetRadio(COptions::GraphViewZoomAnimationMode ==
-        static_cast<int>(pCmdUI->m_nID - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS));
+        static_cast<int>(pCmdUI->m_nID) - ID_VIEW_ZOOM_ANIMATION_OFF);
 }
 
 static GraphPane GraphPaneForCommand(const UINT commandId)

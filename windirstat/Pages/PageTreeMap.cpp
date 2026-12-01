@@ -74,8 +74,9 @@ void CPageTreeMap::InitializePage()
     {
         m_zoomAnimationCombo.AddString(GetLocalizedMenuText(mode));
     }
-    assert(m_zoomAnimationCombo.GetCount() == std::to_underlying(ZoomAnimationMode::Wireframe) + 1);
-    m_zoomAnimationCombo.SetCurSel(COptions::GraphViewZoomAnimationMode);
+    assert(m_zoomAnimationCombo.GetCount() ==
+        COptions::GraphViewZoomAnimationMode.Max() - COptions::GraphViewZoomAnimationMode.Min() + 1);
+    m_zoomAnimationCombo.SetCurSel(COptions::GraphViewZoomAnimationMode - COptions::GraphViewZoomAnimationMode.Min());
 
     UpdateOptions(false);
     UpdatePresetSelection();
@@ -89,8 +90,7 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
     if (auto error = ReadSelection(IDC_TREEMAPSTYLE, style,
         COptions::TreeMapStyle.Min(), COptions::TreeMapStyle.Max())) return error;
     int zoomAnimation = 0;
-    if (auto error = ReadSelection(IDC_ZOOMANIMATION, zoomAnimation,
-        COptions::GraphViewZoomAnimationMode.Min(), COptions::GraphViewZoomAnimationMode.Max())) return error;
+    if (auto error = ReadSelection(IDC_ZOOMANIMATION, zoomAnimation, 0, m_zoomAnimationCombo.GetCount() - 1)) return error;
     UpdateOptions(true);
     Stage([options = m_options, customOptions = m_customOptions]
     {
@@ -98,7 +98,7 @@ std::optional<CPropertyPage::ValidationError> CPageTreeMap::PrepareSettings()
         COptions::SetTreeMapOptions(options, false);
     });
     Stage(COptions::TreeMapHighlightColor, m_highlightColor.GetColor());
-    Stage(COptions::GraphViewZoomAnimationMode, zoomAnimation);
+    Stage(COptions::GraphViewZoomAnimationMode, zoomAnimation + COptions::GraphViewZoomAnimationMode.Min());
     StageEffect([]
     {
         CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
