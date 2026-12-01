@@ -908,28 +908,42 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
     focus.Intersect(m_focusRect - viewport.TopLeft(), bounds);
 
     const Style effectiveStyle = focus.Width() > 0 && focus.Height() > 0 ? m_style : Style::CrossFade;
-    const BYTE alpha = static_cast<BYTE>(std::clamp(std::lround(m_progress * 255.0), 0L, 255L));
+    if (effectiveStyle == Style::CrossFade)
+    {
+        const BYTE alpha = static_cast<BYTE>(std::clamp(std::lround(m_progress * 255.0), 0L, 255L));
+        BlendRect(targetDc, prevDc, viewport, bounds, 255);
+        BlendRect(targetDc, currDc, viewport, bounds, alpha);
+        return true;
+    }
+
+    constexpr double motionSplit = 0.7;
+    const double moveLinear = std::min(1.0, m_linear / motionSplit);
+    const double inv = 1.0 - moveLinear;
+    const double moveT = 1.0 - inv * inv * inv;
+    const double fadeT = m_linear <= motionSplit ? 0.0
+        : std::min(1.0, (m_linear - motionSplit) / (1.0 - motionSplit));
+    const BYTE fadeAlpha = static_cast<BYTE>(std::clamp(std::lround(fadeT * 255.0), 0L, 255L));
 
     if (effectiveStyle == Style::ZoomIn)
     {
-        const CRect srcPrev = LerpRect(bounds, focus, m_progress);
-        const CRect dstCurr = LerpRect(focus, bounds, m_progress) + viewport.TopLeft();
+        const CRect srcPrev = LerpRect(bounds, focus, moveT);
         BlendRect(targetDc, prevDc, viewport, srcPrev, 255);
-        BlendRect(targetDc, currDc, dstCurr, bounds, alpha);
-        DrawFocusFrame(targetDc, dstCurr, m_highlightColor);
-    }
-    else if (effectiveStyle == Style::ZoomOut)
-    {
-        const CRect dstPrev = LerpRect(bounds, focus, m_progress) + viewport.TopLeft();
-        const BYTE prevAlpha = static_cast<BYTE>(std::clamp(std::lround((1.0 - m_linear * m_linear) * 255.0), 0L, 255L));
-        BlendRect(targetDc, currDc, viewport, bounds, 255);
-        BlendRect(targetDc, prevDc, dstPrev, bounds, prevAlpha);
-        DrawFocusFrame(targetDc, dstPrev, m_highlightColor);
+        if (fadeAlpha > 0)
+        {
+            BlendRect(targetDc, currDc, viewport, bounds, fadeAlpha);
+        }
+        else
+        {
+            const CRect dstFrame = LerpRect(focus, bounds, moveT) + viewport.TopLeft();
+            DrawFocusFrame(targetDc, dstFrame, m_highlightColor);
+        }
     }
     else
     {
-        BlendRect(targetDc, prevDc, viewport, bounds, 255);
-        BlendRect(targetDc, currDc, viewport, bounds, alpha);
+        const CRect dstPrev = LerpRect(bounds, focus, moveT) + viewport.TopLeft();
+        BlendRect(targetDc, currDc, viewport, bounds, 255);
+        BlendRect(targetDc, prevDc, dstPrev, bounds, static_cast<BYTE>(255 - fadeAlpha));
+        DrawFocusFrame(targetDc, dstPrev, m_highlightColor);
     }
     return true;
 }
