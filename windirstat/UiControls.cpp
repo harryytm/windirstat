@@ -823,31 +823,89 @@ static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
 static constexpr float TransitionMotionSplit = 0.7f;
 static constexpr float TransitionSettleSplit = 0.5f;
 
-static void DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color, const COLORREF contrast) noexcept
+static int FrameScale(const CDC& targetDc) noexcept
 {
-    if (color == CLR_NONE || rect.IsEmpty()) return;
-    if (contrast != CLR_NONE)
-    {
-        targetDc.FrameSolidRect(rect, contrast);
-        rect.Deflate(1, 1);
-        if (rect.IsEmpty()) return;
-    }
-    targetDc.FrameSolidRect(rect, color);
+    return std::max(1, MulDiv(targetDc.GetDeviceCaps(LOGPIXELSX), 1, USER_DEFAULT_SCREEN_DPI));
 }
 
-static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect, const BYTE alpha) noexcept
+static void DrawSolidFrame(CDC& targetDc, const CRect rect, const int thickness, const COLORREF color) noexcept
 {
-    if (alpha == 0 || rect.IsEmpty()) return;
-    const CRect unit(0, 0, 1, 1);
+    if (color == CLR_NONE || thickness <= 0 || rect.IsEmpty()) return;
     const int width = rect.Width();
     const int height = rect.Height();
-    targetDc.Blend({ rect.left, rect.top, rect.right, rect.top + 1 }, &pixelDc, unit, alpha);
-    if (height > 1) targetDc.Blend({ rect.left, rect.bottom - 1, rect.right, rect.bottom }, &pixelDc, unit, alpha);
-    if (height > 2)
+    if (width <= 2 * thickness || height <= 2 * thickness)
     {
-        targetDc.Blend({ rect.left, rect.top + 1, rect.left + 1, rect.bottom - 1 }, &pixelDc, unit, alpha);
-        if (width > 1) targetDc.Blend({ rect.right - 1, rect.top + 1, rect.right, rect.bottom - 1 }, &pixelDc, unit, alpha);
+        targetDc.FillSolidRect(rect, color);
+        return;
     }
+    targetDc.FillSolidRect(rect.left, rect.top, width, thickness, color);
+    targetDc.FillSolidRect(rect.left, rect.bottom - thickness, width, thickness, color);
+    targetDc.FillSolidRect(rect.left, rect.top + thickness, thickness, height - 2 * thickness, color);
+    targetDc.FillSolidRect(rect.right - thickness, rect.top + thickness, thickness, height - 2 * thickness, color);
+}
+
+static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect,
+    const CRect pixelRect, const int thickness, const BYTE alpha) noexcept
+{
+    if (alpha == 0 || thickness <= 0 || rect.IsEmpty()) return;
+    const int width = rect.Width();
+    const int height = rect.Height();
+    if (width <= 2 * thickness || height <= 2 * thickness)
+    {
+        targetDc.Blend(rect, &pixelDc, pixelRect, alpha);
+        return;
+    }
+    targetDc.Blend({ rect.left, rect.top, rect.right, rect.top + thickness }, &pixelDc, pixelRect, alpha);
+    targetDc.Blend({ rect.left, rect.bottom - thickness, rect.right, rect.bottom }, &pixelDc, pixelRect, alpha);
+    targetDc.Blend({ rect.left, rect.top + thickness, rect.left + thickness, rect.bottom - thickness }, &pixelDc, pixelRect, alpha);
+    targetDc.Blend({ rect.right - thickness, rect.top + thickness, rect.right, rect.bottom - thickness }, &pixelDc, pixelRect, alpha);
+}
+
+template <typename DrawRing, typename FillRect>
+static void DrawBorderedFrame(CRect rect, const int scale, const bool hasContrast,
+    DrawRing&& drawRing, FillRect&& fillRect) noexcept
+{
+    if (rect.IsEmpty()) return;
+    const int border = scale;
+    const int core = 2 * scale;
+    if (std::min(rect.Width(), rect.Height()) <= core)
+    {
+        if (hasContrast)
+        {
+            CRect outer = rect;
+            outer.Inflate(border, border);
+            drawRing(outer, border, true);
+        }
+        fillRect(rect);
+        return;
+    }
+    if (hasContrast)
+    {
+        drawRing(rect, border, true);
+        rect.Deflate(border, border);
+        if (rect.IsEmpty()) return;
+    }
+    drawRing(rect, core, false);
+    if (hasContrast)
+    {
+        rect.Deflate(core, core);
+        if (rect.Width() > 2 * border && rect.Height() > 2 * border)
+            drawRing(rect, border, true);
+    }
+}
+
+static void DrawFocusFrame(CDC& targetDc, const CRect rect, const COLORREF color, const COLORREF contrast) noexcept
+{
+    if (color == CLR_NONE || rect.IsEmpty()) return;
+    DrawBorderedFrame(rect, FrameScale(targetDc), contrast != CLR_NONE,
+        [&](const CRect r, const int thickness, const bool isContrast) noexcept
+        {
+            DrawSolidFrame(targetDc, r, thickness, isContrast ? contrast : color);
+        },
+        [&](const CRect r) noexcept
+        {
+            targetDc.FillSolidRect(r, color);
+        });
 }
 
 template <typename RectAt>
@@ -859,20 +917,36 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
     const CRect leadRect = rectAt(progress);
     if (progress > minProgress + 0.05f)
     {
-        const bool needFill = !trailPixel && trailPixel.CreateCompatible(&targetDc, 1, 1);
+        const bool needFill = !trailPixel && trailPixel.CreateCompatible(&targetDc, 2, 1);
         if (trailPixel)
         {
+            const int scale = FrameScale(targetDc);
+            const bool hasContrast = contrast != CLR_NONE;
+            const CRect highlightPixel(0, 0, 1, 1);
+            const CRect contrastPixel(1, 0, 2, 1);
             const GdiObjectSelection selectPixel(&scratchDc, &trailPixel);
-            if (needFill) scratchDc.FillSolidRect(0, 0, 1, 1, highlight);
+            if (needFill)
+            {
+                scratchDc.FillSolidRect(highlightPixel, highlight);
+                if (hasContrast) scratchDc.FillSolidRect(contrastPixel, contrast);
+            }
             struct Trail { float lag; BYTE alpha; };
-            constexpr std::array<Trail, 3> trails{ { { 0.15f, 25 }, { 0.10f, 55 }, { 0.05f, 115 } } };
+            constexpr std::array<Trail, 3> trails{ { { 0.15f, 45 }, { 0.10f, 85 }, { 0.05f, 145 } } };
             CRect lastRect;
             for (const auto& [lag, alpha] : trails)
             {
                 if (progress - minProgress <= lag) continue;
                 const CRect rect = rectAt(progress - lag);
                 if (rect == leadRect || rect == lastRect) continue;
-                DrawAlphaFrame(targetDc, scratchDc, rect, alpha);
+                DrawBorderedFrame(rect, scale, hasContrast,
+                    [&](const CRect r, const int thickness, const bool isContrast) noexcept
+                    {
+                        DrawAlphaFrame(targetDc, scratchDc, r, isContrast ? contrastPixel : highlightPixel, thickness, alpha);
+                    },
+                    [&](const CRect r) noexcept
+                    {
+                        targetDc.Blend(r, &scratchDc, highlightPixel, alpha);
+                    });
                 lastRect = rect;
             }
         }
