@@ -48,6 +48,7 @@ protected:
     void OnRenderCacheTrimmed() override;
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
+    CRect GetTransitionBounds(const CRect& viewport) const override;
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 
     void DiscardBase(bool invalidateFullHeight);

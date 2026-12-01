@@ -95,6 +95,11 @@ void CGraphView::OnDraw(CDC* pDC)
 
     CRect rect = GetClientRect();
     if (!PrepareDrawing(pDC, rect)) return;
+    if (m_pendingZoomInBounds)
+    {
+        m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
+        m_pendingZoomInBounds = false;
+    }
 
     CDC memoryDc(pDC);
     if (!memoryDc)
@@ -419,6 +424,7 @@ void CGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
 void CGraphView::CancelZoomTransition(const bool clearZoomItem) noexcept
 {
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInBounds = false;
     if (clearZoomItem) m_lastZoomItem = nullptr;
     m_zoomTransition.Cancel(*this);
 }
@@ -434,21 +440,26 @@ bool CGraphView::StartZoomTransition()
 
     auto style = CViewTransition::Style::CrossFade;
     CRect focusRect;
+    CRect outerRect;
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInBounds = false;
     if (oldZoom->IsAncestorOf(newZoom))
     {
         style = CViewTransition::Style::ZoomIn;
         TryGetTransitionRect(newZoom, focusRect);
+        m_pendingZoomInBounds = true;
     }
     else if (newZoom->IsAncestorOf(oldZoom))
     {
         style = CViewTransition::Style::ZoomOut;
         m_pendingZoomOutItem = oldZoom;
+        outerRect = GetTransitionBounds(GetClientRect());
     }
 
     if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, m_bitmap, {
         .style = style,
         .focusRect = focusRect,
+        .outerRect = outerRect,
         .highlightColor = COptions::TreeMapHighlightColor,
         .durationMs = static_cast<DWORD>(durationMs),
         .wireframe = COptions::GraphViewZoomAnimationWireframe,
@@ -456,6 +467,7 @@ bool CGraphView::StartZoomTransition()
         return true;
 
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInBounds = false;
     return false;
 }
 

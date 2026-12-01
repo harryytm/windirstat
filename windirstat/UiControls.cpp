@@ -927,13 +927,16 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     if (m_startTick == 0) m_startTick = GetTickCount64();
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
+    CRect outer;
+    if (!outer.Intersect(m_options.outerRect - viewport.TopLeft(), bounds) || outer.IsEmpty())
+        outer = bounds;
     CRect focus;
     focus.Intersect(m_options.focusRect - viewport.TopLeft(), bounds);
 
     const bool zoomIn = m_options.style == Style::ZoomIn;
     const auto zoomRect = [&](const float t) noexcept
     {
-        return (zoomIn ? LerpRect(focus, bounds, t) : LerpRect(bounds, focus, t)) + viewport.TopLeft();
+        return (zoomIn ? LerpRect(focus, outer, t) : LerpRect(outer, focus, t)) + viewport.TopLeft();
     };
 
     if (m_options.wireframe)
@@ -996,9 +999,17 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
 
     if (effectiveStyle == Style::ZoomIn)
     {
+        const CRect dst = zoomRect(moveT);
+        if (outer == bounds)
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
             BlendRect(targetDc, scratchDc, viewport, LerpRect(bounds, focus, moveT), 255);
+        }
+        else
+        {
+            const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
+            BlendRect(targetDc, scratchDc, viewport, bounds, 255);
+            BlendRect(targetDc, scratchDc, dst, focus, 255);
         }
         if (fadeAlpha > 0)
         {
@@ -1007,7 +1018,7 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         }
         else
         {
-            DrawFocusFrame(targetDc, zoomRect(moveT), m_options.highlightColor, m_contrastColor);
+            DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_contrastColor);
         }
     }
     else
@@ -1019,7 +1030,7 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         }
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
-            BlendRect(targetDc, scratchDc, dstPrev, bounds, static_cast<BYTE>(255 - fadeAlpha));
+            BlendRect(targetDc, scratchDc, dstPrev, outer, static_cast<BYTE>(255 - fadeAlpha));
         }
         DrawFocusFrame(targetDc, dstPrev, m_options.highlightColor, m_contrastColor);
     }

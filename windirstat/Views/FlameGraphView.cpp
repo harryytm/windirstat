@@ -416,6 +416,15 @@ bool CFlameGraphView::TryGetTransitionRect(const CItem* item, CRect& rect) const
     return rect.Intersect(rc, graphArea) && !rect.IsEmpty();
 }
 
+CRect CFlameGraphView::GetTransitionBounds(const CRect& viewport) const
+{
+    CRect bounds = viewport;
+    bounds.top = std::min(m_flameGraph.GetBreadcrumbHeight(), viewport.Height());
+    if (const LONG visibleBottom = static_cast<LONG>(m_fullHeight) - m_scrollPos; visibleBottom > bounds.top)
+        bounds.bottom = std::min<LONG>(viewport.bottom, visibleBottom);
+    return bounds.IsEmpty() ? viewport : bounds;
+}
+
 void CFlameGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
 {
     m_forceScrollBarVisible = false;

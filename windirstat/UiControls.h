@@ -369,6 +369,7 @@ public:
     {
         Style style = Style::CrossFade;
         CRect focusRect;
+        CRect outerRect;
         COLORREF highlightColor = CLR_NONE;
         DWORD durationMs = 280;
         bool wireframe = false;
@@ -376,6 +377,7 @@ public:
 
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap& previous, const Options& options) noexcept;
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
+    void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;

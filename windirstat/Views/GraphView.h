@@ -55,6 +55,7 @@ protected:
         return false;
     }
     virtual bool TryGetTransitionRect(const CItem* /*item*/, CRect& /*rect*/) const { return false; }
+    virtual CRect GetTransitionBounds(const CRect& viewport) const { return viewport; }
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);
     void ResetZoom(CPoint point);
@@ -91,6 +92,7 @@ protected:
     const CItem* m_hoverItem = nullptr;
     const CItem* m_lastZoomItem = nullptr;
     const CItem* m_pendingZoomOutItem = nullptr;
+    bool m_pendingZoomInBounds = false;
     CSize m_size{ 0, 0 };
     CBitmap m_bitmap;
     CSize m_dimmedSize{ 0, 0 };
