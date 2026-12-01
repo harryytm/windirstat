@@ -859,10 +859,33 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     if (needsPrevious) m_previous = std::move(previous);
     else previous.Reset();
     m_options = options;
+    m_effectiveDurationMs = options.durationMs;
     m_timerId = timerId;
     m_linear = 0.0f;
     window.SetTimer(m_timerId, USER_TIMER_MINIMUM);
     return true;
+}
+
+void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
+{
+    m_options.settleRect = settleRect;
+    m_effectiveDurationMs = m_options.durationMs;
+    if (m_options.style != Style::ZoomOut || settleRect.IsEmpty() ||
+        m_options.focusRect.IsEmpty() || settleRect == m_options.focusRect)
+    {
+        return;
+    }
+
+    const int focusSpan = m_options.focusRect.Width() + m_options.focusRect.Height();
+    const int settleSpan = settleRect.Width() + settleRect.Height();
+    if (focusSpan <= 0) return;
+
+    const float ratio = static_cast<float>(settleSpan) / static_cast<float>(focusSpan);
+    if (ratio < 0.5f)
+    {
+        m_effectiveDurationMs += static_cast<DWORD>(
+            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 1.2f) + 0.5f);
+    }
 }
 
 void CViewTransition::Cancel(const WindowRef window) noexcept
@@ -872,6 +895,7 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
     m_trailPixel.Reset();
     m_options = {};
     m_startTick = 0;
+    m_effectiveDurationMs = 0;
     m_timerId = 0;
     m_linear = 1.0f;
 }
@@ -882,13 +906,14 @@ bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) no
     if (m_startTick != 0)
     {
         const ULONGLONG elapsed = GetTickCount64() - m_startTick;
-        if (elapsed >= m_options.durationMs)
+        const DWORD duration = m_effectiveDurationMs > 0 ? m_effectiveDurationMs : m_options.durationMs;
+        if (elapsed >= duration)
         {
             Cancel(window);
         }
         else
         {
-            const float nextLinear = static_cast<float>(elapsed) / static_cast<float>(m_options.durationMs);
+            const float nextLinear = static_cast<float>(elapsed) / static_cast<float>(duration);
             if (nextLinear == m_linear) return true;
             m_linear = nextLinear;
         }
@@ -911,13 +936,16 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
     if (m_options.highlightColor == CLR_NONE) return true;
 
     const bool hasSettle = !zoomIn && !settle.IsEmpty() && settle != focus;
+    const float settleSplit = m_effectiveDurationMs > 0
+        ? (static_cast<float>(m_options.durationMs) * TransitionSettleSplit) / static_cast<float>(m_effectiveDurationMs)
+        : TransitionSettleSplit;
     const auto wireRect = [&](const float t) noexcept
     {
         if (hasSettle)
         {
-            const CRect rect = t <= TransitionSettleSplit
-                ? CRect::Lerp(outer, focus, EaseOut(t / TransitionSettleSplit))
-                : CRect::Lerp(focus, settle, EaseOut((t - TransitionSettleSplit) / (1.0f - TransitionSettleSplit)));
+            const CRect rect = t <= settleSplit
+                ? CRect::Lerp(outer, focus, EaseOut(t / settleSplit))
+                : CRect::Lerp(focus, settle, EaseOut((t - settleSplit) / (1.0f - settleSplit)));
             return rect + viewport.TopLeft();
         }
         return (zoomIn ? CRect::Lerp(focus, outer, EaseOut(t)) : CRect::Lerp(outer, focus, EaseOut(t))) + viewport.TopLeft();
@@ -992,10 +1020,15 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     else
     {
         const bool hasSettle = !settle.IsEmpty() && settle != focus;
-        const float split = hasSettle ? TransitionSettleSplit : TransitionMotionSplit;
+        const float settleSplit = m_effectiveDurationMs > 0
+            ? (static_cast<float>(m_options.durationMs) * TransitionSettleSplit) / static_cast<float>(m_effectiveDurationMs)
+            : TransitionSettleSplit;
+        const float split = hasSettle ? settleSplit : TransitionMotionSplit;
         const float moveT = EaseOut(m_linear / split);
         const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
-        const float fadeSpan = hasSettle ? 0.25f : (1.0f - split);
+        const float fadeSpan = hasSettle && m_effectiveDurationMs > 0
+            ? (static_cast<float>(m_options.durationMs) * 0.25f) / static_cast<float>(m_effectiveDurationMs)
+            : (1.0f - split);
         const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dstPrev = CRect::Lerp(outer, focus, moveT) + viewport.TopLeft();
         const CRect frameRect = hasSettle && settleT > 0.0f

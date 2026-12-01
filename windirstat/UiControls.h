@@ -380,7 +380,7 @@ public:
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap& previous, const Options& options) noexcept;
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
     void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
-    void SetSettleRect(const CRect settleRect) noexcept { m_options.settleRect = settleRect; }
+    void SetSettleRect(CRect settleRect) noexcept;
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
@@ -396,6 +396,7 @@ private:
     mutable CBitmap m_trailPixel;
     Options m_options;
     mutable ULONGLONG m_startTick = 0;
+    DWORD m_effectiveDurationMs = 0;
     UINT_PTR m_timerId = 0;
     float m_linear = 1.0f;
 };
