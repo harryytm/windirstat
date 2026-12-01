@@ -376,9 +376,10 @@ public:
 
 private:
     static bool AnimationsEnabled() noexcept;
+    static double EaseOut(double t) noexcept;
     static CRect LerpRect(CRect from, CRect to, double t) noexcept;
     static void BlendRect(CDC& targetDc, CDC& srcDc, CRect dst, CRect src, BYTE alpha) noexcept;
-    static void DrawFocusFrame(CDC& targetDc, CRect rect, COLORREF color) noexcept;
+    static void DrawFocusFrame(CDC& targetDc, CRect rect, COLORREF color, BYTE alpha = 255) noexcept;
 
     CBitmap m_previous;
     CRect m_focusRect;
