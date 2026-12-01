@@ -843,6 +843,7 @@ static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
 }
 
 static constexpr float TransitionMotionSplit = 0.7f;
+static constexpr float TransitionSettleSplit = 0.5f;
 
 static void DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color, const COLORREF contrast) noexcept
 {
@@ -945,9 +946,9 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
     {
         if (hasSettle)
         {
-            const CRect rect = t <= TransitionMotionSplit
-                ? LerpRect(outer, focus, EaseOut(t / TransitionMotionSplit))
-                : LerpRect(focus, settle, EaseOut((t - TransitionMotionSplit) / (1.0f - TransitionMotionSplit)));
+            const CRect rect = t <= TransitionSettleSplit
+                ? LerpRect(outer, focus, EaseOut(t / TransitionSettleSplit))
+                : LerpRect(focus, settle, EaseOut((t - TransitionSettleSplit) / (1.0f - TransitionSettleSplit)));
             return rect + viewport.TopLeft();
         }
         return (zoomIn ? LerpRect(focus, outer, EaseOut(t)) : LerpRect(outer, focus, EaseOut(t))) + viewport.TopLeft();
@@ -1005,13 +1006,11 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         return true;
     }
 
-    const float moveT = EaseOut(m_linear / TransitionMotionSplit);
-    const float fadeT = m_linear <= TransitionMotionSplit ? 0.0f
-        : (m_linear - TransitionMotionSplit) / (1.0f - TransitionMotionSplit);
-    const BYTE fadeAlpha = ToAlpha(fadeT);
-
     if (effectiveStyle == Style::ZoomIn)
     {
+        const float moveT = EaseOut(m_linear / TransitionMotionSplit);
+        const BYTE fadeAlpha = m_linear <= TransitionMotionSplit ? 0
+            : ToAlpha((m_linear - TransitionMotionSplit) / (1.0f - TransitionMotionSplit));
         const CRect dst = LerpRect(focus, outer, moveT) + viewport.TopLeft();
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
@@ -1023,9 +1022,15 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     }
     else
     {
+        const bool hasSettle = !settle.IsEmpty() && settle != focus;
+        const float split = hasSettle ? TransitionSettleSplit : TransitionMotionSplit;
+        const float moveT = EaseOut(m_linear / split);
+        const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
+        const float fadeSpan = hasSettle ? 0.25f : (1.0f - split);
+        const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dstPrev = LerpRect(outer, focus, moveT) + viewport.TopLeft();
-        const CRect frameRect = (fadeT > 0.0f && !settle.IsEmpty() && settle != focus)
-            ? (LerpRect(focus, settle, EaseOut(fadeT)) + viewport.TopLeft()) : dstPrev;
+        const CRect frameRect = hasSettle && settleT > 0.0f
+            ? (LerpRect(focus, settle, EaseOut(settleT)) + viewport.TopLeft()) : dstPrev;
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
         BlendBitmap(targetDc, scratchDc, m_previous, dstPrev, outer, static_cast<BYTE>(255 - fadeAlpha));
         DrawFocusFrame(targetDc, frameRect, m_options.highlightColor, m_options.contrastColor);
