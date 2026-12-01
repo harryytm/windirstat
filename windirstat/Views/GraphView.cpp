@@ -478,7 +478,7 @@ bool CGraphView::StartZoomTransition()
         .wireframe = COptions::GraphViewZoomAnimationWireframe,
     }))
     {
-        if (!COptions::GraphViewZoomAnimationWireframe &&
+        if (HasTransitionSnapshot() && !COptions::GraphViewZoomAnimationWireframe &&
             (style == CViewTransition::Style::ZoomOut || (style == CViewTransition::Style::ZoomIn && !focusRect.IsEmpty())))
         {
             CClientDC windowDc(this);

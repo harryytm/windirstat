@@ -672,6 +672,24 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     if constexpr (IsDebugBuild) RecurseCheckTree(root);
 
+    struct OptionsGuard
+    {
+        CTreeMap& owner;
+        Options options;
+        double lx, ly, lz;
+        bool active;
+        ~OptionsGuard()
+        {
+            if (active)
+            {
+                owner.m_options = options;
+                owner.m_lx = lx;
+                owner.m_ly = ly;
+                owner.m_lz = lz;
+            }
+        }
+    } const restoreOptions{ *this, m_options, m_lx, m_ly, m_lz, !drawOuterFrame && options != nullptr };
+
     if (options != nullptr)
     {
         SetOptions(options);
@@ -687,12 +705,20 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         return;
     }
 
-    GdiObjectSelection selectFont(dc, GetAppFont());
-
-    TEXTMETRIC tm{};
-    GetTextMetricsW(dc, &tm);
-    const int headerHeight = tm.tmHeight + 2;
     constexpr int frameWidth = 1;
+    int headerHeight = 1;
+    const GdiObjectSelection selectFont(m_options.showFolderFrames ? dc : nullptr,
+        m_options.showFolderFrames ? GetAppFont() : nullptr);
+    if (m_options.showFolderFrames)
+    {
+        TEXTMETRIC tm{};
+        GetTextMetricsW(dc, &tm);
+        headerHeight = tm.tmHeight + 2;
+    }
+
+    const bool recordLabelPatches = drawOuterFrame
+        && COptions::GraphViewZoomAnimationMs > 0
+        && !COptions::GraphViewZoomAnimationWireframe;
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
@@ -855,7 +881,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
                 {
                     const CRect rcHeader(rcFolder.left, rcFolder.top, rcFolder.right, rcFolder.top + headerHeight);
                     FillSolidRect(dc, rcHeader, branchColor);
-                    m_folderHeaderPatches.push_back({ rcHeader, branchColor });
+                    if (recordLabelPatches) m_folderHeaderPatches.push_back({ rcHeader, branchColor });
 
                     CRect rcText(rcHeader.left + 3, rcHeader.top, rcHeader.right - 3, rcHeader.bottom);
                     const std::wstring_view label = folder.item->GetNameView(true);
@@ -868,7 +894,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     if (m_options.showExtensions)
     {
-        DrawTreeMapLabels(dc, rc.TopLeft(), bitmap, extensionCandidates);
+        DrawTreeMapLabels(dc, rc.TopLeft(), bitmap, extensionCandidates, recordLabelPatches);
     }
 }
 
@@ -1088,7 +1114,7 @@ void CTreeMap::AddRidge(const CRect& rc, std::array<double, 4>& surface, const d
 }
 
 void CTreeMap::DrawTreeMapLabels(HDC dc, const CPoint& offset, const BitmapView bitmap,
-    const std::span<const ExtensionLabelCandidate> candidates)
+    const std::span<const ExtensionLabelCandidate> candidates, const bool recordPatches)
 {
     assert(dc != nullptr);
     if (dc == nullptr) return;
@@ -1124,6 +1150,7 @@ void CTreeMap::DrawTreeMapLabels(HDC dc, const CPoint& offset, const BitmapView 
         }
         DrawShadowedExtensionText(dc, label, rc, background);
 
+        if (!recordPatches) continue;
         constexpr int patchMargin = 3;
         const CPoint localCenter = candidate.rc.Center();
         const CSize& textSize = cacheIt->second;

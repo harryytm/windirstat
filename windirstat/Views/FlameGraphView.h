@@ -49,6 +49,7 @@ protected:
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
     CRect GetTransitionBounds(const CRect& viewport) const override;
+    bool HasTransitionSnapshot() const override { return true; }
     void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override { RenderViewport(&dc, clipRect.IsEmpty() ? GetClientRect() : clipRect, false); }
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 

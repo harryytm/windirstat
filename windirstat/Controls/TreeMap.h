@@ -321,7 +321,7 @@ protected:
 
     // Draws file extension/filename labels on leaf items
     void DrawTreeMapLabels(HDC dc, const CPoint& offset, BitmapView bitmap,
-        std::span<const ExtensionLabelCandidate> candidates);
+        std::span<const ExtensionLabelCandidate> candidates, bool recordPatches);
 
     void AddVisibleItem(CItem* item, const CRect& rectangle, int depth);
     void BuildHitTestIndex();

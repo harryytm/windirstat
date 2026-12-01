@@ -56,6 +56,7 @@ protected:
     }
     virtual bool TryGetTransitionRect(const CItem* /*item*/, CRect& /*rect*/) const { return false; }
     virtual CRect GetTransitionBounds(const CRect& viewport) const { return viewport; }
+    virtual bool HasTransitionSnapshot() const { return false; }
     virtual void PrepareTransitionSnapshot(CDC& /*dc*/, CRect /*clipRect*/) {}
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);
