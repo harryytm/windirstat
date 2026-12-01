@@ -394,7 +394,7 @@ private:
     CBitmap m_previous;
     mutable CBitmap m_trailPixel;
     Options m_options;
-    mutable ULONGLONG m_startTick = 0;
+    mutable std::chrono::steady_clock::time_point m_startTick{};
     DWORD m_effectiveDurationMs = 0;
     UINT_PTR m_timerId = 0;
     float m_linear = 1.0f;

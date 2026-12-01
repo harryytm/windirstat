@@ -821,6 +821,7 @@ static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
 
 static constexpr float TransitionMotionSplit = 0.7f;
 static constexpr float TransitionSettleSplit = 0.5f;
+static constexpr UINT TransitionFrameMs = 15;
 
 static int FrameScale(const CDC& targetDc) noexcept
 {
@@ -923,7 +924,7 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     m_effectiveDurationMs = options.durationMs;
     m_timerId = timerId;
     m_linear = 0.0f;
-    window.SetTimer(m_timerId, USER_TIMER_MINIMUM);
+    window.SetTimer(m_timerId, TransitionFrameMs, TIMERV_NO_COALESCING);
     return true;
 }
 
@@ -956,7 +957,7 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
     m_previous.Reset();
     m_trailPixel.Reset();
     m_options = {};
-    m_startTick = 0;
+    m_startTick = {};
     m_effectiveDurationMs = 0;
     m_timerId = 0;
     m_linear = 1.0f;
@@ -965,23 +966,17 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
 bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) noexcept
 {
     if (!IsActive() || timerId != m_timerId) return false;
-    if (m_startTick != 0)
+    if (m_startTick != std::chrono::steady_clock::time_point{})
     {
-        const ULONGLONG elapsed = GetTickCount64() - m_startTick;
-        const DWORD duration = m_effectiveDurationMs > 0 ? m_effectiveDurationMs : m_options.durationMs;
-        if (elapsed >= duration)
-        {
-            Cancel(window);
-        }
-        else
-        {
-            const float nextLinear = static_cast<float>(elapsed) / static_cast<float>(duration);
-            if (nextLinear == m_linear) return true;
-            m_linear = nextLinear;
-        }
+        const float elapsedMs = std::chrono::duration<float, std::milli>(
+            std::chrono::steady_clock::now() - m_startTick).count();
+        const float durationMs = static_cast<float>(
+            m_effectiveDurationMs > 0 ? m_effectiveDurationMs : m_options.durationMs);
+        if (elapsedMs >= durationMs) Cancel(window);
+        else m_linear = elapsedMs / durationMs;
     }
 
-    if (window) window.Invalidate(false);
+    if (window) window.RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW);
     return true;
 }
 
@@ -989,7 +984,7 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
 {
     if (!IsActive() || !scratchDc || viewport.IsEmpty() || (NeedsCurrentBitmap() && currentBitmap == nullptr))
         return false;
-    if (m_startTick == 0) m_startTick = GetTickCount64();
+    if (m_startTick == std::chrono::steady_clock::time_point{}) m_startTick = std::chrono::steady_clock::now();
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
     const auto clip = [&](const CRect& rc) noexcept { CRect r; r.Intersect(rc - viewport.TopLeft(), bounds); return r; };

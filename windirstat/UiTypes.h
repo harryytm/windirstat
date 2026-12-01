@@ -909,7 +909,10 @@ public:
         return ChangeStyle(GWL_EXSTYLE, remove, add, flags);
     }
 
-    UINT_PTR SetTimer(const UINT_PTR id, const UINT interval) const noexcept { return ::SetTimer(m_hWnd, id, interval, nullptr); }
+    UINT_PTR SetTimer(const UINT_PTR id, const UINT interval, const ULONG tolerance = TIMERV_DEFAULT_COALESCING) const noexcept
+    {
+        return ::SetCoalescableTimer(m_hWnd, id, interval, nullptr, tolerance);
+    }
     bool KillTimer(const UINT_PTR id) const noexcept { return ::KillTimer(m_hWnd, id); }
 
     bool GetWindowPlacement(WINDOWPLACEMENT* p) const noexcept { return ::GetWindowPlacement(m_hWnd, p); }
