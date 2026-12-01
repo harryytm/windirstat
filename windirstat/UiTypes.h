@@ -207,6 +207,17 @@ public:
     CRect& operator=(const RECT& r) noexcept { left = r.left; top = r.top; right = r.right; bottom = r.bottom; return *this; }
     CRect operator+(const POINT p) const noexcept { CRect r(*this); OffsetRect(&r, p.x, p.y); return r; }
     CRect operator-(const POINT p) const noexcept { CRect r(*this); OffsetRect(&r, -p.x, -p.y); return r; }
+
+    static CRect Lerp(const CRect& from, const CRect& to, const float t) noexcept
+    {
+        const auto lerp = [t](const LONG a, const LONG b) noexcept -> int
+        {
+            const float v = static_cast<float>(b - a) * t;
+            return static_cast<int>(a) + static_cast<int>(v + (v >= 0.0f ? 0.5f : -0.5f));
+        };
+        return { lerp(from.left, to.left), lerp(from.top, to.top),
+            lerp(from.right, to.right), lerp(from.bottom, to.bottom) };
+    }
 };
 
 inline CRect GetWorkArea(const HWND window) noexcept
@@ -574,6 +585,11 @@ public:
     }
     void FrameRect(const LPCRECT rc, CBrush* pBrush) noexcept { ::FrameRect(m_hDC, rc, pBrush ? static_cast<HBRUSH>(pBrush->m_hObject) : nullptr); }
     void FrameRect(const RECT& rc, CBrush* pBrush) noexcept { FrameRect(&rc, pBrush); }
+    void FrameSolidRect(const RECT& rc, const COLORREF clr) noexcept
+    {
+        SetDCBrushColor(clr);
+        ::FrameRect(m_hDC, &rc, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    }
     void Draw3dRect(const RECT& rc, const COLORREF topLeft, const COLORREF bottomRight) noexcept
     {
         const int width = rc.right - rc.left;
@@ -603,6 +619,15 @@ public:
     // Blit
     bool BitBlt(const int x, const int y, const int cx, const int cy, const CDC* pSrc, const int xs, const int ys, const DWORD rop) noexcept { return ::BitBlt(m_hDC, x, y, cx, cy, pSrc ? pSrc->m_hDC : nullptr, xs, ys, rop); }
     bool AlphaBlend(const int x, const int y, const int cx, const int cy, const CDC* pSrc, const int xs, const int ys, const int cxs, const int cys, const BLENDFUNCTION bf) noexcept { return ::AlphaBlend(m_hDC, x, y, cx, cy, pSrc ? pSrc->m_hDC : nullptr, xs, ys, cxs, cys, bf); }
+    bool Blend(const CRect& dst, const CDC* pSrc, const CRect& src, const BYTE alpha = 255) noexcept
+    {
+        if (alpha == 0 || dst.IsEmpty() || src.IsEmpty()) return false;
+        if (alpha == 255 && dst.Size() == src.Size())
+            return BitBlt(dst.left, dst.top, dst.Width(), dst.Height(), pSrc, src.left, src.top, SRCCOPY);
+        return AlphaBlend(dst.left, dst.top, dst.Width(), dst.Height(),
+            pSrc, src.left, src.top, src.Width(), src.Height(),
+            { .BlendOp = AC_SRC_OVER, .SourceConstantAlpha = alpha });
+    }
     COLORREF SetDCPenColor(const COLORREF c) noexcept { return ::SetDCPenColor(m_hDC, c); }
     COLORREF SetDCBrushColor(const COLORREF c) noexcept { return ::SetDCBrushColor(m_hDC, c); }
     HFONT GetCurrentFont() const noexcept { return static_cast<HFONT>(GetCurrentObject(m_hDC, OBJ_FONT)); }
@@ -732,6 +757,20 @@ public:
 private:
     T& m_value;
     T m_previous;
+};
+
+template<typename Fn>
+class ScopeExit final
+{
+public:
+    explicit ScopeExit(Fn fn) noexcept(std::is_nothrow_move_constructible_v<Fn>) : m_fn(std::move(fn)) {}
+    ~ScopeExit() { m_fn(); }
+
+    ScopeExit(const ScopeExit&) = delete;
+    ScopeExit& operator=(const ScopeExit&) = delete;
+
+private:
+    Fn m_fn;
 };
 
 LRESULT CALLBACK FrameworkWindowProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);

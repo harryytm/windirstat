@@ -672,23 +672,10 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     if constexpr (IsDebugBuild) RecurseCheckTree(root);
 
-    struct OptionsGuard
+    const ScopeExit restoreOptions([&, saved = m_options, restore = !drawOuterFrame && options != nullptr]
     {
-        CTreeMap& owner;
-        Options options;
-        double lx, ly, lz;
-        bool active;
-        ~OptionsGuard()
-        {
-            if (active)
-            {
-                owner.m_options = options;
-                owner.m_lx = lx;
-                owner.m_ly = ly;
-                owner.m_lz = lz;
-            }
-        }
-    } const restoreOptions{ *this, m_options, m_lx, m_ly, m_lz, !drawOuterFrame && options != nullptr };
+        if (restore) SetOptions(&saved);
+    });
 
     if (options != nullptr)
     {

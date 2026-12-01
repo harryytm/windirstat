@@ -136,28 +136,7 @@ void CGraphView::OnDraw(CDC* pDC)
         GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
         RenderVisualization(&memoryDc, rect);
         m_lastZoomItem = CWinDirStatModel::Get()->GetZoomItem();
-        if (m_pendingZoomOutItem != nullptr)
-        {
-            CRect focusRect;
-            if (TryGetTransitionRect(m_pendingZoomOutItem, focusRect))
-            {
-                m_zoomTransition.SetFocusRect(focusRect);
-                if (CMainFrame::Get()->GetLogicalFocus() != LF_EXTLIST)
-                {
-                    const auto selected = CWinDirStatModel::Get()->GetAllSelected();
-                    if (CRect settleRect; selected.size() == 1 && selected.front() != nullptr &&
-                        TryGetTransitionRect(GetDisplayItem(selected.front()), settleRect))
-                    {
-                        m_zoomTransition.SetSettleRect(settleRect);
-                    }
-                }
-            }
-            else if (COptions::GraphViewZoomAnimationWireframe)
-            {
-                CancelZoomTransition();
-            }
-            m_pendingZoomOutItem = nullptr;
-        }
+        if (m_pendingZoomOutItem != nullptr) ResolvePendingZoomOut();
         m_dimmed.Reset();
         m_dimmedSize = { 0, 0 };
     }
@@ -439,6 +418,29 @@ void CGraphView::CancelZoomTransition(const bool clearZoomItem) noexcept
     m_pendingZoomInBounds = false;
     if (clearZoomItem) m_lastZoomItem = nullptr;
     m_zoomTransition.Cancel(*this);
+}
+
+void CGraphView::ResolvePendingZoomOut()
+{
+    CRect focusRect;
+    if (TryGetTransitionRect(m_pendingZoomOutItem, focusRect))
+    {
+        m_zoomTransition.SetFocusRect(focusRect);
+        if (CMainFrame::Get()->GetLogicalFocus() != LF_EXTLIST)
+        {
+            const auto selected = CWinDirStatModel::Get()->GetAllSelected();
+            if (CRect settleRect; selected.size() == 1 && selected.front() != nullptr &&
+                TryGetTransitionRect(GetDisplayItem(selected.front()), settleRect))
+            {
+                m_zoomTransition.SetSettleRect(settleRect);
+            }
+        }
+    }
+    else if (COptions::GraphViewZoomAnimationWireframe)
+    {
+        CancelZoomTransition();
+    }
+    m_pendingZoomOutItem = nullptr;
 }
 
 bool CGraphView::StartZoomTransition()

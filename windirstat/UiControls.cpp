@@ -794,11 +794,6 @@ static bool AnimationsEnabled() noexcept
     return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || enabled != FALSE;
 }
 
-static int RoundFloat(const float value) noexcept
-{
-    return static_cast<int>(value + (value >= 0.0f ? 0.5f : -0.5f));
-}
-
 static float EaseOut(const float t) noexcept
 {
     const float inv = 1.0f - std::clamp(t, 0.0f, 1.0f);
@@ -807,31 +802,8 @@ static float EaseOut(const float t) noexcept
 
 static BYTE ToAlpha(const float t) noexcept
 {
-    return static_cast<BYTE>(std::clamp(RoundFloat(t * 255.0f), 0, 255));
-}
-
-static CRect LerpRect(const CRect from, const CRect to, const float t) noexcept
-{
-    const auto lerp = [t](const int a, const int b) noexcept
-    {
-        return a + RoundFloat(static_cast<float>(b - a) * t);
-    };
-    return { lerp(from.left, to.left), lerp(from.top, to.top),
-        lerp(from.right, to.right), lerp(from.bottom, to.bottom) };
-}
-
-static void BlendRect(CDC& targetDc, CDC& srcDc, const CRect dst, const CRect src, const BYTE alpha) noexcept
-{
-    if (alpha == 0 || dst.IsEmpty() || src.IsEmpty()) return;
-    if (alpha == 255 && dst.Size() == src.Size())
-    {
-        targetDc.BitBlt(dst.left, dst.top, dst.Width(), dst.Height(),
-            &srcDc, src.left, src.top, SRCCOPY);
-        return;
-    }
-    const BLENDFUNCTION blend{ .BlendOp = AC_SRC_OVER, .SourceConstantAlpha = alpha };
-    targetDc.AlphaBlend(dst.left, dst.top, dst.Width(), dst.Height(),
-        &srcDc, src.left, src.top, src.Width(), src.Height(), blend);
+    const float v = t * 255.0f;
+    return static_cast<BYTE>(std::clamp(static_cast<int>(v + (v >= 0.0f ? 0.5f : -0.5f)), 0, 255));
 }
 
 static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
@@ -839,7 +811,7 @@ static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
 {
     if (bitmap == nullptr || alpha == 0 || dst.IsEmpty() || src.IsEmpty()) return;
     const GdiObjectSelection select(&scratchDc, bitmap);
-    BlendRect(targetDc, scratchDc, dst, src, alpha);
+    targetDc.Blend(dst, &scratchDc, src, alpha);
 }
 
 static constexpr float TransitionMotionSplit = 0.7f;
@@ -848,16 +820,13 @@ static constexpr float TransitionSettleSplit = 0.5f;
 static void DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color, const COLORREF contrast) noexcept
 {
     if (color == CLR_NONE || rect.IsEmpty()) return;
-    const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
     if (contrast != CLR_NONE)
     {
-        targetDc.SetDCBrushColor(contrast);
-        ::FrameRect(targetDc.Handle(), &rect, brush);
+        targetDc.FrameSolidRect(rect, contrast);
         rect.Deflate(1, 1);
         if (rect.IsEmpty()) return;
     }
-    targetDc.SetDCBrushColor(color);
-    ::FrameRect(targetDc.Handle(), &rect, brush);
+    targetDc.FrameSolidRect(rect, color);
 }
 
 static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect, const BYTE alpha) noexcept
@@ -866,12 +835,12 @@ static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect, const 
     const CRect unit(0, 0, 1, 1);
     const int width = rect.Width();
     const int height = rect.Height();
-    BlendRect(targetDc, pixelDc, { rect.left, rect.top, rect.right, rect.top + 1 }, unit, alpha);
-    if (height > 1) BlendRect(targetDc, pixelDc, { rect.left, rect.bottom - 1, rect.right, rect.bottom }, unit, alpha);
+    targetDc.Blend({ rect.left, rect.top, rect.right, rect.top + 1 }, &pixelDc, unit, alpha);
+    if (height > 1) targetDc.Blend({ rect.left, rect.bottom - 1, rect.right, rect.bottom }, &pixelDc, unit, alpha);
     if (height > 2)
     {
-        BlendRect(targetDc, pixelDc, { rect.left, rect.top + 1, rect.left + 1, rect.bottom - 1 }, unit, alpha);
-        if (width > 1) BlendRect(targetDc, pixelDc, { rect.right - 1, rect.top + 1, rect.right, rect.bottom - 1 }, unit, alpha);
+        targetDc.Blend({ rect.left, rect.top + 1, rect.left + 1, rect.bottom - 1 }, &pixelDc, unit, alpha);
+        if (width > 1) targetDc.Blend({ rect.right - 1, rect.top + 1, rect.right, rect.bottom - 1 }, &pixelDc, unit, alpha);
     }
 }
 
@@ -947,11 +916,11 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
         if (hasSettle)
         {
             const CRect rect = t <= TransitionSettleSplit
-                ? LerpRect(outer, focus, EaseOut(t / TransitionSettleSplit))
-                : LerpRect(focus, settle, EaseOut((t - TransitionSettleSplit) / (1.0f - TransitionSettleSplit)));
+                ? CRect::Lerp(outer, focus, EaseOut(t / TransitionSettleSplit))
+                : CRect::Lerp(focus, settle, EaseOut((t - TransitionSettleSplit) / (1.0f - TransitionSettleSplit)));
             return rect + viewport.TopLeft();
         }
-        return (zoomIn ? LerpRect(focus, outer, EaseOut(t)) : LerpRect(outer, focus, EaseOut(t))) + viewport.TopLeft();
+        return (zoomIn ? CRect::Lerp(focus, outer, EaseOut(t)) : CRect::Lerp(outer, focus, EaseOut(t))) + viewport.TopLeft();
     };
 
     const CRect leadRect = wireRect(m_linear);
@@ -1011,11 +980,11 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         const float moveT = EaseOut(m_linear / TransitionMotionSplit);
         const BYTE fadeAlpha = m_linear <= TransitionMotionSplit ? 0
             : ToAlpha((m_linear - TransitionMotionSplit) / (1.0f - TransitionMotionSplit));
-        const CRect dst = LerpRect(focus, outer, moveT) + viewport.TopLeft();
+        const CRect dst = CRect::Lerp(focus, outer, moveT) + viewport.TopLeft();
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
-            if (dst != viewport) BlendRect(targetDc, scratchDc, viewport, bounds, 255);
-            BlendRect(targetDc, scratchDc, dst, focus, 255);
+            if (dst != viewport) targetDc.Blend(viewport, &scratchDc, bounds);
+            targetDc.Blend(dst, &scratchDc, focus);
         }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
         else DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);
@@ -1028,9 +997,9 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
         const float fadeSpan = hasSettle ? 0.25f : (1.0f - split);
         const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
-        const CRect dstPrev = LerpRect(outer, focus, moveT) + viewport.TopLeft();
+        const CRect dstPrev = CRect::Lerp(outer, focus, moveT) + viewport.TopLeft();
         const CRect frameRect = hasSettle && settleT > 0.0f
-            ? (LerpRect(focus, settle, EaseOut(settleT)) + viewport.TopLeft()) : dstPrev;
+            ? (CRect::Lerp(focus, settle, EaseOut(settleT)) + viewport.TopLeft()) : dstPrev;
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
         BlendBitmap(targetDc, scratchDc, m_previous, dstPrev, outer, static_cast<BYTE>(255 - fadeAlpha));
         DrawFocusFrame(targetDc, frameRect, m_options.highlightColor, m_options.contrastColor);
