@@ -436,7 +436,8 @@ bool CGraphView::StartZoomTransition()
         m_pendingZoomOutItem = oldZoom;
     }
 
-    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap), style, focusRect))
+    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap),
+        style, focusRect, COptions::TreeMapHighlightColor))
         return true;
 
     m_pendingZoomOutItem = nullptr;

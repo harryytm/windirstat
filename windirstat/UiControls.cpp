@@ -817,8 +817,22 @@ void CViewTransition::BlendRect(CDC& targetDc, CDC& srcDc, const CRect dst, cons
         &srcDc, src.left, src.top, src.Width(), src.Height(), blend);
 }
 
+void CViewTransition::DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color) noexcept
+{
+    if (color == CLR_NONE || rect.IsEmpty()) return;
+    const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+    const COLORREF contrast = (GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114) > 128000
+        ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    targetDc.SetDCBrushColor(contrast);
+    ::FrameRect(targetDc.Handle(), &rect, brush);
+    rect.Deflate(1, 1);
+    if (rect.IsEmpty()) return;
+    targetDc.SetDCBrushColor(color);
+    ::FrameRect(targetDc.Handle(), &rect, brush);
+}
+
 bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap&& previous,
-    const Style style, const CRect focusRect, const DWORD durationMs) noexcept
+    const Style style, const CRect focusRect, const COLORREF highlightColor, const DWORD durationMs) noexcept
 {
     Cancel(window);
     if (!window || timerId == 0 || !previous || durationMs == 0 || !AnimationsEnabled())
@@ -829,10 +843,12 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
 
     m_previous = std::move(previous);
     m_focusRect = focusRect;
+    m_highlightColor = highlightColor;
     m_startTick = 0;
     m_timerId = timerId;
     m_durationMs = durationMs;
     m_style = style;
+    m_linear = 0.0;
     m_progress = 0.0;
     window.SetTimer(m_timerId, 16);
     return true;
@@ -843,8 +859,10 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
     if (m_timerId != 0 && window) window.KillTimer(m_timerId);
     m_previous.Reset();
     m_focusRect.Clear();
+    m_highlightColor = CLR_NONE;
     m_startTick = 0;
     m_timerId = 0;
+    m_linear = 1.0;
     m_progress = 1.0;
 }
 
@@ -864,7 +882,8 @@ bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) no
     }
     else
     {
-        const double inv = 1.0 - static_cast<double>(elapsed) / m_durationMs;
+        m_linear = static_cast<double>(elapsed) / m_durationMs;
+        const double inv = 1.0 - m_linear;
         m_progress = 1.0 - inv * inv * inv;
     }
 
@@ -897,13 +916,15 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
         const CRect dstCurr = LerpRect(focus, bounds, m_progress) + viewport.TopLeft();
         BlendRect(targetDc, prevDc, viewport, srcPrev, 255);
         BlendRect(targetDc, currDc, dstCurr, bounds, alpha);
+        DrawFocusFrame(targetDc, dstCurr, m_highlightColor);
     }
     else if (effectiveStyle == Style::ZoomOut)
     {
-        const CRect srcCurr = LerpRect(focus, bounds, m_progress);
         const CRect dstPrev = LerpRect(bounds, focus, m_progress) + viewport.TopLeft();
-        BlendRect(targetDc, currDc, viewport, srcCurr, 255);
-        BlendRect(targetDc, prevDc, dstPrev, bounds, static_cast<BYTE>(255 - alpha));
+        const BYTE prevAlpha = static_cast<BYTE>(std::clamp(std::lround((1.0 - m_linear * m_linear) * 255.0), 0L, 255L));
+        BlendRect(targetDc, currDc, viewport, bounds, 255);
+        BlendRect(targetDc, prevDc, dstPrev, bounds, prevAlpha);
+        DrawFocusFrame(targetDc, dstPrev, m_highlightColor);
     }
     else
     {

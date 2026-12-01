@@ -366,7 +366,8 @@ public:
     };
 
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap&& previous,
-        Style style, CRect focusRect = {}, DWORD durationMs = 280) noexcept;
+        Style style, CRect focusRect = {}, COLORREF highlightColor = CLR_NONE,
+        DWORD durationMs = 280) noexcept;
     void SetFocusRect(CRect focusRect) noexcept { m_focusRect = focusRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
@@ -377,13 +378,16 @@ private:
     static bool AnimationsEnabled() noexcept;
     static CRect LerpRect(CRect from, CRect to, double t) noexcept;
     static void BlendRect(CDC& targetDc, CDC& srcDc, CRect dst, CRect src, BYTE alpha) noexcept;
+    static void DrawFocusFrame(CDC& targetDc, CRect rect, COLORREF color) noexcept;
 
     CBitmap m_previous;
     CRect m_focusRect;
+    COLORREF m_highlightColor = CLR_NONE;
     mutable ULONGLONG m_startTick = 0;
     UINT_PTR m_timerId = 0;
     DWORD m_durationMs = 280;
     Style m_style = Style::CrossFade;
+    double m_linear = 1.0;
     double m_progress = 1.0;
 };
 
