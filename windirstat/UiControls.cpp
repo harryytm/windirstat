@@ -866,21 +866,27 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     return true;
 }
 
+float CViewTransition::ScaledPhase(const float ratio) const noexcept
+{
+    return m_effectiveDurationMs > 0
+        ? (static_cast<float>(m_options.durationMs) * ratio) / static_cast<float>(m_effectiveDurationMs)
+        : ratio;
+}
+
 void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
 {
     m_options.settleRect = settleRect;
     m_effectiveDurationMs = m_options.durationMs;
-    if (m_options.style != Style::ZoomOut || settleRect.IsEmpty() ||
-        m_options.focusRect.IsEmpty() || settleRect == m_options.focusRect)
-    {
-        return;
-    }
+    if (m_options.style == Style::CrossFade || settleRect.IsEmpty()) return;
 
-    const int focusSpan = m_options.focusRect.Width() + m_options.focusRect.Height();
+    const CRect& refRect = m_options.style == Style::ZoomIn ? m_options.outerRect : m_options.focusRect;
+    if (refRect.IsEmpty() || settleRect == refRect) return;
+
+    const int refSpan = refRect.Width() + refRect.Height();
     const int settleSpan = settleRect.Width() + settleRect.Height();
-    if (focusSpan <= 0) return;
+    if (refSpan <= 0) return;
 
-    const float ratio = static_cast<float>(settleSpan) / static_cast<float>(focusSpan);
+    const float ratio = static_cast<float>(settleSpan) / static_cast<float>(refSpan);
     if (ratio < 0.5f)
     {
         m_effectiveDurationMs += static_cast<DWORD>(
@@ -928,24 +934,23 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
 {
     if (focus.IsEmpty() || m_options.style == Style::CrossFade) return false;
     const bool zoomIn = m_options.style == Style::ZoomIn;
-    const HBITMAP baseBitmap = zoomIn ? static_cast<HBITMAP>(m_previous) : currentBitmap;
+    const bool hasSettle = !settle.IsEmpty() && settle != (zoomIn ? outer : focus) && (!zoomIn || currentBitmap != nullptr);
+    const float settleSplit = ScaledPhase(TransitionSettleSplit);
+    const HBITMAP baseBitmap = (zoomIn && (!hasSettle || m_linear <= settleSplit))
+        ? static_cast<HBITMAP>(m_previous) : currentBitmap;
     if (baseBitmap == nullptr) return false;
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
     BlendBitmap(targetDc, scratchDc, baseBitmap, viewport, bounds, 255);
     if (m_options.highlightColor == CLR_NONE) return true;
 
-    const bool hasSettle = !zoomIn && !settle.IsEmpty() && settle != focus;
-    const float settleSplit = m_effectiveDurationMs > 0
-        ? (static_cast<float>(m_options.durationMs) * TransitionSettleSplit) / static_cast<float>(m_effectiveDurationMs)
-        : TransitionSettleSplit;
     const auto wireRect = [&](const float t) noexcept
     {
         if (hasSettle)
         {
             const CRect rect = t <= settleSplit
-                ? CRect::Lerp(outer, focus, EaseOut(t / settleSplit))
-                : CRect::Lerp(focus, settle, EaseOut((t - settleSplit) / (1.0f - settleSplit)));
+                ? CRect::Lerp(zoomIn ? focus : outer, zoomIn ? outer : focus, EaseOut(t / settleSplit))
+                : CRect::Lerp(zoomIn ? outer : focus, settle, EaseOut((t - settleSplit) / (1.0f - settleSplit)));
             return rect + viewport.TopLeft();
         }
         return (zoomIn ? CRect::Lerp(focus, outer, EaseOut(t)) : CRect::Lerp(outer, focus, EaseOut(t))) + viewport.TopLeft();
@@ -965,6 +970,7 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
             for (const auto& [lag, alpha] : trails)
             {
                 if (m_linear <= lag) continue;
+                if (zoomIn && hasSettle && m_linear > settleSplit && m_linear - lag < settleSplit) continue;
                 const CRect rect = wireRect(m_linear - lag);
                 if (rect == leadRect || rect == lastRect) continue;
                 DrawAlphaFrame(targetDc, scratchDc, rect, alpha);
@@ -1005,30 +1011,37 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
 
     if (effectiveStyle == Style::ZoomIn)
     {
-        const float moveT = EaseOut(m_linear / TransitionMotionSplit);
-        const BYTE fadeAlpha = m_linear <= TransitionMotionSplit ? 0
-            : ToAlpha((m_linear - TransitionMotionSplit) / (1.0f - TransitionMotionSplit));
+        const bool hasSettle = !settle.IsEmpty() && settle != outer;
+        const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
+        const float moveT = EaseOut(m_linear / split);
+        const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
+        const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
+        const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dst = CRect::Lerp(focus, outer, moveT) + viewport.TopLeft();
+        if (fadeAlpha < 255)
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
             if (dst != viewport) targetDc.Blend(viewport, &scratchDc, bounds);
             targetDc.Blend(dst, &scratchDc, focus);
         }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
-        else DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);
+        if (hasSettle && settleT > 0.0f)
+        {
+            const CRect frameRect = CRect::Lerp(outer, settle, EaseOut(settleT)) + viewport.TopLeft();
+            DrawFocusFrame(targetDc, frameRect, m_options.highlightColor, m_options.contrastColor);
+        }
+        else if (fadeAlpha == 0)
+        {
+            DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);
+        }
     }
     else
     {
         const bool hasSettle = !settle.IsEmpty() && settle != focus;
-        const float settleSplit = m_effectiveDurationMs > 0
-            ? (static_cast<float>(m_options.durationMs) * TransitionSettleSplit) / static_cast<float>(m_effectiveDurationMs)
-            : TransitionSettleSplit;
-        const float split = hasSettle ? settleSplit : TransitionMotionSplit;
+        const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
         const float moveT = EaseOut(m_linear / split);
         const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
-        const float fadeSpan = hasSettle && m_effectiveDurationMs > 0
-            ? (static_cast<float>(m_options.durationMs) * 0.25f) / static_cast<float>(m_effectiveDurationMs)
-            : (1.0f - split);
+        const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
         const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dstPrev = CRect::Lerp(outer, focus, moveT) + viewport.TopLeft();
         const CRect frameRect = hasSettle && settleT > 0.0f

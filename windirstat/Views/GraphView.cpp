@@ -109,7 +109,7 @@ void CGraphView::OnDraw(CDC* pDC)
         return;
     }
 
-    if (!IsDrawn() && m_zoomTransition.NeedsCurrentBitmap())
+    if (!IsDrawn() && (m_zoomTransition.NeedsCurrentBitmap() || m_pendingZoomInSettleItem != nullptr))
     {
         CWaitCursor waitCursor;
         if (m_dimmed.m_hObject != nullptr && m_dimmedSize == rect.Size())
@@ -137,6 +137,12 @@ void CGraphView::OnDraw(CDC* pDC)
         RenderVisualization(&memoryDc, rect);
         m_lastZoomItem = CWinDirStatModel::Get()->GetZoomItem();
         if (m_pendingZoomOutItem != nullptr) ResolvePendingZoomOut();
+        if (m_pendingZoomInSettleItem != nullptr)
+        {
+            if (CRect settleRect; TryGetTransitionRect(m_pendingZoomInSettleItem, settleRect))
+                m_zoomTransition.SetSettleRect(settleRect);
+            m_pendingZoomInSettleItem = nullptr;
+        }
         m_dimmed.Reset();
         m_dimmedSize = { 0, 0 };
     }
@@ -415,6 +421,7 @@ void CGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
 void CGraphView::CancelZoomTransition(const bool clearZoomItem) noexcept
 {
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInSettleItem = nullptr;
     m_pendingZoomInBounds = false;
     if (clearZoomItem) m_lastZoomItem = nullptr;
     m_zoomTransition.Cancel(*this);
@@ -456,12 +463,23 @@ bool CGraphView::StartZoomTransition()
     CRect focusRect;
     CRect outerRect;
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInSettleItem = nullptr;
     m_pendingZoomInBounds = false;
     if (oldZoom->IsAncestorOf(newZoom))
     {
         style = CViewTransition::Style::ZoomIn;
         TryGetTransitionRect(newZoom, focusRect);
         m_pendingZoomInBounds = true;
+        if (CMainFrame::Get()->GetLogicalFocus() != LF_EXTLIST)
+        {
+            const auto selected = CWinDirStatModel::Get()->GetAllSelected();
+            if (selected.size() == 1 && selected.front() != nullptr)
+            {
+                const CItem* const display = GetDisplayItem(selected.front());
+                if (display != newZoom && newZoom->IsAncestorOf(display))
+                    m_pendingZoomInSettleItem = display;
+            }
+        }
     }
     else if (newZoom->IsAncestorOf(oldZoom))
     {
@@ -494,6 +512,7 @@ bool CGraphView::StartZoomTransition()
     }
 
     m_pendingZoomOutItem = nullptr;
+    m_pendingZoomInSettleItem = nullptr;
     m_pendingZoomInBounds = false;
     return false;
 }

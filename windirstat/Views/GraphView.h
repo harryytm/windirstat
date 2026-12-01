@@ -95,6 +95,7 @@ protected:
     const CItem* m_hoverItem = nullptr;
     const CItem* m_lastZoomItem = nullptr;
     const CItem* m_pendingZoomOutItem = nullptr;
+    const CItem* m_pendingZoomInSettleItem = nullptr;
     bool m_pendingZoomInBounds = false;
     CSize m_size{ 0, 0 };
     CBitmap m_bitmap;
