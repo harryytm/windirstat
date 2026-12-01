@@ -437,7 +437,7 @@ void CGraphView::ResolvePendingZoomTransition()
         const auto focusRect = GetTransitionRect(zoomOut);
         if (!focusRect)
         {
-            if (COptions::GraphViewZoomAnimationWireframe) CancelZoomTransition();
+            if (COptions::GetZoomAnimationMode() == ZoomAnimationMode::Wireframe) CancelZoomTransition();
             return;
         }
         m_zoomTransition.SetFocusRect(*focusRect);
@@ -449,9 +449,12 @@ void CGraphView::ResolvePendingZoomTransition()
 
 bool CGraphView::StartZoomTransition()
 {
+    const ZoomAnimationMode mode = COptions::GetZoomAnimationMode();
     const int durationMs = COptions::GraphViewZoomAnimationMs;
-    if (durationMs <= 0 || !IsDrawn() || m_size != GetClientRect().Size()) return false;
+    if (mode == ZoomAnimationMode::Off || durationMs <= 0 || !IsDrawn() || m_size != GetClientRect().Size())
+        return false;
 
+    const bool wireframe = mode == ZoomAnimationMode::Wireframe;
     const CItem* const newZoom = CWinDirStatModel::Get()->GetZoomItem();
     const CItem* const oldZoom = m_lastZoomItem;
     if (oldZoom == nullptr || newZoom == nullptr || oldZoom == newZoom) return false;
@@ -483,14 +486,14 @@ bool CGraphView::StartZoomTransition()
         .highlightColor = COptions::TreeMapHighlightColor,
         .contrastColor = CColorSpace::GetContrastingColor(COptions::TreeMapHighlightColor),
         .durationMs = static_cast<DWORD>(durationMs),
-        .wireframe = COptions::GraphViewZoomAnimationWireframe,
+        .wireframe = wireframe,
     }))
     {
         return false;
     }
 
     m_pendingTransition = pending;
-    if (COptions::GraphViewZoomAnimationWireframe ||
+    if (wireframe ||
         (style != CViewTransition::Style::ZoomOut && (style != CViewTransition::Style::ZoomIn || focusRect.IsEmpty())))
     {
         return true;
@@ -562,6 +565,9 @@ void CGraphView::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
         ID_VIEW_GRAPH_PRESET_PASTEL,
         ID_VIEW_GRAPH_PRESET_HIGH_CONTRAST,
         ID_VIEW_GRAPH_PRESET_CUSTOM,
+        ID_VIEW_ZOOM_ANIMATION_OFF,
+        ID_VIEW_ZOOM_ANIMATION_MORPH,
+        ID_VIEW_ZOOM_ANIMATION_WIREFRAME,
     };
     ShowGraphContextMenu(ResolveItemAtPoint(point, true), point, commands);
 }

@@ -45,6 +45,13 @@ enum class GraphPane : std::uint8_t
     Sunburst,
 };
 
+enum class ZoomAnimationMode : std::uint8_t
+{
+    Off,
+    Morph,
+    Wireframe,
+};
+
 // GraphPaneStyle historically stored treemap layouts (0, 1, 4, 5) alongside
 // flame graph (2) and sunburst (3). Decode those values while keeping the
 // runtime pane model independent from TreeMapLayout::Style.
@@ -176,7 +183,6 @@ public:
         L"ExcludeProtectedFile", false, CheckboxBind(IDC_EXCLUDE_PROTECTED_FILE) };
     inline static Setting<bool> FilteringUseRegex{ OptionsGeneral, L"FilteringUseRegex", false };
     inline static Setting<bool> FollowVolumeMountPoints{ OptionsGeneral, L"FollowVolumeMountPoints", false };
-    inline static Setting<bool> GraphViewZoomAnimationWireframe{ OptionsGeneral, L"GraphViewZoomAnimationWireframe", false };
     inline static Setting<bool> GroupFiles{ OptionsFileTree, L"GroupFiles", false };
     inline static Setting<bool> UseSizeSuffixes{ OptionsGeneral,
         L"UseSizeSuffixes", true, CheckboxBind(IDC_SIZE_SUFFIXES) };
@@ -227,6 +233,7 @@ public:
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
     inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
+    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::Morph), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
     inline static Setting<int> GraphViewZoomAnimationMs{ OptionsGeneral, L"GraphViewZoomAnimationMs", 280, 0, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
@@ -399,6 +406,10 @@ public:
     static void SetTreeMapOptions(const CTreeMap::Options& options, bool notify = true);
     static void SaveCustomTreeMapPreset(const CTreeMap::Options& options);
     static std::optional<CTreeMap::Options> GetCustomTreeMapPreset();
+    static ZoomAnimationMode GetZoomAnimationMode() noexcept
+    {
+        return static_cast<ZoomAnimationMode>(GraphViewZoomAnimationMode.Obj());
+    }
 
     static LCID GetLocaleForFormatting();
 };

@@ -703,9 +703,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         headerHeight = tm.tmHeight + 2;
     }
 
-    const bool recordLabelPatches = drawOuterFrame
-        && COptions::GraphViewZoomAnimationMs > 0
-        && !COptions::GraphViewZoomAnimationWireframe;
+    const bool recordLabelPatches = drawOuterFrame && COptions::GraphViewZoomAnimationMs > 0;
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
