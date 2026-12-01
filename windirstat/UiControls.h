@@ -355,6 +355,39 @@ private:
     CRect m_rect;
 };
 
+class CViewTransition final
+{
+public:
+    enum class Style : std::uint8_t
+    {
+        CrossFade,
+        ZoomIn,
+        ZoomOut
+    };
+
+    bool Start(WindowRef window, UINT_PTR timerId, CBitmap&& previous,
+        Style style, CRect focusRect = {}, DWORD durationMs = 160) noexcept;
+    void SetFocusRect(CRect focusRect) noexcept { m_focusRect = focusRect; }
+    void Cancel(WindowRef window = {}) noexcept;
+    bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
+    bool Paint(CDC& targetDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
+    bool IsActive() const noexcept { return m_previous && m_timerId != 0; }
+
+private:
+    static bool AnimationsEnabled() noexcept;
+    static CRect LerpRect(CRect from, CRect to, double t) noexcept;
+    static void BlendRect(CDC& targetDc, CDC& srcDc, CRect dst, CRect src, BYTE alpha) noexcept;
+
+    CBitmap m_previous;
+    CRect m_focusRect;
+    ULONGLONG m_startTick = 0;
+    UINT_PTR m_timerId = 0;
+    DWORD m_durationMs = 160;
+    Style m_style = Style::CrossFade;
+    double m_progress = 1.0;
+};
+
+
 // -----------------------------------------------------------------------------
 //  Native common-dialog helpers
 // -----------------------------------------------------------------------------

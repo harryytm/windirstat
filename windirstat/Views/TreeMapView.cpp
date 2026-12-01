@@ -58,7 +58,8 @@ bool CTreeMapView::CreateRenderBitmap(CDC* pDC, const CSize size)
 
 void CTreeMapView::RenderVisualization(CDC* pDC, CRect rect)
 {
-    if (CWinDirStatModel::Get()->IsZoomed()) DrawZoomFrame(pDC, rect);
+    m_layoutZoomed = CWinDirStatModel::Get()->IsZoomed();
+    if (m_layoutZoomed) DrawZoomFrame(pDC, rect);
     m_treeMap.DrawTreeMap(pDC->Handle(), rect,
         CWinDirStatModel::Get()->GetZoomItem(), &COptions::TreeMapOptions);
 }
@@ -178,12 +179,20 @@ bool CTreeMapView::HasValidLayout() const
 
 void CTreeMapView::ClearVisualizationLayout()
 {
+    m_layoutZoomed = false;
     m_treeMap.ClearLayout();
 }
 
 void CTreeMapView::OnRenderCacheTrimmed()
 {
     m_treeMap.TrimMemory();
+}
+
+bool CTreeMapView::TryGetTransitionRect(const CItem* item, CRect& rect) const
+{
+    if (!m_treeMap.TryGetItemRectangle(item, rect)) return false;
+    if (m_layoutZoomed) rect.Offset(ZoomFrameWidth, ZoomFrameWidth);
+    return !rect.IsEmpty();
 }
 
 void CTreeMapView::DrillDown(CItem* item)

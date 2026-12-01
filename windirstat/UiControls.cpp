@@ -787,3 +787,125 @@ int CToolBar::AddImage(const CBitmap& bmp)
     }
     return index;
 }
+
+bool CViewTransition::AnimationsEnabled() noexcept
+{
+    BOOL enabled = TRUE;
+    return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || enabled != FALSE;
+}
+
+CRect CViewTransition::LerpRect(const CRect from, const CRect to, const double t) noexcept
+{
+    const auto lerp = [t](const int a, const int b) noexcept
+    {
+        return a + static_cast<int>(std::lround((b - a) * t));
+    };
+    return { lerp(from.left, to.left), lerp(from.top, to.top),
+        lerp(from.right, to.right), lerp(from.bottom, to.bottom) };
+}
+
+void CViewTransition::BlendRect(CDC& targetDc, CDC& srcDc, const CRect dst, const CRect src, const BYTE alpha) noexcept
+{
+    if (alpha == 0 || dst.Width() <= 0 || dst.Height() <= 0 || src.Width() <= 0 || src.Height() <= 0) return;
+    const BLENDFUNCTION blend{
+        .BlendOp = AC_SRC_OVER,
+        .BlendFlags = 0,
+        .SourceConstantAlpha = alpha,
+        .AlphaFormat = 0,
+    };
+    targetDc.AlphaBlend(dst.left, dst.top, dst.Width(), dst.Height(),
+        &srcDc, src.left, src.top, src.Width(), src.Height(), blend);
+}
+
+bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap&& previous,
+    const Style style, const CRect focusRect, const DWORD durationMs) noexcept
+{
+    Cancel(window);
+    if (!window || timerId == 0 || !previous || durationMs == 0 || !AnimationsEnabled())
+    {
+        previous.Reset();
+        return false;
+    }
+
+    m_previous = std::move(previous);
+    m_focusRect = focusRect;
+    m_startTick = GetTickCount64();
+    m_timerId = timerId;
+    m_durationMs = durationMs;
+    m_style = style;
+    m_progress = 0.0;
+    window.SetTimer(m_timerId, 16);
+    return true;
+}
+
+void CViewTransition::Cancel(const WindowRef window) noexcept
+{
+    if (m_timerId != 0 && window) window.KillTimer(m_timerId);
+    m_previous.Reset();
+    m_focusRect.Clear();
+    m_startTick = 0;
+    m_timerId = 0;
+    m_progress = 1.0;
+}
+
+bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) noexcept
+{
+    if (!IsActive() || timerId != m_timerId) return false;
+
+    const ULONGLONG elapsed = GetTickCount64() - m_startTick;
+    if (elapsed >= m_durationMs)
+    {
+        Cancel(window);
+    }
+    else
+    {
+        const double inv = 1.0 - static_cast<double>(elapsed) / m_durationMs;
+        m_progress = 1.0 - inv * inv * inv;
+    }
+
+    if (window) window.Invalidate(false);
+    return true;
+}
+
+bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP currentBitmap) const noexcept
+{
+    if (!IsActive() || currentBitmap == nullptr || viewport.IsEmpty()) return false;
+
+    CDC prevDc(&targetDc);
+    CDC currDc(&targetDc);
+    if (!prevDc || !currDc) return false;
+
+    const GdiObjectSelection selectPrev(&prevDc, &m_previous);
+    const GdiObjectSelection selectCurr(&currDc, currentBitmap);
+
+    const CRect bounds(0, 0, viewport.Width(), viewport.Height());
+    const CRect focus(
+        std::clamp(m_focusRect.left - viewport.left, 0, bounds.right),
+        std::clamp(m_focusRect.top - viewport.top, 0, bounds.bottom),
+        std::clamp(m_focusRect.right - viewport.left, 0, bounds.right),
+        std::clamp(m_focusRect.bottom - viewport.top, 0, bounds.bottom));
+
+    const Style effectiveStyle = focus.Width() > 0 && focus.Height() > 0 ? m_style : Style::CrossFade;
+    const BYTE alpha = static_cast<BYTE>(std::clamp(std::lround(m_progress * 255.0), 0L, 255L));
+
+    if (effectiveStyle == Style::ZoomIn)
+    {
+        const CRect srcPrev = LerpRect(bounds, focus, m_progress);
+        const CRect dstCurr = LerpRect(focus, bounds, m_progress) + viewport.TopLeft();
+        BlendRect(targetDc, prevDc, viewport, srcPrev, 255);
+        BlendRect(targetDc, currDc, dstCurr, bounds, alpha);
+    }
+    else if (effectiveStyle == Style::ZoomOut)
+    {
+        const CRect srcCurr = LerpRect(focus, bounds, m_progress);
+        const CRect dstPrev = LerpRect(bounds, focus, m_progress) + viewport.TopLeft();
+        BlendRect(targetDc, currDc, viewport, srcCurr, 255);
+        BlendRect(targetDc, prevDc, dstPrev, bounds, static_cast<BYTE>(255 - alpha));
+    }
+    else
+    {
+        BlendRect(targetDc, prevDc, viewport, bounds, 255);
+        BlendRect(targetDc, currDc, viewport, bounds, alpha);
+    }
+    return true;
+}

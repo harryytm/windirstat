@@ -17,6 +17,8 @@ void CGraphView::SuspendRecalculationDrawing(const bool suspend)
         // Refresh scans can remove items immediately after this call. Drop all
         // cached item pointers and renderer geometry before mutation starts.
         ResetInputState();
+        CancelZoomTransition();
+        m_lastZoomItem = nullptr;
         OnSuspending();
         Inactivate();
     }
@@ -47,6 +49,8 @@ bool CGraphView::PreCreateWindow(CREATESTRUCT& cs)
 void CGraphView::TrimRenderCache()
 {
     ResetInputState();
+    CancelZoomTransition();
+    m_lastZoomItem = nullptr;
     ClearHover();
     m_bitmap.Reset();
     m_dimmed.Reset();
@@ -128,19 +132,27 @@ void CGraphView::OnDraw(CDC* pDC)
 
         GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
         RenderVisualization(&memoryDc, rect);
+        m_lastZoomItem = CWinDirStatModel::Get()->GetZoomItem();
+        if (m_pendingZoomOutItem != nullptr)
+        {
+            CRect focusRect;
+            if (TryGetTransitionRect(m_pendingZoomOutItem, focusRect))
+                m_zoomTransition.SetFocusRect(focusRect);
+            m_pendingZoomOutItem = nullptr;
+        }
         m_dimmed.Reset();
         m_dimmedSize = { 0, 0 };
     }
 
     // Present the cached graph and its overlays together to avoid highlight flicker.
     CBufferedDC frameDc(*pDC, this);
+    if (!m_zoomTransition.Paint(frameDc, rect, m_bitmap))
     {
         GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
         frameDc.BitBlt(rect.left, rect.top, rect.Width(), rect.Height(),
             &memoryDc, 0, 0, SRCCOPY);
+        DrawHighlights(&frameDc);
     }
-
-    DrawHighlights(&frameDc);
 }
 
 bool CGraphView::DrawDimmedView(CDC* pDC)
@@ -250,6 +262,7 @@ void CGraphView::OnSize(UINT /*nType*/, const int cx, const int cy)
 
     OnBeforeSizeChanged();
     ResetInputState();
+    CancelZoomTransition();
     Inactivate();
     m_size = size;
     if (!m_drawingSuspended) Invalidate();
@@ -327,6 +340,8 @@ void CGraphView::EmptyView()
 {
     ClearHover();
     ResetInputState();
+    CancelZoomTransition();
+    m_lastZoomItem = nullptr;
     ClearVisualizationLayout();
     m_bitmap.Reset();
     m_dimmed.Reset();
@@ -384,7 +399,53 @@ void CGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
         TrimRenderCache();
         return;
     }
+    if (change == MODEL_CHANGE_ZOOM && StartZoomTransition())
+    {
+        DiscardRenderCache();
+        return;
+    }
+    CancelZoomTransition();
     Inactivate(!CanReuseVisualizationLayout(change));
+}
+
+void CGraphView::CancelZoomTransition() noexcept
+{
+    m_pendingZoomOutItem = nullptr;
+    m_zoomTransition.Cancel(*this);
+}
+
+bool CGraphView::StartZoomTransition()
+{
+    if (!IsDrawn() || m_size != GetClientRect().Size()) return false;
+
+    const CItem* const newZoom = CWinDirStatModel::Get()->GetZoomItem();
+    const CItem* const oldZoom = m_lastZoomItem;
+    if (oldZoom == nullptr || newZoom == nullptr || oldZoom == newZoom) return false;
+
+    auto style = CViewTransition::Style::CrossFade;
+    CRect focusRect;
+    m_pendingZoomOutItem = nullptr;
+    if (oldZoom->IsAncestorOf(newZoom))
+    {
+        style = CViewTransition::Style::ZoomIn;
+        TryGetTransitionRect(newZoom, focusRect);
+    }
+    else if (newZoom->IsAncestorOf(oldZoom))
+    {
+        style = CViewTransition::Style::ZoomOut;
+        m_pendingZoomOutItem = oldZoom;
+    }
+
+    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap), style, focusRect))
+        return true;
+
+    m_pendingZoomOutItem = nullptr;
+    return false;
+}
+
+void CGraphView::OnTimer(const UINT_PTR nIDEvent)
+{
+    if (!m_zoomTransition.Advance(*this, nIDEvent)) CallDefaultHandler();
 }
 
 void CGraphView::ResetInputState()

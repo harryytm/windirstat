@@ -872,6 +872,7 @@ public:
     }
 
     UINT_PTR SetTimer(const UINT_PTR id, const UINT interval) const noexcept { return ::SetTimer(m_hWnd, id, interval, nullptr); }
+    bool KillTimer(const UINT_PTR id) const noexcept { return ::KillTimer(m_hWnd, id); }
 
     bool GetWindowPlacement(WINDOWPLACEMENT* p) const noexcept { return ::GetWindowPlacement(m_hWnd, p); }
     bool SetWindowPlacement(const WINDOWPLACEMENT* p) const noexcept { return ::SetWindowPlacement(m_hWnd, p); }

@@ -54,6 +54,7 @@ protected:
     {
         return false;
     }
+    virtual bool TryGetTransitionRect(const CItem* /*item*/, CRect& /*rect*/) const { return false; }
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);
     void ResetZoom(CPoint point);
@@ -63,7 +64,7 @@ protected:
     void DrawHighlights(CDC* pDC);
     void Inactivate(bool clearLayout = true);
     void EmptyView();
-    void OnAppearanceChanged() override { DiscardRenderCache(false); m_dimmed.Reset(); Invalidate(); }
+    void OnAppearanceChanged() override { CancelZoomTransition(); DiscardRenderCache(false); m_dimmed.Reset(); Invalidate(); }
 
     CItem* ResolveItemAtPoint(CPoint point, bool isScreenCoords = false);
     void ClearHover();
@@ -76,8 +77,11 @@ private:
     bool DrawDimmedView(CDC* pDC);
     void DiscardRenderCache(bool clearLayout = true);
     void ResetInputState();
+    void CancelZoomTransition() noexcept;
+    bool StartZoomTransition();
 
 protected:
+    static constexpr UINT_PTR ZoomTransitionTimerId = 1;
     std::wstring m_paneTextOverride;
     ULONGLONG m_paneSizeOverride = 0;
     bool m_drawingSuspended = false;
@@ -85,10 +89,13 @@ protected:
     int m_navigationWheelDeltaRemainder = 0;
     int m_zoomWheelDeltaRemainder = 0;
     const CItem* m_hoverItem = nullptr;
+    const CItem* m_lastZoomItem = nullptr;
+    const CItem* m_pendingZoomOutItem = nullptr;
     CSize m_size{ 0, 0 };
     CBitmap m_bitmap;
     CSize m_dimmedSize{ 0, 0 };
     CBitmap m_dimmed;
+    CViewTransition m_zoomTransition;
 
 public:
     static std::span<const RouteEntry> Routes();
@@ -103,6 +110,7 @@ protected:
     void OnMouseMove(UINT nFlags, CPoint point);
     void OnMouseLeave();
     bool OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
+    void OnTimer(UINT_PTR nIDEvent);
     void OnFontSizeChanged(int, int) override { TrimRenderCache(); Invalidate(false); }
 };
 
@@ -119,6 +127,7 @@ inline std::span<const RouteEntry> CGraphView::Routes()
         Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
         Route::Window<&OnMouseLeave>(WM_MOUSELEAVE),
         Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
+        Route::Window<&OnTimer>(WM_TIMER),
     };
     return entries;
 }
