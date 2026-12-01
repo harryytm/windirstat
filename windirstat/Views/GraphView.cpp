@@ -136,6 +136,8 @@ void CGraphView::OnDraw(CDC* pDC)
             CRect focusRect;
             if (TryGetTransitionRect(m_pendingZoomOutItem, focusRect))
                 m_zoomTransition.SetFocusRect(focusRect);
+            else if (COptions::GraphViewZoomAnimationWireframe)
+                CancelZoomTransition();
             m_pendingZoomOutItem = nullptr;
         }
         m_dimmed.Reset();

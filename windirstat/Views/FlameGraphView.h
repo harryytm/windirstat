@@ -47,6 +47,7 @@ protected:
     void OnInputStateReset() override { m_scrollWheelDeltaRemainder = 0; }
     void OnRenderCacheTrimmed() override;
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
+    bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 
     void DiscardBase(bool invalidateFullHeight);

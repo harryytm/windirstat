@@ -310,6 +310,7 @@ void CFlameGraphView::SetScrollPosition(const int position)
     // The status-pane item beneath the cursor becomes stale when the logical
     // viewport moves, so clear it before updating the scroll position.
     ClearHover();
+    CancelZoomTransition();
     const int oldPosition = m_scrollPos;
     m_scrollPos = newPosition;
     if (!ScrollCachedViewport(oldPosition)) m_bitmap.Reset();
@@ -404,14 +405,26 @@ bool CFlameGraphView::CanReuseVisualizationLayout(const MODEL_CHANGE change) con
     return change == MODEL_CHANGE_TREEMAP_STYLE;
 }
 
+bool CFlameGraphView::TryGetTransitionRect(const CItem* item, CRect& rect) const
+{
+    CRect rc;
+    if (!m_flameGraph.TryGetItemRectangle(item, rc) || m_flameGraph.IsBreadcrumb(item)) return false;
+    rc.Offset(0, -m_scrollPos);
+    const CRect client = GetClientRect();
+    const int graphTop = std::min(m_flameGraph.GetBreadcrumbHeight(), client.Height());
+    rc.top = std::max<LONG>(rc.top, graphTop);
+    rc.bottom = client.bottom;
+    return rect.Intersect(rc, client) && !rect.IsEmpty();
+}
+
 void CFlameGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
 {
     m_forceScrollBarVisible = false;
+    CGraphView::OnVisualizationChanged(change);
     if (change == MODEL_CHANGE_ZOOM)
     {
         m_scrollPos = 0;
     }
-    CGraphView::OnVisualizationChanged(change);
 }
 
 bool CFlameGraphView::OnMouseWheel(const UINT nFlags, const short zDelta, const CPoint pt)

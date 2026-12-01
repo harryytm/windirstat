@@ -64,6 +64,7 @@ protected:
     void DrawHighlights(CDC* pDC);
     void Inactivate(bool clearLayout = true);
     void EmptyView();
+    void CancelZoomTransition(bool clearZoomItem = false) noexcept;
     void OnAppearanceChanged() override { CancelZoomTransition(); DiscardRenderCache(false); m_dimmed.Reset(); Invalidate(); }
 
     CItem* ResolveItemAtPoint(CPoint point, bool isScreenCoords = false);
@@ -77,7 +78,6 @@ private:
     bool DrawDimmedView(CDC* pDC);
     void DiscardRenderCache(bool clearLayout = true);
     void ResetInputState();
-    void CancelZoomTransition(bool clearZoomItem = false) noexcept;
     bool StartZoomTransition();
 
 protected:
