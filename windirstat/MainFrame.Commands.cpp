@@ -32,6 +32,16 @@ void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, const UINT nIndex, const bo
 {
     CFrameWnd::OnInitMenuPopup(pPopupMenu, nIndex, bSysMenu);
 
+    for (const int i : std::views::iota(0, pPopupMenu.GetItemCount()))
+    {
+        if (const MenuRef sub = pPopupMenu.GetSubMenu(i); sub && sub.GetItemId(0) == ID_VIEW_ZOOM_ANIMATION_OFF)
+        {
+            pPopupMenu.CheckItem(static_cast<UINT>(i), MF_BYPOSITION |
+                (COptions::GetZoomAnimationMode() != ZoomAnimationMode::Off ? MF_CHECKED : MF_UNCHECKED));
+            break;
+        }
+    }
+
     if (const auto [explorerMenu, explorerMenuPos] = LocateNamedMenu(pPopupMenu,
         Localization::Lookup(IDS_MENU_EXPLORER_MENU), false); explorerMenu != nullptr)
     {

@@ -565,9 +565,6 @@ void CGraphView::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
         ID_VIEW_GRAPH_PRESET_PASTEL,
         ID_VIEW_GRAPH_PRESET_HIGH_CONTRAST,
         ID_VIEW_GRAPH_PRESET_CUSTOM,
-        ID_VIEW_ZOOM_ANIMATION_OFF,
-        ID_VIEW_ZOOM_ANIMATION_MORPH,
-        ID_VIEW_ZOOM_ANIMATION_WIREFRAME,
     };
     ShowGraphContextMenu(ResolveItemAtPoint(point, true), point, commands);
 }
