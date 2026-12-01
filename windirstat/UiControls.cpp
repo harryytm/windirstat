@@ -875,8 +875,9 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
 {
     if (options.highlightColor == CLR_NONE) return;
     const CRect leadRect = rectAt(progress);
-    const bool needFill = progress > minProgress + 0.05f && !trailPixel && trailPixel.CreateCompatible(&targetDc, 2, 1);
-    if (progress > minProgress + 0.05f && trailPixel)
+    constexpr float trailOnset = 0.02f;
+    const bool needFill = progress > minProgress + trailOnset && !trailPixel && trailPixel.CreateCompatible(&targetDc, 2, 1);
+    if (progress > minProgress + trailOnset && trailPixel)
     {
         const int scale = FrameScale(targetDc);
         const bool hasContrast = options.contrastColor != CLR_NONE;
@@ -888,19 +889,54 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
             scratchDc.FillSolidRect(highlightPixel, options.highlightColor);
             if (hasContrast) scratchDc.FillSolidRect(contrastPixel, options.contrastColor);
         }
-        struct Trail { float lag; BYTE alpha; };
-        constexpr std::array<Trail, 3> trails{ { { 0.15f, 45 }, { 0.10f, 85 }, { 0.05f, 145 } } };
-        CRect lastRect;
-        for (const auto& [lag, alpha] : trails)
+        struct Trail { float lag; BYTE highlightAlpha; BYTE contrastAlpha; BYTE wakeAlpha; };
+        constexpr std::array<Trail, 6> trails{ {
+            { 0.24f,  40,  85, 20 },
+            { 0.18f,  65, 115, 34 },
+            { 0.13f,  95, 145, 48 },
+            { 0.09f, 130, 175, 62 },
+            { 0.055f, 165, 205, 76 },
+            { 0.025f, 200, 230, 90 },
+        } };
+        std::array<std::pair<CRect, Trail>, trails.size()> active{};
+        size_t count = 0;
+        for (const auto& trail : trails)
         {
-            if (progress - minProgress <= lag) continue;
-            const CRect rect = rectAt(progress - lag);
-            if (rect == leadRect || rect == lastRect) continue;
+            if (progress - minProgress <= trail.lag) continue;
+            const CRect rect = rectAt(progress - trail.lag);
+            if (rect.IsEmpty() || rect == leadRect || (count > 0 && rect == active[count - 1].first)) continue;
+            active[count++] = { rect, trail };
+        }
+        if (hasContrast)
+        {
+            const auto blendBand = [&](const CRect& a, const CRect& b, const BYTE alpha) noexcept
+            {
+                CRect outerBand, innerHole;
+                outerBand.Union(a, b);
+                if (!innerHole.Intersect(a, b) || innerHole.IsEmpty())
+                {
+                    targetDc.Blend(outerBand, &scratchDc, contrastPixel, alpha);
+                    return;
+                }
+                targetDc.Blend({ outerBand.left, outerBand.top, outerBand.right, innerHole.top }, &scratchDc, contrastPixel, alpha);
+                targetDc.Blend({ outerBand.left, innerHole.bottom, outerBand.right, outerBand.bottom }, &scratchDc, contrastPixel, alpha);
+                targetDc.Blend({ outerBand.left, innerHole.top, innerHole.left, innerHole.bottom }, &scratchDc, contrastPixel, alpha);
+                targetDc.Blend({ innerHole.right, innerHole.top, outerBand.right, innerHole.bottom }, &scratchDc, contrastPixel, alpha);
+            };
+            for (size_t i = 0; i < count; ++i)
+            {
+                const CRect& nextRect = (i + 1 < count) ? active[i + 1].first : leadRect;
+                blendBand(active[i].first, nextRect, active[i].second.wakeAlpha);
+            }
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            const auto& [rect, trail] = active[i];
             DrawBorderedFrame(rect, scale, hasContrast, [&](const CRect strip, const bool isContrast) noexcept
             {
-                targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel, alpha);
+                targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel,
+                    isContrast ? trail.contrastAlpha : trail.highlightAlpha);
             });
-            lastRect = rect;
         }
     }
     DrawFocusFrame(targetDc, leadRect, options);
