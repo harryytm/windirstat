@@ -416,7 +416,8 @@ void CGraphView::CancelZoomTransition() noexcept
 
 bool CGraphView::StartZoomTransition()
 {
-    if (!IsDrawn() || m_size != GetClientRect().Size()) return false;
+    const int durationMs = COptions::GraphViewZoomAnimationMs;
+    if (durationMs <= 0 || !IsDrawn() || m_size != GetClientRect().Size()) return false;
 
     const CItem* const newZoom = CWinDirStatModel::Get()->GetZoomItem();
     const CItem* const oldZoom = m_lastZoomItem;
@@ -437,7 +438,7 @@ bool CGraphView::StartZoomTransition()
     }
 
     if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap),
-        style, focusRect, COptions::TreeMapHighlightColor))
+        style, focusRect, COptions::TreeMapHighlightColor, static_cast<DWORD>(durationMs)))
         return true;
 
     m_pendingZoomOutItem = nullptr;
