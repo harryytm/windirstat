@@ -17,8 +17,7 @@ void CGraphView::SuspendRecalculationDrawing(const bool suspend)
         // Refresh scans can remove items immediately after this call. Drop all
         // cached item pointers and renderer geometry before mutation starts.
         ResetInputState();
-        CancelZoomTransition();
-        m_lastZoomItem = nullptr;
+        CancelZoomTransition(true);
         OnSuspending();
         Inactivate();
     }
@@ -49,8 +48,7 @@ bool CGraphView::PreCreateWindow(CREATESTRUCT& cs)
 void CGraphView::TrimRenderCache()
 {
     ResetInputState();
-    CancelZoomTransition();
-    m_lastZoomItem = nullptr;
+    CancelZoomTransition(true);
     ClearHover();
     m_bitmap.Reset();
     m_dimmed.Reset();
@@ -340,8 +338,7 @@ void CGraphView::EmptyView()
 {
     ClearHover();
     ResetInputState();
-    CancelZoomTransition();
-    m_lastZoomItem = nullptr;
+    CancelZoomTransition(true);
     ClearVisualizationLayout();
     m_bitmap.Reset();
     m_dimmed.Reset();
@@ -408,9 +405,10 @@ void CGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
     Inactivate(!CanReuseVisualizationLayout(change));
 }
 
-void CGraphView::CancelZoomTransition() noexcept
+void CGraphView::CancelZoomTransition(const bool clearZoomItem) noexcept
 {
     m_pendingZoomOutItem = nullptr;
+    if (clearZoomItem) m_lastZoomItem = nullptr;
     m_zoomTransition.Cancel(*this);
 }
 
@@ -437,9 +435,13 @@ bool CGraphView::StartZoomTransition()
         m_pendingZoomOutItem = oldZoom;
     }
 
-    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap),
-        style, focusRect, COptions::TreeMapHighlightColor, static_cast<DWORD>(durationMs),
-        COptions::GraphViewZoomAnimationWireframe))
+    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap), {
+        .style = style,
+        .focusRect = focusRect,
+        .highlightColor = COptions::TreeMapHighlightColor,
+        .durationMs = static_cast<DWORD>(durationMs),
+        .wireframe = COptions::GraphViewZoomAnimationWireframe,
+    }))
         return true;
 
     m_pendingZoomOutItem = nullptr;

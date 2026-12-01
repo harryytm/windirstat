@@ -77,7 +77,7 @@ private:
     bool DrawDimmedView(CDC* pDC);
     void DiscardRenderCache(bool clearLayout = true);
     void ResetInputState();
-    void CancelZoomTransition() noexcept;
+    void CancelZoomTransition(bool clearZoomItem = false) noexcept;
     bool StartZoomTransition();
 
 protected:

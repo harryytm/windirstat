@@ -788,13 +788,24 @@ int CToolBar::AddImage(const CBitmap& bmp)
     return index;
 }
 
-bool CViewTransition::AnimationsEnabled() noexcept
+static bool AnimationsEnabled() noexcept
 {
     BOOL enabled = TRUE;
     return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || enabled != FALSE;
 }
 
-CRect CViewTransition::LerpRect(const CRect from, const CRect to, const double t) noexcept
+static double EaseOut(const double t) noexcept
+{
+    const double inv = 1.0 - std::clamp(t, 0.0, 1.0);
+    return 1.0 - inv * inv * inv;
+}
+
+static BYTE ToAlpha(const double t) noexcept
+{
+    return static_cast<BYTE>(std::clamp(std::lround(t * 255.0), 0L, 255L));
+}
+
+static CRect LerpRect(const CRect from, const CRect to, const double t) noexcept
 {
     const auto lerp = [t](const int a, const int b) noexcept
     {
@@ -804,42 +815,17 @@ CRect CViewTransition::LerpRect(const CRect from, const CRect to, const double t
         lerp(from.right, to.right), lerp(from.bottom, to.bottom) };
 }
 
-void CViewTransition::BlendRect(CDC& targetDc, CDC& srcDc, const CRect dst, const CRect src, const BYTE alpha) noexcept
+static void BlendRect(CDC& targetDc, CDC& srcDc, const CRect dst, const CRect src, const BYTE alpha) noexcept
 {
-    if (alpha == 0 || dst.Width() <= 0 || dst.Height() <= 0 || src.Width() <= 0 || src.Height() <= 0) return;
-    const BLENDFUNCTION blend{
-        .BlendOp = AC_SRC_OVER,
-        .BlendFlags = 0,
-        .SourceConstantAlpha = alpha,
-        .AlphaFormat = 0,
-    };
+    if (alpha == 0 || dst.IsEmpty() || src.IsEmpty()) return;
+    const BLENDFUNCTION blend{ .BlendOp = AC_SRC_OVER, .SourceConstantAlpha = alpha };
     targetDc.AlphaBlend(dst.left, dst.top, dst.Width(), dst.Height(),
         &srcDc, src.left, src.top, src.Width(), src.Height(), blend);
 }
 
-void CViewTransition::DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color, const BYTE alpha) noexcept
+static void DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF color) noexcept
 {
-    if (color == CLR_NONE || rect.IsEmpty() || alpha == 0) return;
-    if (alpha < 255)
-    {
-        CBitmap pixel(&targetDc, 1, 1);
-        CDC pixelDc(&targetDc);
-        if (!pixel || !pixelDc) return;
-        const GdiObjectSelection selectPixel(&pixelDc, &pixel);
-        pixelDc.FillSolidRect(0, 0, 1, 1, color);
-
-        const int width = rect.Width();
-        const int height = rect.Height();
-        BlendRect(targetDc, pixelDc, { rect.left, rect.top, rect.right, rect.top + 1 }, { 0, 0, 1, 1 }, alpha);
-        if (height > 1) BlendRect(targetDc, pixelDc, { rect.left, rect.bottom - 1, rect.right, rect.bottom }, { 0, 0, 1, 1 }, alpha);
-        if (height > 2)
-        {
-            BlendRect(targetDc, pixelDc, { rect.left, rect.top + 1, rect.left + 1, rect.bottom - 1 }, { 0, 0, 1, 1 }, alpha);
-            if (width > 1) BlendRect(targetDc, pixelDc, { rect.right - 1, rect.top + 1, rect.right, rect.bottom - 1 }, { 0, 0, 1, 1 }, alpha);
-        }
-        return;
-    }
-
+    if (color == CLR_NONE || rect.IsEmpty()) return;
     const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
     const COLORREF contrast = (GetRValue(color) * 299 + GetGValue(color) * 587 + GetBValue(color) * 114) > 128000
         ? RGB(0, 0, 0) : RGB(255, 255, 255);
@@ -851,22 +837,29 @@ void CViewTransition::DrawFocusFrame(CDC& targetDc, CRect rect, const COLORREF c
     ::FrameRect(targetDc.Handle(), &rect, brush);
 }
 
-double CViewTransition::EaseOut(const double t) noexcept
+static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect, const BYTE alpha) noexcept
 {
-    const double clamped = std::clamp(t, 0.0, 1.0);
-    const double inv = 1.0 - clamped;
-    return 1.0 - inv * inv * inv;
+    if (alpha == 0 || rect.IsEmpty()) return;
+    const CRect unit(0, 0, 1, 1);
+    const int width = rect.Width();
+    const int height = rect.Height();
+    BlendRect(targetDc, pixelDc, { rect.left, rect.top, rect.right, rect.top + 1 }, unit, alpha);
+    if (height > 1) BlendRect(targetDc, pixelDc, { rect.left, rect.bottom - 1, rect.right, rect.bottom }, unit, alpha);
+    if (height > 2)
+    {
+        BlendRect(targetDc, pixelDc, { rect.left, rect.top + 1, rect.left + 1, rect.bottom - 1 }, unit, alpha);
+        if (width > 1) BlendRect(targetDc, pixelDc, { rect.right - 1, rect.top + 1, rect.right, rect.bottom - 1 }, unit, alpha);
+    }
 }
 
 bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap&& previous,
-    const Style style, const CRect focusRect, const COLORREF highlightColor,
-    const DWORD durationMs, const bool wireframe) noexcept
+    const Options& options) noexcept
 {
     Cancel(window);
-    const bool needsPrevious = !(wireframe && style == Style::ZoomOut);
-    const bool missingFocus = wireframe && style != Style::ZoomOut && focusRect.IsEmpty();
+    const bool needsPrevious = !(options.wireframe && options.style == Style::ZoomOut);
+    const bool missingFocus = options.wireframe && options.style != Style::ZoomOut && options.focusRect.IsEmpty();
     if (!window || timerId == 0 || (needsPrevious && !previous) ||
-        missingFocus || durationMs == 0 || !AnimationsEnabled())
+        missingFocus || options.durationMs == 0 || !AnimationsEnabled())
     {
         previous.Reset();
         return false;
@@ -874,15 +867,9 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
 
     if (needsPrevious) m_previous = std::move(previous);
     else previous.Reset();
-    m_focusRect = focusRect;
-    m_highlightColor = highlightColor;
-    m_startTick = 0;
+    m_options = options;
     m_timerId = timerId;
-    m_durationMs = durationMs;
-    m_style = style;
-    m_wireframe = wireframe;
     m_linear = 0.0;
-    m_progress = 0.0;
     window.SetTimer(m_timerId, USER_TIMER_MINIMUM);
     return true;
 }
@@ -891,33 +878,20 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
 {
     if (m_timerId != 0 && window) window.KillTimer(m_timerId);
     m_previous.Reset();
-    m_focusRect.Clear();
-    m_highlightColor = CLR_NONE;
+    m_options = {};
     m_startTick = 0;
     m_timerId = 0;
-    m_wireframe = false;
     m_linear = 1.0;
-    m_progress = 1.0;
 }
 
 bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) noexcept
 {
     if (!IsActive() || timerId != m_timerId) return false;
-    if (m_startTick == 0)
+    if (m_startTick != 0)
     {
-        if (window) window.Invalidate(false);
-        return true;
-    }
-
-    const ULONGLONG elapsed = GetTickCount64() - m_startTick;
-    if (elapsed >= m_durationMs)
-    {
-        Cancel(window);
-    }
-    else
-    {
-        m_linear = static_cast<double>(elapsed) / m_durationMs;
-        m_progress = EaseOut(m_linear);
+        const ULONGLONG elapsed = GetTickCount64() - m_startTick;
+        if (elapsed >= m_options.durationMs) Cancel(window);
+        else m_linear = static_cast<double>(elapsed) / m_options.durationMs;
     }
 
     if (window) window.Invalidate(false);
@@ -931,31 +905,37 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
     CRect focus;
-    focus.Intersect(m_focusRect - viewport.TopLeft(), bounds);
+    focus.Intersect(m_options.focusRect - viewport.TopLeft(), bounds);
 
-    if (m_wireframe)
+    const bool zoomIn = m_options.style == Style::ZoomIn;
+    const auto zoomRect = [&](const double t) noexcept
     {
-        if (focus.IsEmpty() || m_style == Style::CrossFade) return false;
-        const HBITMAP baseBitmap = m_style == Style::ZoomIn ? static_cast<HBITMAP>(m_previous) : currentBitmap;
+        return (zoomIn ? LerpRect(focus, bounds, t) : LerpRect(bounds, focus, t)) + viewport.TopLeft();
+    };
+
+    if (m_options.wireframe)
+    {
+        if (focus.IsEmpty() || m_options.style == Style::CrossFade) return false;
+        const HBITMAP baseBitmap = zoomIn ? static_cast<HBITMAP>(m_previous) : currentBitmap;
         if (baseBitmap == nullptr) return false;
         CDC srcDc(&targetDc);
         if (!srcDc) return false;
         const GdiObjectSelection selectBase(&srcDc, baseBitmap);
         targetDc.BitBlt(viewport.left, viewport.top, viewport.Width(), viewport.Height(), &srcDc, 0, 0, SRCCOPY);
-        constexpr std::array<std::pair<double, BYTE>, 4> trail{ {
-            { 0.15, 25 },
-            { 0.10, 55 },
-            { 0.05, 115 },
-            { 0.00, 255 },
-        } };
-        for (const auto& [lag, alpha] : trail)
+
+        if (m_options.highlightColor != CLR_NONE)
         {
-            if (lag > 0.0 && m_linear <= lag) continue;
-            const double t = EaseOut(m_linear - lag);
-            const CRect frame = (m_style == Style::ZoomIn
-                ? LerpRect(focus, bounds, t)
-                : LerpRect(bounds, focus, t)) + viewport.TopLeft();
-            DrawFocusFrame(targetDc, frame, m_highlightColor, alpha);
+            CBitmap pixel(&targetDc, 1, 1);
+            CDC pixelDc(&targetDc);
+            if (pixel && pixelDc)
+            {
+                const GdiObjectSelection selectPixel(&pixelDc, &pixel);
+                pixelDc.FillSolidRect(0, 0, 1, 1, m_options.highlightColor);
+                constexpr std::array<std::pair<double, BYTE>, 3> trails{ { { 0.15, 25 }, { 0.10, 55 }, { 0.05, 115 } } };
+                for (const auto& [lag, alpha] : trails)
+                    if (m_linear > lag) DrawAlphaFrame(targetDc, pixelDc, zoomRect(EaseOut(m_linear - lag)), alpha);
+            }
+            DrawFocusFrame(targetDc, zoomRect(EaseOut(m_linear)), m_options.highlightColor);
         }
         return true;
     }
@@ -963,47 +943,34 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
     CDC prevDc(&targetDc);
     CDC currDc(&targetDc);
     if (!prevDc || !currDc) return false;
-
     const GdiObjectSelection selectPrev(&prevDc, &m_previous);
     const GdiObjectSelection selectCurr(&currDc, currentBitmap);
 
-    const Style effectiveStyle = focus.Width() > 0 && focus.Height() > 0 ? m_style : Style::CrossFade;
+    const Style effectiveStyle = focus.IsEmpty() ? Style::CrossFade : m_options.style;
     if (effectiveStyle == Style::CrossFade)
     {
-        const BYTE alpha = static_cast<BYTE>(std::clamp(std::lround(m_progress * 255.0), 0L, 255L));
         BlendRect(targetDc, prevDc, viewport, bounds, 255);
-        BlendRect(targetDc, currDc, viewport, bounds, alpha);
+        BlendRect(targetDc, currDc, viewport, bounds, ToAlpha(EaseOut(m_linear)));
         return true;
     }
 
     constexpr double motionSplit = 0.7;
-    const double moveLinear = std::min(1.0, m_linear / motionSplit);
-    const double inv = 1.0 - moveLinear;
-    const double moveT = 1.0 - inv * inv * inv;
-    const double fadeT = m_linear <= motionSplit ? 0.0
-        : std::min(1.0, (m_linear - motionSplit) / (1.0 - motionSplit));
-    const BYTE fadeAlpha = static_cast<BYTE>(std::clamp(std::lround(fadeT * 255.0), 0L, 255L));
+    const double moveT = EaseOut(m_linear / motionSplit);
+    const BYTE fadeAlpha = m_linear <= motionSplit ? 0
+        : ToAlpha((m_linear - motionSplit) / (1.0 - motionSplit));
 
     if (effectiveStyle == Style::ZoomIn)
     {
-        const CRect srcPrev = LerpRect(bounds, focus, moveT);
-        BlendRect(targetDc, prevDc, viewport, srcPrev, 255);
-        if (fadeAlpha > 0)
-        {
-            BlendRect(targetDc, currDc, viewport, bounds, fadeAlpha);
-        }
-        else
-        {
-            const CRect dstFrame = LerpRect(focus, bounds, moveT) + viewport.TopLeft();
-            DrawFocusFrame(targetDc, dstFrame, m_highlightColor);
-        }
+        BlendRect(targetDc, prevDc, viewport, LerpRect(bounds, focus, moveT), 255);
+        if (fadeAlpha > 0) BlendRect(targetDc, currDc, viewport, bounds, fadeAlpha);
+        else DrawFocusFrame(targetDc, zoomRect(moveT), m_options.highlightColor);
     }
     else
     {
-        const CRect dstPrev = LerpRect(bounds, focus, moveT) + viewport.TopLeft();
+        const CRect dstPrev = zoomRect(moveT);
         BlendRect(targetDc, currDc, viewport, bounds, 255);
         BlendRect(targetDc, prevDc, dstPrev, bounds, static_cast<BYTE>(255 - fadeAlpha));
-        DrawFocusFrame(targetDc, dstPrev, m_highlightColor);
+        DrawFocusFrame(targetDc, dstPrev, m_options.highlightColor);
     }
     return true;
 }
