@@ -140,9 +140,22 @@ void CGraphView::OnDraw(CDC* pDC)
         {
             CRect focusRect;
             if (TryGetTransitionRect(m_pendingZoomOutItem, focusRect))
+            {
                 m_zoomTransition.SetFocusRect(focusRect);
+                if (CMainFrame::Get()->GetLogicalFocus() != LF_EXTLIST)
+                {
+                    const auto selected = CWinDirStatModel::Get()->GetAllSelected();
+                    if (CRect settleRect; selected.size() == 1 && selected.front() != nullptr &&
+                        TryGetTransitionRect(GetDisplayItem(selected.front()), settleRect))
+                    {
+                        m_zoomTransition.SetSettleRect(settleRect);
+                    }
+                }
+            }
             else if (COptions::GraphViewZoomAnimationWireframe)
+            {
                 CancelZoomTransition();
+            }
             m_pendingZoomOutItem = nullptr;
         }
         m_dimmed.Reset();
@@ -151,21 +164,20 @@ void CGraphView::OnDraw(CDC* pDC)
 
     // Present the cached graph and its overlays together to avoid highlight flicker.
     CBufferedDC frameDc(*pDC, this);
-    if (!m_zoomTransition.Paint(frameDc, memoryDc, rect, m_bitmap))
+    if (m_zoomTransition.Paint(frameDc, memoryDc, rect, m_bitmap)) return;
+
+    if (IsDrawn())
     {
-        if (IsDrawn())
-        {
-            GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
-            frameDc.BitBlt(rect.left, rect.top, rect.Width(), rect.Height(),
-                &memoryDc, 0, 0, SRCCOPY);
-            DrawHighlights(&frameDc);
-        }
-        else
-        {
-            CancelZoomTransition();
-            frameDc.FillSolidRect(rect, GetBackgroundColor());
-            Invalidate(false);
-        }
+        GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
+        frameDc.BitBlt(rect.left, rect.top, rect.Width(), rect.Height(),
+            &memoryDc, 0, 0, SRCCOPY);
+        DrawHighlights(&frameDc);
+    }
+    else
+    {
+        CancelZoomTransition();
+        frameDc.FillSolidRect(rect, GetBackgroundColor());
+        Invalidate(false);
     }
 }
 
@@ -461,6 +473,7 @@ bool CGraphView::StartZoomTransition()
         .focusRect = focusRect,
         .outerRect = outerRect,
         .highlightColor = COptions::TreeMapHighlightColor,
+        .contrastColor = CColorSpace::GetContrastingColor(COptions::TreeMapHighlightColor),
         .durationMs = static_cast<DWORD>(durationMs),
         .wireframe = COptions::GraphViewZoomAnimationWireframe,
     }))

@@ -370,7 +370,9 @@ public:
         Style style = Style::CrossFade;
         CRect focusRect;
         CRect outerRect;
+        CRect settleRect;
         COLORREF highlightColor = CLR_NONE;
+        COLORREF contrastColor = CLR_NONE;
         DWORD durationMs = 280;
         bool wireframe = false;
     };
@@ -378,6 +380,7 @@ public:
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap& previous, const Options& options) noexcept;
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
     void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
+    void SetSettleRect(const CRect settleRect) noexcept { m_options.settleRect = settleRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
@@ -386,10 +389,12 @@ public:
     HBITMAP GetPreviousBitmap() const noexcept { return static_cast<HBITMAP>(m_previous); }
 
 private:
+    bool PaintWireframe(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap,
+        CRect outer, CRect focus, CRect settle) const noexcept;
+
     CBitmap m_previous;
     mutable CBitmap m_trailPixel;
     Options m_options;
-    COLORREF m_contrastColor = CLR_NONE;
     mutable ULONGLONG m_startTick = 0;
     UINT_PTR m_timerId = 0;
     float m_linear = 1.0f;
