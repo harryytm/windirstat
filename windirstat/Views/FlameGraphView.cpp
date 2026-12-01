@@ -121,7 +121,7 @@ void CFlameGraphView::RenderVisualization(CDC* pDC, const CRect rect)
     RenderViewport(pDC, rect);
 }
 
-void CFlameGraphView::RenderViewport(CDC* pDC, CRect clip) const
+void CFlameGraphView::RenderViewport(CDC* pDC, CRect clip, const bool drawLabels) const
 {
     CRect client = GetClientRect();
     if (!clip.Intersect(clip, client)) return;
@@ -142,7 +142,7 @@ void CFlameGraphView::RenderViewport(CDC* pDC, CRect clip) const
         // Layout coordinates cover the full graph; the cached bitmap contains
         // only the visible client-sized viewport below the sticky header.
         pDC->SetViewportOrg(0, -m_scrollPos);
-        m_flameGraph.Draw(pDC, false);
+        m_flameGraph.Draw(pDC, false, drawLabels);
     }
 
     if (CRect breadcrumbClip(0, 0, client.Width(), breadcrumbHeight);
@@ -423,6 +423,16 @@ CRect CFlameGraphView::GetTransitionBounds(const CRect& viewport) const
     if (const LONG visibleBottom = static_cast<LONG>(m_fullHeight) - m_scrollPos; visibleBottom > bounds.top)
         bounds.bottom = std::min<LONG>(viewport.bottom, visibleBottom);
     return bounds.IsEmpty() ? viewport : bounds;
+}
+
+void CFlameGraphView::PrepareTransitionSnapshot(const HBITMAP snapshot)
+{
+    if (snapshot == nullptr) return;
+    CClientDC windowDc(this);
+    CDC memoryDc(&windowDc);
+    if (!memoryDc) return;
+    const GdiObjectSelection selectBitmap(&memoryDc, snapshot);
+    RenderViewport(&memoryDc, GetClientRect(), false);
 }
 
 void CFlameGraphView::OnVisualizationChanged(const MODEL_CHANGE change)

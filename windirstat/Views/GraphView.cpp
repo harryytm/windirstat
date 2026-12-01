@@ -464,7 +464,11 @@ bool CGraphView::StartZoomTransition()
         .durationMs = static_cast<DWORD>(durationMs),
         .wireframe = COptions::GraphViewZoomAnimationWireframe,
     }))
+    {
+        if (!COptions::GraphViewZoomAnimationWireframe && style != CViewTransition::Style::CrossFade)
+            PrepareTransitionSnapshot(m_zoomTransition.GetPreviousBitmap());
         return true;
+    }
 
     m_pendingZoomOutItem = nullptr;
     m_pendingZoomInBounds = false;
