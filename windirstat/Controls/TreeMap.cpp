@@ -709,22 +709,8 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     const size_t pixelCount = static_cast<size_t>(renderWidth) * static_cast<size_t>(renderHeight);
     BitmapView bitmap{};
-    bool rendersIntoDc = false;
-    DIBSECTION dibSection{};
-    const HGDIOBJ selectedBitmap = GetCurrentObject(dc, OBJ_BITMAP);
-    if (selectedBitmap != nullptr
-        && ::GetObject(selectedBitmap, sizeof(dibSection), &dibSection) == sizeof(dibSection)
-        && dibSection.dsBm.bmBits != nullptr && dibSection.dsBm.bmBitsPixel == 32
-        && dibSection.dsBmih.biHeight < 0 && rc.left >= 0 && rc.top >= 0
-        && rc.right <= dibSection.dsBm.bmWidth && rc.bottom <= dibSection.dsBm.bmHeight)
-    {
-        GdiFlush();
-        bitmap.stride = static_cast<size_t>(dibSection.dsBm.bmWidthBytes) / sizeof(COLORREF);
-        bitmap.bits = static_cast<COLORREF*>(dibSection.dsBm.bmBits)
-            + static_cast<size_t>(rc.top) * bitmap.stride + rc.left;
-        rendersIntoDc = true;
-    }
-    else
+    const bool rendersIntoDc = TryGetDibBitmapView(dc, rc, bitmap);
+    if (!rendersIntoDc)
     {
         m_bitmapBits.resize(pixelCount);
         bitmap = { m_bitmapBits.data(), static_cast<size_t>(renderWidth) };
@@ -1153,6 +1139,25 @@ void CTreeMap::DrawTreeMapLabels(HDC dc, const CPoint& offset, const BitmapView 
     }
 }
 
+bool CTreeMap::TryGetDibBitmapView(HDC dc, const CRect& area, BitmapView& bitmap) noexcept
+{
+    DIBSECTION dibSection{};
+    const HGDIOBJ selectedBitmap = GetCurrentObject(dc, OBJ_BITMAP);
+    if (selectedBitmap == nullptr
+        || ::GetObject(selectedBitmap, sizeof(dibSection), &dibSection) != sizeof(dibSection)
+        || dibSection.dsBm.bmBits == nullptr || dibSection.dsBm.bmBitsPixel != 32
+        || dibSection.dsBmih.biHeight >= 0 || area.left < 0 || area.top < 0
+        || area.right > dibSection.dsBm.bmWidth || area.bottom > dibSection.dsBm.bmHeight)
+    {
+        return false;
+    }
+
+    GdiFlush();
+    const size_t stride = static_cast<size_t>(dibSection.dsBm.bmWidthBytes) / sizeof(COLORREF);
+    bitmap = { static_cast<COLORREF*>(dibSection.dsBm.bmBits) + static_cast<size_t>(area.top) * stride + area.left, stride };
+    return true;
+}
+
 void CTreeMap::EraseLabels(HDC dc, const CRect clipRect) const
 {
     if (dc == nullptr) return;
@@ -1164,26 +1169,13 @@ void CTreeMap::EraseLabels(HDC dc, const CRect clipRect) const
         FillSolidRect(dc, fillRc, header.color);
     }
 
-    if (m_extensionLabelPatches.empty()) return;
-
-    const HGDIOBJ selectedBitmap = GetCurrentObject(dc, OBJ_BITMAP);
-    DIBSECTION dibSection{};
-    if (selectedBitmap == nullptr
-        || ::GetObject(selectedBitmap, sizeof(dibSection), &dibSection) != sizeof(dibSection)
-        || dibSection.dsBm.bmBits == nullptr || dibSection.dsBm.bmBitsPixel != 32
-        || dibSection.dsBmih.biHeight >= 0 || m_layoutOrigin.x < 0 || m_layoutOrigin.y < 0
-        || m_layoutOrigin.x + m_layoutArea.Width() > dibSection.dsBm.bmWidth
-        || m_layoutOrigin.y + m_layoutArea.Height() > dibSection.dsBm.bmHeight)
+    BitmapView bitmap{};
+    if (m_extensionLabelPatches.empty() ||
+        !TryGetDibBitmapView(dc, CRect(m_layoutOrigin, m_layoutOrigin + m_layoutArea.Size()), bitmap))
     {
         return;
     }
 
-    GdiFlush();
-    const size_t stride = static_cast<size_t>(dibSection.dsBm.bmWidthBytes) / sizeof(COLORREF);
-    const BitmapView bitmap{
-        static_cast<COLORREF*>(dibSection.dsBm.bmBits) + static_cast<size_t>(m_layoutOrigin.y) * stride + m_layoutOrigin.x,
-        stride
-    };
     const CRect clipLocal = clipRect.IsEmpty() ? CRect{} : clipRect - m_layoutOrigin;
     for (const auto& label : m_extensionLabelPatches)
     {

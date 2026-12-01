@@ -43,11 +43,10 @@ public:
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
-    void PrepareTransitionSnapshot(HBITMAP snapshot, CRect clipRect) override;
+    void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override { m_treeMap.EraseLabels(dc.Handle(), clipRect); }
 
     static constexpr int ZoomFrameWidth = 4;
 
     CTreeMap m_treeMap;               // Treemap generator
-    bool m_layoutZoomed = false;
 
 };

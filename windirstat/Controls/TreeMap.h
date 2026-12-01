@@ -283,6 +283,7 @@ public:
     // Access and clear only geometry from the most recent treemap render.
     bool HasValidLayout(const CItem* root) const;
     bool TryGetItemRectangle(const CItem* item, CRect& rectangle) const;
+    CPoint GetLayoutOrigin() const noexcept { return m_layoutOrigin; }
     std::span<const VisibleItem> GetVisibleItems() const { return m_visibleItems; }
     void ClearLayout();
     void TrimMemory();
@@ -293,31 +294,11 @@ public:
 
 protected:
 
-    struct BitmapView
-    {
-        COLORREF* bits;
-        std::size_t stride;
-    };
-
-    struct FolderHeaderPatch
-    {
-        CRect rc;
-        COLORREF color = 0;
-    };
-
-    struct ExtensionLabelPatch
-    {
-        CRect rc;
-        DWORD color = 0;
-        std::array<double, 4> surface{};
-    };
-
-    struct ExtensionLabelCandidate
-    {
-        const CItem* item = nullptr;
-        CRect rc;
-        std::array<double, 4> surface{};
-    };
+    struct BitmapView { COLORREF* bits; std::size_t stride; };
+    struct FolderHeaderPatch { CRect rc; COLORREF color = 0; };
+    struct ExtensionLabelPatch { CRect rc; DWORD color = 0; std::array<double, 4> surface{}; };
+    struct ExtensionLabelCandidate { const CItem* item = nullptr; CRect rc; std::array<double, 4> surface{}; };
+    static bool TryGetDibBitmapView(HDC dc, const CRect& area, BitmapView& bitmap) noexcept;
 
     // Returns true if height and scaleFactor are > 0 and ambientLight is < 1.0
     bool IsCushionShading() const;

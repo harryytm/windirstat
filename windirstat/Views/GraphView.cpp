@@ -467,8 +467,14 @@ bool CGraphView::StartZoomTransition()
     {
         if (!COptions::GraphViewZoomAnimationWireframe &&
             (style == CViewTransition::Style::ZoomOut || (style == CViewTransition::Style::ZoomIn && !focusRect.IsEmpty())))
-            PrepareTransitionSnapshot(m_zoomTransition.GetPreviousBitmap(),
-                style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
+        {
+            CClientDC windowDc(this);
+            if (CDC memoryDc(&windowDc); memoryDc)
+            {
+                const GdiObjectSelection selectBitmap(&memoryDc, m_zoomTransition.GetPreviousBitmap());
+                PrepareTransitionSnapshot(memoryDc, style == CViewTransition::Style::ZoomIn ? focusRect : CRect{});
+            }
+        }
         return true;
     }
 

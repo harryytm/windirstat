@@ -58,8 +58,7 @@ bool CTreeMapView::CreateRenderBitmap(CDC* pDC, const CSize size)
 
 void CTreeMapView::RenderVisualization(CDC* pDC, CRect rect)
 {
-    m_layoutZoomed = CWinDirStatModel::Get()->IsZoomed();
-    if (m_layoutZoomed) DrawZoomFrame(pDC, rect);
+    if (CWinDirStatModel::Get()->IsZoomed()) DrawZoomFrame(pDC, rect);
     m_treeMap.DrawTreeMap(pDC->Handle(), rect,
         CWinDirStatModel::Get()->GetZoomItem(), &COptions::TreeMapOptions);
 }
@@ -179,7 +178,6 @@ bool CTreeMapView::HasValidLayout() const
 
 void CTreeMapView::ClearVisualizationLayout()
 {
-    m_layoutZoomed = false;
     m_treeMap.ClearLayout();
 }
 
@@ -191,18 +189,8 @@ void CTreeMapView::OnRenderCacheTrimmed()
 bool CTreeMapView::TryGetTransitionRect(const CItem* item, CRect& rect) const
 {
     if (!m_treeMap.TryGetItemRectangle(item, rect)) return false;
-    if (m_layoutZoomed) rect.Offset(ZoomFrameWidth, ZoomFrameWidth);
+    rect.Offset(m_treeMap.GetLayoutOrigin());
     return !rect.IsEmpty();
-}
-
-void CTreeMapView::PrepareTransitionSnapshot(const HBITMAP snapshot, const CRect clipRect)
-{
-    if (snapshot == nullptr) return;
-    CClientDC windowDc(this);
-    CDC memoryDc(&windowDc);
-    if (!memoryDc) return;
-    const GdiObjectSelection selectBitmap(&memoryDc, snapshot);
-    m_treeMap.EraseLabels(memoryDc.Handle(), clipRect);
 }
 
 void CTreeMapView::DrillDown(CItem* item)
