@@ -800,6 +800,12 @@ static float EaseOut(const float t) noexcept
     return 1.0f - inv * inv * inv;
 }
 
+static float EaseInOut(const float t) noexcept
+{
+    const float u = std::clamp(t, 0.0f, 1.0f);
+    return u < 0.5f ? 2.0f * u * u : 1.0f - 2.0f * (1.0f - u) * (1.0f - u);
+}
+
 static BYTE ToAlpha(const float t) noexcept
 {
     const float v = t * 255.0f;
@@ -844,6 +850,36 @@ static void DrawAlphaFrame(CDC& targetDc, CDC& pixelDc, const CRect rect, const 
     }
 }
 
+template <typename RectAt>
+static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
+    const COLORREF highlight, const COLORREF contrast,
+    const float progress, const float minProgress, RectAt&& rectAt) noexcept
+{
+    if (highlight == CLR_NONE) return;
+    const CRect leadRect = rectAt(progress);
+    if (progress > minProgress + 0.05f)
+    {
+        const bool needFill = !trailPixel && trailPixel.CreateCompatible(&targetDc, 1, 1);
+        if (trailPixel)
+        {
+            const GdiObjectSelection selectPixel(&scratchDc, &trailPixel);
+            if (needFill) scratchDc.FillSolidRect(0, 0, 1, 1, highlight);
+            struct Trail { float lag; BYTE alpha; };
+            constexpr std::array<Trail, 3> trails{ { { 0.15f, 25 }, { 0.10f, 55 }, { 0.05f, 115 } } };
+            CRect lastRect;
+            for (const auto& [lag, alpha] : trails)
+            {
+                if (progress - minProgress <= lag) continue;
+                const CRect rect = rectAt(progress - lag);
+                if (rect == leadRect || rect == lastRect) continue;
+                DrawAlphaFrame(targetDc, scratchDc, rect, alpha);
+                lastRect = rect;
+            }
+        }
+    }
+    DrawFocusFrame(targetDc, leadRect, highlight, contrast);
+}
+
 bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap& previous,
     const Options& options) noexcept
 {
@@ -886,11 +922,13 @@ void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
     const int settleSpan = settleRect.Width() + settleRect.Height();
     if (refSpan <= 0) return;
 
-    const float ratio = static_cast<float>(settleSpan) / static_cast<float>(refSpan);
+    const float relRatio = static_cast<float>(settleSpan) / static_cast<float>(refSpan);
+    const float absRatio = static_cast<float>(settleSpan) / 160.0f;
+    const float ratio = std::min(relRatio, absRatio);
     if (ratio < 0.5f)
     {
         m_effectiveDurationMs += static_cast<DWORD>(
-            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 1.2f) + 0.5f);
+            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 2.4f) + 0.5f);
     }
 }
 
@@ -950,35 +988,15 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
         {
             const CRect rect = t <= settleSplit
                 ? CRect::Lerp(zoomIn ? focus : outer, zoomIn ? outer : focus, EaseOut(t / settleSplit))
-                : CRect::Lerp(zoomIn ? outer : focus, settle, EaseOut((t - settleSplit) / (1.0f - settleSplit)));
+                : CRect::Lerp(zoomIn ? outer : focus, settle, EaseInOut((t - settleSplit) / (1.0f - settleSplit)));
             return rect + viewport.TopLeft();
         }
         return (zoomIn ? CRect::Lerp(focus, outer, EaseOut(t)) : CRect::Lerp(outer, focus, EaseOut(t))) + viewport.TopLeft();
     };
 
-    const CRect leadRect = wireRect(m_linear);
-    if (m_linear > 0.05f)
-    {
-        const bool needFill = !m_trailPixel && m_trailPixel.CreateCompatible(&targetDc, 1, 1);
-        if (m_trailPixel)
-        {
-            const GdiObjectSelection selectPixel(&scratchDc, &m_trailPixel);
-            if (needFill) scratchDc.FillSolidRect(0, 0, 1, 1, m_options.highlightColor);
-            struct Trail { float lag; BYTE alpha; };
-            constexpr std::array<Trail, 3> trails{ { { 0.15f, 25 }, { 0.10f, 55 }, { 0.05f, 115 } } };
-            CRect lastRect;
-            for (const auto& [lag, alpha] : trails)
-            {
-                if (m_linear <= lag) continue;
-                if (zoomIn && hasSettle && m_linear > settleSplit && m_linear - lag < settleSplit) continue;
-                const CRect rect = wireRect(m_linear - lag);
-                if (rect == leadRect || rect == lastRect) continue;
-                DrawAlphaFrame(targetDc, scratchDc, rect, alpha);
-                lastRect = rect;
-            }
-        }
-    }
-    DrawFocusFrame(targetDc, leadRect, m_options.highlightColor, m_options.contrastColor);
+    const float minProgress = (zoomIn && hasSettle && m_linear > settleSplit) ? settleSplit : 0.0f;
+    DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
+        m_linear, minProgress, wireRect);
     return true;
 }
 
@@ -1014,7 +1032,6 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         const bool hasSettle = !settle.IsEmpty() && settle != outer;
         const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
         const float moveT = EaseOut(m_linear / split);
-        const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
         const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
         const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dst = CRect::Lerp(focus, outer, moveT) + viewport.TopLeft();
@@ -1025,10 +1042,14 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
             targetDc.Blend(dst, &scratchDc, focus);
         }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
-        if (hasSettle && settleT > 0.0f)
+        if (hasSettle && m_linear > split)
         {
-            const CRect frameRect = CRect::Lerp(outer, settle, EaseOut(settleT)) + viewport.TopLeft();
-            DrawFocusFrame(targetDc, frameRect, m_options.highlightColor, m_options.contrastColor);
+            const auto rectAt = [&](const float t) noexcept
+            {
+                return CRect::Lerp(outer, settle, EaseInOut((t - split) / (1.0f - split))) + viewport.TopLeft();
+            };
+            DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
+                m_linear, split, rectAt);
         }
         else if (fadeAlpha == 0)
         {
@@ -1040,15 +1061,24 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         const bool hasSettle = !settle.IsEmpty() && settle != focus;
         const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : TransitionMotionSplit;
         const float moveT = EaseOut(m_linear / split);
-        const float settleT = m_linear <= split ? 0.0f : (m_linear - split) / (1.0f - split);
         const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
         const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / fadeSpan);
         const CRect dstPrev = CRect::Lerp(outer, focus, moveT) + viewport.TopLeft();
-        const CRect frameRect = hasSettle && settleT > 0.0f
-            ? (CRect::Lerp(focus, settle, EaseOut(settleT)) + viewport.TopLeft()) : dstPrev;
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
         BlendBitmap(targetDc, scratchDc, m_previous, dstPrev, outer, static_cast<BYTE>(255 - fadeAlpha));
-        DrawFocusFrame(targetDc, frameRect, m_options.highlightColor, m_options.contrastColor);
+        if (hasSettle && m_linear > split)
+        {
+            const auto rectAt = [&](const float t) noexcept
+            {
+                return CRect::Lerp(focus, settle, EaseInOut((t - split) / (1.0f - split))) + viewport.TopLeft();
+            };
+            DrawWireTrail(targetDc, scratchDc, m_trailPixel, m_options.highlightColor, m_options.contrastColor,
+                m_linear, split, rectAt);
+        }
+        else
+        {
+            DrawFocusFrame(targetDc, dstPrev, m_options.highlightColor, m_options.contrastColor);
+        }
     }
     return true;
 }
