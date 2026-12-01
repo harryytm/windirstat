@@ -411,10 +411,9 @@ bool CFlameGraphView::TryGetTransitionRect(const CItem* item, CRect& rect) const
     if (!m_flameGraph.TryGetItemRectangle(item, rc) || m_flameGraph.IsBreadcrumb(item)) return false;
     rc.Offset(0, -m_scrollPos);
     const CRect client = GetClientRect();
-    const int graphTop = std::min(m_flameGraph.GetBreadcrumbHeight(), client.Height());
-    rc.top = std::max<LONG>(rc.top, graphTop);
-    rc.bottom = client.bottom;
-    return rect.Intersect(rc, client) && !rect.IsEmpty();
+    CRect graphArea = client;
+    graphArea.top = std::min(m_flameGraph.GetBreadcrumbHeight(), client.Height());
+    return rect.Intersect(rc, graphArea) && !rect.IsEmpty();
 }
 
 void CFlameGraphView::OnVisualizationChanged(const MODEL_CHANGE change)
