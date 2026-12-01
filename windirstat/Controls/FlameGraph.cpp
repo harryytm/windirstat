@@ -337,8 +337,9 @@ void CFlameGraph::RenderItem(CDC* pdc, const CItem* item, const CRect& rectangle
 
     const COLORREF drawColor = m_folderColors.GetItemColor(item);
     pdc->FillSolidRect(rc, drawColor);
+    if (!drawLabels) return;
 
-    if (drawLabels) RenderLabel(pdc, item, rc, drawColor);
+    RenderLabel(pdc, item, rc, drawColor);
 
     // Each item owns its right and bottom separators. Solid strips avoid a GDI
     // pen allocation per tile and remain crisp at every scaled row height.

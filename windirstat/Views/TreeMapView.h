@@ -43,7 +43,7 @@ public:
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
     bool TryGetTransitionRect(const CItem* item, CRect& rect) const override;
-    void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override { m_treeMap.EraseLabels(dc.Handle(), clipRect); }
+    void PrepareTransitionSnapshot(CDC& dc, CRect clipRect) override;
 
     static constexpr int ZoomFrameWidth = 4;
 

@@ -1012,13 +1012,10 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         const BYTE fadeAlpha = m_linear <= TransitionMotionSplit ? 0
             : ToAlpha((m_linear - TransitionMotionSplit) / (1.0f - TransitionMotionSplit));
         const CRect dst = LerpRect(focus, outer, moveT) + viewport.TopLeft();
-        CRect src = focus;
-        if (const int inset = (src.Width() > 8 && src.Height() > 8) ? 2 : (src.Width() > 2 && src.Height() > 2) ? 1 : 0; inset > 0)
-            src.Deflate(inset, inset);
         {
             const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
             if (dst != viewport) BlendRect(targetDc, scratchDc, viewport, bounds, 255);
-            BlendRect(targetDc, scratchDc, dst, src, 255);
+            BlendRect(targetDc, scratchDc, dst, focus, 255);
         }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
         else DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_options.contrastColor);

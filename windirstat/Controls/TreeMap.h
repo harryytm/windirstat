@@ -274,7 +274,7 @@ public:
     void RecurseCheckTree(const CItem* item);
 
     // Create and draw a treemap
-    void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr);
+    void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr, bool drawOuterFrame = true);
 
     // In the resulting treemap, find the item below a given coordinate.
     // Returns nullptr if the item or hit-test geometry is unavailable, or the point lies outside the item.

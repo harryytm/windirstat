@@ -658,9 +658,9 @@ void CTreeMap::RecurseCheckTree(const CItem* item)
     }
 }
 
-void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options)
+void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options, const bool drawOuterFrame)
 {
-    ClearLayout();
+    if (drawOuterFrame) ClearLayout();
 
     // Validate parameters and options
     assert(dc != nullptr && root != nullptr);
@@ -682,7 +682,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         FillSolidRect(dc, rc, DarkMode::SystemColor(COLOR_WINDOW));
     }
 
-    if (!PrepareRenderArea(dc, rc, !m_options.grid))
+    if (drawOuterFrame ? !PrepareRenderArea(dc, rc, !m_options.grid) : rc.IsEmpty())
     {
         return;
     }
@@ -696,14 +696,20 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
-    m_layoutRoot = root;
-    m_layoutOrigin = rc.TopLeft();
-    m_layoutArea = CRect(0, 0, renderWidth, renderHeight);
+    if (drawOuterFrame)
+    {
+        m_layoutRoot = root;
+        m_layoutOrigin = rc.TopLeft();
+        m_layoutArea = CRect(0, 0, renderWidth, renderHeight);
+    }
 
     if (root->TmiGetSize() == 0)
     {
-        AddVisibleItem(root, m_layoutArea, 0);
-        BuildHitTestIndex();
+        if (drawOuterFrame)
+        {
+            AddVisibleItem(root, m_layoutArea, 0);
+            BuildHitTestIndex();
+        }
         return;
     }
 
@@ -777,7 +783,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         stack.pop_back();
 
         CItem* item = state.item;
-        AddVisibleItem(item, state.rc, state.depth);
+        if (drawOuterFrame) AddVisibleItem(item, state.rc, state.depth);
 
         if (state.rc.Width() <= gridWidth || state.rc.Height() <= gridWidth)
         {
@@ -822,7 +828,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         pushChildren(item, state);
     }
 
-    BuildHitTestIndex();
+    if (drawOuterFrame) BuildHitTestIndex();
 
     if (!rendersIntoDc) BlitBitmap(dc, rc, m_bitmapBits);
 

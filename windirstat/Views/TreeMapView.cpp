@@ -193,6 +193,23 @@ bool CTreeMapView::TryGetTransitionRect(const CItem* item, CRect& rect) const
     return !rect.IsEmpty();
 }
 
+void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const CRect clipRect)
+{
+    if (clipRect.IsEmpty())
+    {
+        m_treeMap.EraseLabels(dc.Handle());
+        return;
+    }
+    if (CItem* const zoomItem = CWinDirStatModel::Get()->GetZoomItem(); zoomItem != nullptr)
+    {
+        auto options = COptions::TreeMapOptions;
+        options.grid = false;
+        options.showFolderFrames = false;
+        options.showExtensions = false;
+        m_treeMap.DrawTreeMap(dc.Handle(), clipRect, zoomItem, &options, false);
+    }
+}
+
 void CTreeMapView::DrillDown(CItem* item)
 {
     if (item != CWinDirStatModel::Get()->GetZoomItem())
