@@ -384,7 +384,12 @@ public:
     HBITMAP GetPreviousBitmap() const noexcept { return static_cast<HBITMAP>(m_previous); }
 
 private:
-    float ScaledPhase(float ratio) const noexcept;
+    constexpr float ScaledPhase(const float ratio) const noexcept
+    {
+        return m_effectiveDurationMs > 0
+            ? (static_cast<float>(m_options.durationMs) * ratio) / static_cast<float>(m_effectiveDurationMs)
+            : ratio;
+    }
 
     CBitmap m_previous;
     mutable CBitmap m_trailPixel;

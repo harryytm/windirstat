@@ -170,12 +170,17 @@ public:
     CPoint operator-(const SIZE s) const noexcept { return { x - s.cx, y - s.cy }; }
 };
 
+constexpr int RoundToInt(const float v) noexcept
+{
+    return static_cast<int>(v + (v >= 0.0f ? 0.5f : -0.5f));
+}
+
 class CRect final : public RECT
 {
 public:
-    CRect() noexcept { left = top = right = bottom = 0; }
-    CRect(const int l, const int t, const int r, const int b) noexcept { left = l; top = t; right = r; bottom = b; }
-    CRect(const RECT& r) noexcept { left = r.left; top = r.top; right = r.right; bottom = r.bottom; }
+    constexpr CRect() noexcept : RECT{ 0, 0, 0, 0 } {}
+    constexpr CRect(const int l, const int t, const int r, const int b) noexcept : RECT{ l, t, r, b } {}
+    constexpr CRect(const RECT& r) noexcept : RECT{ r } {}
     explicit CRect(const HWND window) noexcept : CRect() { if (!::GetWindowRect(window, this)) Clear(); }
     CRect(const POINT topLeft, const POINT bottomRight) noexcept { left = topLeft.x; top = topLeft.y; right = bottomRight.x; bottom = bottomRight.y; }
 
@@ -208,12 +213,11 @@ public:
     CRect operator+(const POINT p) const noexcept { CRect r(*this); OffsetRect(&r, p.x, p.y); return r; }
     CRect operator-(const POINT p) const noexcept { CRect r(*this); OffsetRect(&r, -p.x, -p.y); return r; }
 
-    static CRect Lerp(const CRect& from, const CRect& to, const float t) noexcept
+    static constexpr CRect Lerp(const CRect& from, const CRect& to, const float t) noexcept
     {
-        const auto lerp = [t](const LONG a, const LONG b) noexcept -> int
+        const auto lerp = [t](const LONG a, const LONG b) constexpr noexcept -> int
         {
-            const float v = static_cast<float>(b - a) * t;
-            return static_cast<int>(a) + static_cast<int>(v + (v >= 0.0f ? 0.5f : -0.5f));
+            return static_cast<int>(a) + RoundToInt(static_cast<float>(b - a) * t);
         };
         return { lerp(from.left, to.left), lerp(from.top, to.top),
             lerp(from.right, to.right), lerp(from.bottom, to.bottom) };

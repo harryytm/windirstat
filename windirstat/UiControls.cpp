@@ -794,22 +794,21 @@ static bool AnimationsEnabled() noexcept
     return !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0) || enabled != FALSE;
 }
 
-static float EaseOut(const float t) noexcept
+static constexpr float EaseOut(const float t) noexcept
 {
     const float inv = 1.0f - std::clamp(t, 0.0f, 1.0f);
     return 1.0f - inv * inv * inv;
 }
 
-static float EaseInOut(const float t) noexcept
+static constexpr float EaseInOut(const float t) noexcept
 {
     const float u = std::clamp(t, 0.0f, 1.0f);
     return u < 0.5f ? 2.0f * u * u : 1.0f - 2.0f * (1.0f - u) * (1.0f - u);
 }
 
-static BYTE ToAlpha(const float t) noexcept
+static constexpr BYTE ToAlpha(const float t) noexcept
 {
-    const float v = t * 255.0f;
-    return static_cast<BYTE>(std::clamp(static_cast<int>(v + (v >= 0.0f ? 0.5f : -0.5f)), 0, 255));
+    return static_cast<BYTE>(std::clamp(RoundToInt(t * 255.0f), 0, 255));
 }
 
 static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
@@ -880,8 +879,8 @@ static void DrawWireTrail(CDC& targetDc, CDC& scratchDc, CBitmap& trailPixel,
     {
         const int scale = FrameScale(targetDc);
         const bool hasContrast = options.contrastColor != CLR_NONE;
-        const CRect highlightPixel(0, 0, 1, 1);
-        const CRect contrastPixel(1, 0, 2, 1);
+        constexpr CRect highlightPixel(0, 0, 1, 1);
+        constexpr CRect contrastPixel(1, 0, 2, 1);
         const GdiObjectSelection selectPixel(&scratchDc, &trailPixel);
         if (needFill)
         {
@@ -928,13 +927,6 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     return true;
 }
 
-float CViewTransition::ScaledPhase(const float ratio) const noexcept
-{
-    return m_effectiveDurationMs > 0
-        ? (static_cast<float>(m_options.durationMs) * ratio) / static_cast<float>(m_effectiveDurationMs)
-        : ratio;
-}
-
 void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
 {
     m_options.settleRect = settleRect;
@@ -953,8 +945,8 @@ void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
         static_cast<float>(settleSpan) / 160.0f);
     if (ratio < 0.5f)
     {
-        m_effectiveDurationMs += static_cast<DWORD>(
-            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 2.4f) + 0.5f);
+        m_effectiveDurationMs += static_cast<DWORD>(RoundToInt(
+            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 2.4f)));
     }
 }
 
