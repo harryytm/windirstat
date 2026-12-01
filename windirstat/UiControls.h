@@ -374,19 +374,22 @@ public:
         bool wireframe = false;
     };
 
-    bool Start(WindowRef window, UINT_PTR timerId, CBitmap&& previous, const Options& options) noexcept;
+    bool Start(WindowRef window, UINT_PTR timerId, CBitmap& previous, const Options& options) noexcept;
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
-    bool Paint(CDC& targetDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
+    bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
     bool IsActive() const noexcept { return m_timerId != 0; }
+    bool NeedsCurrentBitmap() const noexcept { return !IsActive() || !(m_options.wireframe && m_options.style == Style::ZoomIn); }
 
 private:
     CBitmap m_previous;
+    mutable CBitmap m_trailPixel;
     Options m_options;
+    COLORREF m_contrastColor = CLR_NONE;
     mutable ULONGLONG m_startTick = 0;
     UINT_PTR m_timerId = 0;
-    double m_linear = 1.0;
+    float m_linear = 1.0f;
 };
 
 

@@ -104,7 +104,7 @@ void CGraphView::OnDraw(CDC* pDC)
         return;
     }
 
-    if (!IsDrawn())
+    if (!IsDrawn() && m_zoomTransition.NeedsCurrentBitmap())
     {
         CWaitCursor waitCursor;
         if (m_dimmed.m_hObject != nullptr && m_dimmedSize == rect.Size())
@@ -144,12 +144,21 @@ void CGraphView::OnDraw(CDC* pDC)
 
     // Present the cached graph and its overlays together to avoid highlight flicker.
     CBufferedDC frameDc(*pDC, this);
-    if (!m_zoomTransition.Paint(frameDc, rect, m_bitmap))
+    if (!m_zoomTransition.Paint(frameDc, memoryDc, rect, m_bitmap))
     {
-        GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
-        frameDc.BitBlt(rect.left, rect.top, rect.Width(), rect.Height(),
-            &memoryDc, 0, 0, SRCCOPY);
-        DrawHighlights(&frameDc);
+        if (IsDrawn())
+        {
+            GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
+            frameDc.BitBlt(rect.left, rect.top, rect.Width(), rect.Height(),
+                &memoryDc, 0, 0, SRCCOPY);
+            DrawHighlights(&frameDc);
+        }
+        else
+        {
+            CancelZoomTransition();
+            frameDc.FillSolidRect(rect, GetBackgroundColor());
+            Invalidate(false);
+        }
     }
 }
 
@@ -435,7 +444,7 @@ bool CGraphView::StartZoomTransition()
         m_pendingZoomOutItem = oldZoom;
     }
 
-    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, std::move(m_bitmap), {
+    if (m_zoomTransition.Start(*this, ZoomTransitionTimerId, m_bitmap, {
         .style = style,
         .focusRect = focusRect,
         .highlightColor = COptions::TreeMapHighlightColor,
@@ -521,6 +530,8 @@ void CGraphView::OnMouseMove(UINT /*nFlags*/, const CPoint point)
         };
         m_trackingMouse = TrackMouseEvent(&trackMouseEvent) != 0;
     }
+
+    if (m_zoomTransition.IsActive()) return;
 
     const CItem* item = ResolveItemAtPoint(point);
     const bool itemChanged = item != m_hoverItem;
