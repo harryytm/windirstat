@@ -29,6 +29,7 @@ struct DrawStateInfo
     CItem* item = nullptr;
     double ridgeHeight = 0.0;
     bool asRoot = false;
+    int depth = 0;
     TreeMapLayout::State layoutState;
 };
 
@@ -628,6 +629,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
     constexpr int headerBottomPad = 1;
     const int headerHeight = static_cast<int>(std::max<LONG>(1,
         tm.tmHeight - std::max<LONG>(0, tm.tmInternalLeading - 1))) + headerBottomPad;
+    const int frameThreshold = ScaleForDpi(m_options.folderFramesDrawThreshold);
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
@@ -673,7 +675,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
     LayoutScratch layoutScratch;
     std::vector<DrawStateInfo> stack;
     stack.reserve(128);
-    stack.push_back({ {}, CRect(0, 0, renderWidth, renderHeight), root, m_options.height, true });
+    stack.push_back({ {}, CRect(0, 0, renderWidth, renderHeight), root, m_options.height, true, 0 });
 
     struct FolderDrawInfo
     {
@@ -689,7 +691,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         const TreeMapLayout::State layoutState)
     {
         stack.push_back({ parentState.surface, childRect, child,
-            parentState.ridgeHeight * m_options.scaleFactor, false, layoutState });
+            parentState.ridgeHeight * m_options.scaleFactor, false, parentState.depth + 1, layoutState });
     };
 
     auto pushChildren = [this, &layoutScratch, &pushChildState](
@@ -750,16 +752,25 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
         // Draw folder frames and headers if the rectangle is large enough
         if (m_options.showFolderFrames && !state.asRoot &&
-            std::min(state.rc.Width(), state.rc.Height()) >= m_options.folderFramesDrawThreshold)
+            std::min(state.rc.Width(), state.rc.Height()) >= frameThreshold)
         {
+            const bool withinMaxDepth = m_options.folderFramesMaxDepth <= 0 || state.depth <= m_options.folderFramesMaxDepth;
+            const int depthShift = state.depth - 1;
             bool showHeader = false;
             if (const int textWidth = state.rc.Width() - 2 * (FrameWidth + headerTextPad);
-                textWidth > 0 && state.rc.Height() >= headerHeight * 3 + 2 * FrameWidth)
+                withinMaxDepth && depthShift >= 0 && depthShift <= 7 && textWidth > 0 &&
+                state.rc.Height() >= headerHeight * 3 + 2 * FrameWidth)
             {
-                const std::wstring_view name = item->GetNameView(true);
-                CSize nameSize;
-                GetTextExtentPoint32W(dc, name.data(), static_cast<int>(name.size()), &nameSize);
-                showHeader = nameSize.cx <= textWidth;
+                const std::uint64_t folderArea = static_cast<std::uint64_t>(state.rc.Width())
+                    * static_cast<std::uint64_t>(state.rc.Height());
+                const std::uint64_t minHeaderArea = (static_cast<std::uint64_t>(pixelCount) << depthShift) / 250;
+                if (folderArea >= minHeaderArea)
+                {
+                    const std::wstring_view name = item->GetNameView(true);
+                    CSize nameSize;
+                    GetTextExtentPoint32W(dc, name.data(), static_cast<int>(name.size()), &nameSize);
+                    showHeader = nameSize.cx <= textWidth;
+                }
             }
 
             foldersToDraw.push_back({ item, state.rc, showHeader });
