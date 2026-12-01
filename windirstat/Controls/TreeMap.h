@@ -215,6 +215,7 @@ public:
         bool showFolderFrames; // Whether to draw folder borders and headers
         bool contrastLabels; // Whether to use contrast-aware text with a single shadow
         int folderFramesDrawThreshold; // Minimum folder rectangle edge to draw frames
+        int folderFramesMaxDepth; // Maximum folder header depth below zoom root (0 = unlimited)
         COLORREF gridColor;  // Color of grid lines
         double brightness;   // 0..1.0   (default = 0.84)
         double saturation;   // 0..1.0   (default = 1.0)
@@ -331,6 +332,7 @@ protected:
         .showFolderFrames = false,
         .contrastLabels = false,
         .folderFramesDrawThreshold = 5,
+        .folderFramesMaxDepth = 0,
         .gridColor = RGB(0, 0, 0),
         .brightness = 0.88,
         .saturation = 1.0,
