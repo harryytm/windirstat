@@ -879,11 +879,8 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
     const GdiObjectSelection selectCurr(&currDc, currentBitmap);
 
     const CRect bounds(0, 0, viewport.Width(), viewport.Height());
-    const CRect focus(
-        std::clamp(m_focusRect.left - viewport.left, 0, bounds.right),
-        std::clamp(m_focusRect.top - viewport.top, 0, bounds.bottom),
-        std::clamp(m_focusRect.right - viewport.left, 0, bounds.right),
-        std::clamp(m_focusRect.bottom - viewport.top, 0, bounds.bottom));
+    CRect focus;
+    focus.Intersect(m_focusRect - viewport.TopLeft(), bounds);
 
     const Style effectiveStyle = focus.Width() > 0 && focus.Height() > 0 ? m_style : Style::CrossFade;
     const BYTE alpha = static_cast<BYTE>(std::clamp(std::lround(m_progress * 255.0), 0L, 255L));
