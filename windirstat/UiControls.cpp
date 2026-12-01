@@ -998,8 +998,11 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     if (effectiveStyle == Style::ZoomIn)
     {
         const CRect dst = zoomRect(moveT);
-        if (dst != viewport) BlendBitmap(targetDc, scratchDc, m_previous, viewport, bounds, 255);
-        BlendBitmap(targetDc, scratchDc, m_previous, dst, focus, 255);
+        {
+            const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
+            if (dst != viewport) BlendRect(targetDc, scratchDc, viewport, bounds, 255);
+            BlendRect(targetDc, scratchDc, dst, focus, 255);
+        }
         if (fadeAlpha > 0) BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
         else DrawFocusFrame(targetDc, dst, m_options.highlightColor, m_contrastColor);
     }

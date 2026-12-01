@@ -310,8 +310,9 @@ void CFlameGraph::LayoutItem(const CItem* item, const CRect& rc, const int depth
 void CFlameGraph::Draw(CDC* pdc, const bool breadcrumbs, const bool drawLabels) const
 {
     if (!pdc || (breadcrumbs ? m_breadcrumbs.empty() : !m_layoutRoot || m_renderArea.IsEmpty())) return;
-    GdiObjectSelection font(pdc, GetAppFont());
-    ScopedBkMode bkMode(pdc, TRANSPARENT);
+    CDC* const textDc = (drawLabels || breadcrumbs) ? pdc : nullptr;
+    const GdiObjectSelection font(textDc, textDc != nullptr ? GetAppFont() : nullptr);
+    const ScopedBkMode bkMode(textDc, TRANSPARENT);
     const CRect clip = pdc->GetClipBox().value_or(m_renderArea);
 
     VisitRowItems(clip, CPoint(0, 0), [this, pdc, breadcrumbs, drawLabels](const RowItem& entry,

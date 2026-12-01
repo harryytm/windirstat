@@ -734,8 +734,9 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         bool showHeader;
     };
     std::vector<FolderDrawInfo> foldersToDraw;
-    foldersToDraw.reserve(128);
+    if (m_options.showFolderFrames) foldersToDraw.reserve(128);
     std::vector<ExtensionLabelCandidate> extensionCandidates;
+    if (m_options.showExtensions) extensionCandidates.reserve(128);
 
     auto pushChildState = [this, &stack](CItem* child, const CRect& childRect,
         const DrawStateInfo& parentState,
