@@ -57,6 +57,7 @@ void COptions::SetTreeMapOptions(const CTreeMap::Options& options, const bool no
     TreeMapShowExtensions = TreeMapOptions.showExtensions;
     TreeMapShowFolderFrames = TreeMapOptions.showFolderFrames;
     TreeMapFolderFramesDrawThreshold = TreeMapOptions.folderFramesDrawThreshold;
+    TreeMapFolderFramesMaxDepth = TreeMapOptions.folderFramesMaxDepth;
     TreeMapGridColor = TreeMapOptions.gridColor;
     TreeMapBrightness = TreeMapOptions.GetBrightnessPercent();
     TreeMapSaturation = TreeMapOptions.GetSaturationPercent();
@@ -178,6 +179,7 @@ void COptions::PostProcessPersistedSettings()
     TreeMapOptions.showExtensions = TreeMapShowExtensions;
     TreeMapOptions.showFolderFrames = TreeMapShowFolderFrames;
     TreeMapOptions.folderFramesDrawThreshold = TreeMapFolderFramesDrawThreshold;
+    TreeMapOptions.folderFramesMaxDepth = TreeMapFolderFramesMaxDepth;
     TreeMapOptions.gridColor = TreeMapGridColor;
     TreeMapOptions.SetBrightnessPercent(TreeMapBrightness);
     TreeMapOptions.SetSaturationPercent(TreeMapSaturation);
