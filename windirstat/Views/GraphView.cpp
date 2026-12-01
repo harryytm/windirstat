@@ -109,7 +109,7 @@ void CGraphView::OnDraw(CDC* pDC)
         return;
     }
 
-    if (!IsDrawn() && (m_zoomTransition.NeedsCurrentBitmap() || m_pendingTransition.zoomInSettle != nullptr))
+    if (!IsDrawn())
     {
         CWaitCursor waitCursor;
         if (m_dimmed.m_hObject != nullptr && m_dimmedSize == rect.Size())

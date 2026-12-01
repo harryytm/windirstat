@@ -380,7 +380,6 @@ public:
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
     bool IsActive() const noexcept { return m_timerId != 0; }
-    bool NeedsCurrentBitmap() const noexcept { return !IsActive() || !(m_options.wireframe && m_options.style == Style::ZoomIn && m_options.settleRect.IsEmpty()); }
     HBITMAP GetPreviousBitmap() const noexcept { return static_cast<HBITMAP>(m_previous); }
 
 private:
@@ -392,7 +391,7 @@ private:
     }
 
     CBitmap m_previous;
-    mutable CBitmap m_trailPixel;
+    mutable CBitmap m_wakePixel;
     Options m_options;
     mutable std::chrono::steady_clock::time_point m_startTick{};
     DWORD m_effectiveDurationMs = 0;
