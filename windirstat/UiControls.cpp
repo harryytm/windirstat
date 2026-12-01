@@ -931,7 +931,8 @@ bool CViewTransition::Paint(CDC& targetDc, const CRect viewport, const HBITMAP c
             {
                 const GdiObjectSelection selectPixel(&pixelDc, &pixel);
                 pixelDc.FillSolidRect(0, 0, 1, 1, m_options.highlightColor);
-                constexpr std::array<std::pair<double, BYTE>, 3> trails{ { { 0.15, 25 }, { 0.10, 55 }, { 0.05, 115 } } };
+                struct Trail { double lag; BYTE alpha; };
+                constexpr std::array<Trail, 3> trails{ { { 0.15, 25 }, { 0.10, 55 }, { 0.05, 115 } } };
                 for (const auto& [lag, alpha] : trails)
                     if (m_linear > lag) DrawAlphaFrame(targetDc, pixelDc, zoomRect(EaseOut(m_linear - lag)), alpha);
             }
