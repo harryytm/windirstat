@@ -530,8 +530,9 @@ void CMainFrame::OnUpdateViewGraphPreset(CCmdUI* pCmdUI) const
 
 void CMainFrame::OnViewZoomAnimation() const
 {
-    COptions::GraphViewZoomAnimation = COptions::GraphViewZoomAnimation == std::to_underlying(ZoomAnimationMode::Off)
-        ? std::to_underlying(ZoomAnimationMode::UseWindows) : std::to_underlying(ZoomAnimationMode::Off);
+    COptions::GraphViewZoomAnimation = static_cast<int>(
+        COptions::GraphViewZoomAnimation == std::to_underlying(ZoomAnimationMode::Off)
+            ? ZoomAnimationMode::UseWindows : ZoomAnimationMode::Off);
 }
 
 void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
