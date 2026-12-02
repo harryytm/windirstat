@@ -814,7 +814,6 @@ static void BlendBitmap(CDC& targetDc, CDC& scratchDc, const HBITMAP bitmap,
 }
 
 static constexpr float TransitionMotionSplit = 0.7f;
-static constexpr float TransitionSettleSplit = 0.5f;
 static constexpr float TransitionWakeFadeRatio = 0.5f;
 static constexpr UINT TransitionFrameMs = 15;
 
@@ -948,27 +947,11 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
 void CViewTransition::SetSettleRect(const CRect settleRect) noexcept
 {
     m_options.settleRect = settleRect;
-    const DWORD wakeFadeMs = WakeFadeDurationMs(m_options.durationMs);
-    m_effectiveDurationMs = m_options.durationMs +
-        (m_options.wireframe && m_options.style != Style::CrossFade ? wakeFadeMs : 0);
-    if (m_options.style == Style::CrossFade || settleRect.IsEmpty()) return;
-
     const CRect& refRect = m_options.style == Style::ZoomIn ? m_options.outerRect : m_options.focusRect;
-    if (refRect.IsEmpty() || settleRect == refRect) return;
-
-    const int refSpan = refRect.Width() + refRect.Height();
-    const int settleSpan = settleRect.Width() + settleRect.Height();
-    if (refSpan <= 0) return;
-
-    m_effectiveDurationMs = m_options.durationMs + wakeFadeMs;
-    const float ratio = std::min(
-        static_cast<float>(settleSpan) / static_cast<float>(refSpan),
-        static_cast<float>(settleSpan) / 160.0f);
-    if (ratio < 0.5f)
-    {
-        m_effectiveDurationMs += static_cast<DWORD>(RoundToInt(
-            static_cast<float>(m_options.durationMs) * ((0.5f - std::max(ratio, 0.0f)) * 2.4f)));
-    }
+    const bool hasSettle = m_options.style != Style::CrossFade && !settleRect.IsEmpty() && !refRect.IsEmpty() && settleRect != refRect;
+    const bool hasWakeFade = m_options.style != Style::CrossFade && (m_options.wireframe || hasSettle);
+    m_effectiveDurationMs = m_options.durationMs * (hasSettle ? 2u : 1u) +
+        (hasWakeFade ? WakeFadeDurationMs(m_options.durationMs) : 0);
 }
 
 void CViewTransition::Cancel(const WindowRef window) noexcept
@@ -1026,7 +1009,7 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     const CRect& endRect = zoomIn ? outer : focus;
     const bool hasSettle = !settle.IsEmpty() && settle != endRect;
     const float fadeStart = 1.0f - ScaledPhase(TransitionWakeFadeRatio);
-    const float split = hasSettle ? ScaledPhase(TransitionSettleSplit) : (m_options.wireframe ? fadeStart : TransitionMotionSplit);
+    const float split = hasSettle ? ScaledPhase(1.0f) : (m_options.wireframe ? fadeStart : TransitionMotionSplit);
     const CRect dst = CRect::Lerp(startRect, endRect, EaseOut(m_linear / std::max(split, 0.001f))) + viewport.TopLeft();
     const CRect leadRect = (hasSettle && m_linear > split)
         ? CRect::Lerp(endRect, settle, EaseInOut((m_linear - split) / std::max(fadeStart - split, 0.001f))) + viewport.TopLeft()
