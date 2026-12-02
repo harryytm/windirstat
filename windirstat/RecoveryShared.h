@@ -161,7 +161,7 @@ protected:
 
 private:
     std::wstring m_name;
-    SmartPointer<void*, decltype(&_aligned_free)> m_rawBuffer{ _aligned_free };
+    AlignedBuffer m_rawBuffer;
     size_t m_rawBufferSize = 0;
 
     struct RecycleInfo
