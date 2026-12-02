@@ -235,7 +235,7 @@ public:
     inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
     inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
-    inline static Setting<int> GraphViewZoomAnimationMs{ OptionsGeneral, L"GraphViewZoomAnimationMs", 280, 0, 2000 };
+    inline static Setting<int> GraphViewZoomAnimationLength{ OptionsGeneral, L"GraphViewZoomAnimationLength", 280, 0, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
     inline static Setting<bool> ShowUnknown{ OptionsGeneral, L"ShowUnknown", false };

@@ -445,7 +445,7 @@ void CGraphView::ResolvePendingZoomTransition()
 bool CGraphView::StartZoomTransition()
 {
     const ZoomAnimationMode mode = COptions::GetZoomAnimationMode();
-    const int durationMs = COptions::GraphViewZoomAnimationMs;
+    const int durationMs = COptions::GraphViewZoomAnimationLength;
     if (mode == ZoomAnimationMode::Off || durationMs <= 0 || !IsDrawn() || m_size != GetClientRect().Size())
         return false;
 
