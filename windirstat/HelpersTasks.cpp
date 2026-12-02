@@ -141,6 +141,31 @@ bool CreateShadowCopy(const std::wstring& volumePath)
     return vtReturnValue.vt == VT_I4 && vtReturnValue.lVal == 0;
 }
 
+template <typename Out>
+static bool QueryStorageIoctl(HANDLE handle, DWORD code, const void* inBuf, DWORD inSize,
+    Out& out, DWORD minBytes = sizeof(Out)) noexcept
+{
+    ULONG returned = 0;
+    return DeviceIoControl(handle, code, const_cast<void*>(inBuf), inSize,
+        &out, sizeof(out), &returned, nullptr) && returned >= minBytes;
+}
+
+StorageMedia QueryStorageMedia(HANDLE device) noexcept
+{
+    STORAGE_PROPERTY_QUERY query{ .PropertyId = StorageDeviceSeekPenaltyProperty, .QueryType = PropertyStandardQuery };
+    DEVICE_SEEK_PENALTY_DESCRIPTOR seek{};
+    if (!QueryStorageIoctl(device, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), seek))
+        return StorageMedia::Unknown;
+    if (seek.IncursSeekPenalty) return StorageMedia::Hdd;
+
+    query.PropertyId = StorageDeviceProperty;
+    alignas(STORAGE_DEVICE_DESCRIPTOR) std::array<BYTE, 256> desc{};
+    const bool isNvme = QueryStorageIoctl(device, IOCTL_STORAGE_QUERY_PROPERTY,
+        &query, sizeof(query), desc, sizeof(STORAGE_DEVICE_DESCRIPTOR)) &&
+        ByteOffset<STORAGE_DEVICE_DESCRIPTOR>(desc.data(), 0)->BusType == BusTypeNvme;
+    return isNvme ? StorageMedia::Nvme : StorageMedia::SataSsd;
+}
+
 std::vector<std::wstring> GetDriveList(const std::vector<UINT>& driveTypes, const bool checkLocal, const bool checkRemote)
 {
     std::vector<std::wstring> drives;

@@ -69,6 +69,9 @@ void RemoveWmiInstances(const std::wstring& wmiClass, CProgressDlg* pdlg, const 
 bool CreateShadowCopy(const std::wstring& volumePath);
 
 // Disk utilities
+enum class StorageMedia : std::uint8_t { Unknown, Hdd, SataSsd, Nvme, Mtp };
+
+StorageMedia QueryStorageMedia(HANDLE device) noexcept;
 std::vector<std::wstring> GetDriveList(
     const std::vector<UINT> & driveTypes = {DRIVE_FIXED, DRIVE_REMOTE,
     DRIVE_REMOVABLE, DRIVE_RAMDISK }, bool checkLocal = true, bool checkRemote = false);
