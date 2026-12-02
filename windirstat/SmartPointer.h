@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "Constants.h"
+
 // Own a Windows resource and store its cleanup callable directly.
 // The constructor deduces both types from calls such as SmartPointer handle(CloseHandle, rawHandle).
 // Both nullptr and INVALID_HANDLE_VALUE are exempt from cleanup.
@@ -78,3 +80,15 @@ private:
 // CTAD: SmartPointer(cleanup, data) deduces T from data, Cleanup from cleanup.
 template <typename Cleanup, typename T>
 SmartPointer(Cleanup, T) -> SmartPointer<T, Cleanup>;
+
+struct AlignedFree final
+{
+    void operator()(void* p) const noexcept { _aligned_free(p); }
+};
+
+using AlignedBuffer = std::unique_ptr<BYTE, AlignedFree>;
+
+inline AlignedBuffer AllocAligned(const size_t size, const size_t alignment = 4ull * wds::Ki) noexcept
+{
+    return AlignedBuffer(static_cast<BYTE*>(_aligned_malloc(size, alignment)));
+}
