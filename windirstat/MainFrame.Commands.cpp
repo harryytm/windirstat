@@ -32,16 +32,6 @@ void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, const UINT nIndex, const bo
 {
     CFrameWnd::OnInitMenuPopup(pPopupMenu, nIndex, bSysMenu);
 
-    for (const int i : std::views::iota(0, pPopupMenu.GetItemCount()))
-    {
-        if (const MenuRef sub = pPopupMenu.GetSubMenu(i); sub && sub.GetItemId(0) == ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS)
-        {
-            pPopupMenu.CheckItem(static_cast<UINT>(i), MF_BYPOSITION |
-                (COptions::GetZoomAnimationMode() != ZoomAnimationMode::Off ? MF_CHECKED : MF_UNCHECKED));
-            break;
-        }
-    }
-
     if (const auto [explorerMenu, explorerMenuPos] = LocateNamedMenu(pPopupMenu,
         Localization::Lookup(IDS_MENU_EXPLORER_MENU), false); explorerMenu != nullptr)
     {
@@ -538,27 +528,15 @@ void CMainFrame::OnUpdateViewGraphPreset(CCmdUI* pCmdUI) const
     pCmdUI->SetRadio(custom ? !current : current == preset);
 }
 
-static_assert(ID_VIEW_ZOOM_ANIMATION_MORPH - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS
-    == std::to_underlying(ZoomAnimationMode::Morph) - std::to_underlying(ZoomAnimationMode::UseWindows)
-    && ID_VIEW_ZOOM_ANIMATION_WIREFRAME - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS
-    == std::to_underlying(ZoomAnimationMode::Wireframe) - std::to_underlying(ZoomAnimationMode::UseWindows));
-
-static constexpr int ZoomAnimationFromCommand(const UINT commandId) noexcept
+void CMainFrame::OnViewZoomAnimation() const
 {
-    return std::to_underlying(ZoomAnimationMode::UseWindows)
-        + static_cast<int>(commandId - ID_VIEW_ZOOM_ANIMATION_USE_WINDOWS);
-}
-
-void CMainFrame::OnViewZoomAnimation(const UINT commandId) const
-{
-    const int selected = ZoomAnimationFromCommand(commandId);
-    COptions::GraphViewZoomAnimation = (COptions::GraphViewZoomAnimation == selected)
-        ? std::to_underlying(ZoomAnimationMode::Off) : selected;
+    COptions::GraphViewZoomAnimation = COptions::GraphViewZoomAnimation == std::to_underlying(ZoomAnimationMode::Off)
+        ? std::to_underlying(ZoomAnimationMode::UseWindows) : std::to_underlying(ZoomAnimationMode::Off);
 }
 
 void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
 {
-    pCmdUI->SetCheck(COptions::GraphViewZoomAnimation == ZoomAnimationFromCommand(pCmdUI->m_nID));
+    pCmdUI->SetCheck(COptions::GraphViewZoomAnimation != std::to_underlying(ZoomAnimationMode::Off));
 }
 
 static GraphPane GraphPaneForCommand(const UINT commandId)
