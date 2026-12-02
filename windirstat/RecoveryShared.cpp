@@ -112,19 +112,19 @@ std::span<const BYTE> RecoveryShared::ReadVolumeSpan(const ULONGLONG offset, con
     // Grow the aligned buffer only when the current read needs more space.
     if (take > m_rawBufferSize)
     {
-        m_rawBuffer = _aligned_malloc(take, RawBufferAlignment);
-        m_rawBufferSize = m_rawBuffer.IsValid() ? take : 0;
+        m_rawBuffer = AllocAligned(take, RawBufferAlignment);
+        m_rawBufferSize = m_rawBuffer ? take : 0;
     }
-    if (!m_rawBuffer.IsValid()) throw Failure{ {}, ERROR_NOT_ENOUGH_MEMORY };
+    if (!m_rawBuffer) throw Failure{ {}, ERROR_NOT_ENOUGH_MEMORY };
 
     // Verify the full raw read before exposing the requested bytes.
     LARGE_INTEGER position{ .QuadPart = static_cast<LONGLONG>(offset - prefix) };
     DWORD returned = 0;
     if (!SetFilePointerEx(m_volume, position, nullptr, FILE_BEGIN) ||
-        !ReadFile(m_volume, m_rawBuffer.Get(), static_cast<DWORD>(take), &returned, nullptr))
+        !ReadFile(m_volume, m_rawBuffer.get(), static_cast<DWORD>(take), &returned, nullptr))
         throw Failure{ {}, GetLastError() };
     if (returned != take) throw Failure{ {}, ERROR_HANDLE_EOF };
-    return { static_cast<const BYTE*>(m_rawBuffer.Get()) + prefix, size };
+    return { m_rawBuffer.get() + prefix, size };
 }
 
 void RecoveryShared::ReadVolume(const ULONGLONG offset, const std::span<BYTE> bytes,
