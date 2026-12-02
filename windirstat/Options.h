@@ -234,7 +234,7 @@ public:
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
     inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
-    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
+    inline static Setting<int> GraphViewZoomAnimation{ OptionsGeneral, L"GraphViewZoomAnimation", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
     inline static Setting<int> GraphViewZoomAnimationLength{ OptionsGeneral, L"GraphViewZoomAnimationLength", 280, 0, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
@@ -409,7 +409,7 @@ public:
     static std::optional<CTreeMap::Options> GetCustomTreeMapPreset();
     static ZoomAnimationMode GetZoomAnimationMode() noexcept
     {
-        const auto mode = static_cast<ZoomAnimationMode>(GraphViewZoomAnimationMode.Obj());
+        const auto mode = static_cast<ZoomAnimationMode>(GraphViewZoomAnimation.Obj());
         if (mode != ZoomAnimationMode::UseWindows) return mode;
         const auto spi = [](const UINT action) noexcept { BOOL v = TRUE; SystemParametersInfoW(action, 0, &v, 0); return v != FALSE; };
         if (!spi(SPI_GETCLIENTAREAANIMATION)) return ZoomAnimationMode::Off;
