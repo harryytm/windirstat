@@ -45,12 +45,12 @@ enum class GraphPane : std::uint8_t
     Sunburst,
 };
 
-enum class ZoomAnimationMode : std::int8_t
+enum class ZoomAnimationMode : std::uint8_t
 {
-    UseWindows = -1,
     Off = 0,
-    Morph = 1,
-    Wireframe = 2,
+    UseWindows = 1,
+    Morph = 2,
+    Wireframe = 3,
 };
 
 // GraphPaneStyle historically stored treemap layouts (0, 1, 4, 5) alongside
@@ -234,7 +234,7 @@ public:
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
     inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
-    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Wireframe) };
+    inline static Setting<int> GraphViewZoomAnimationMode{ OptionsGeneral, L"GraphViewZoomAnimationMode", std::to_underlying(ZoomAnimationMode::UseWindows), std::to_underlying(ZoomAnimationMode::Off), std::to_underlying(ZoomAnimationMode::Wireframe) };
     inline static Setting<int> GraphViewZoomAnimationMs{ OptionsGeneral, L"GraphViewZoomAnimationMs", 280, 0, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
