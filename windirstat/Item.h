@@ -278,6 +278,7 @@ public:
     CItem* FindChildByType(ITEMTYPE type) const;
     void UpdateSpaceItems(bool updateUnknown = false);
     void RemoveSpaceItem(CItem* child);
+    bool SetMetadataVisible(bool visible);
     void UpwardDrivePacman() const;
 
     // WSL trees and the virtual disks shown as the distribution's files
@@ -379,6 +380,11 @@ private:
     {
         std::vector<CItem*> m_children;
         std::unique_ptr<wchar_t[]> m_driveName;
+        struct VolumeInfo
+        {
+            std::vector<std::unique_ptr<CItem>> hiddenMetadata;
+        };
+        std::unique_ptr<VolumeInfo> m_volumeInfo;
         std::atomic<ULONG> m_tstart = 0;  // time this node started enumerating
         std::atomic<ULONG> m_tfinish = 0; // time this node finished enumerating
         std::atomic<ULONG> m_files = 0;   // # Files in subtree
