@@ -405,7 +405,10 @@ void CItem::RemoveAllChildren() const
         CFileTreeControl::Get()->OnRemovingAllChildren(this);
     });
 
-    auto& children = GetFolderInfo()->m_children;
+    auto& folderInfo = *GetFolderInfo();
+    if (folderInfo.m_volumeInfo) folderInfo.m_volumeInfo->hiddenMetadata.clear();
+
+    auto& children = folderInfo.m_children;
     for (auto* child : children) delete child;
     children.clear();
 }

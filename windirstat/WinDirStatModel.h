@@ -219,6 +219,7 @@ protected:
     void OnUpdateCompressionHandler(CCmdUI* pCmdUI);
     void OnUpdateViewSpaceItem(CCmdUI* pCmdUI);
     void OnViewSpaceItem(UINT commandId);
+    void OnViewMetadata();
     void OnTreeMapZoomIn();
     void OnTreeMapZoomOut();
     void OnTreeMapZoomReset();
@@ -281,7 +282,9 @@ inline std::span<const RouteEntry> CWinDirStatModel::Routes()
         Route::Command<&OnCleanupMoveTo>(ID_CLEANUP_MOVE_TO),
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_MOVE_TO),
         Route::Update<&OnUpdateViewSpaceItem>(ID_VIEW_SHOWFREESPACE, ID_VIEW_SHOWUNKNOWN),
+        Route::Update<&OnUpdateViewSpaceItem>(ID_VIEW_SHOWMETADATA),
         Route::Command<&OnViewSpaceItem>(ID_VIEW_SHOWFREESPACE, ID_VIEW_SHOWUNKNOWN),
+        Route::Command<&OnViewMetadata>(ID_VIEW_SHOWMETADATA),
         Route::Command<&OnTreeMapZoomIn>(ID_TREEMAP_ZOOMIN),
         Route::Update<&OnUpdateCentralHandler>(ID_TREEMAP_ZOOMIN),
         Route::Command<&OnTreeMapZoomOut>(ID_TREEMAP_ZOOMOUT),

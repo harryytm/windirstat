@@ -178,7 +178,8 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_TREEMAP_ZOOMIN,          { false, false, false, LF_FILETREE, IT_MYCOMPUTER | IT_DRIVE | IT_DIRECTORY | IT_FILE, canZoomIn } },
         { ID_TREEMAP_ZOOMOUT,         { true,  true,  false, LF_FILETREE, ITF_ANY, canZoomOut } },
         { ID_VIEW_SHOWFREESPACE,      { true,  true,  false, LF_NONE,     ITF_ANY } },
-        { ID_VIEW_SHOWUNKNOWN,        { true,  true,  false, LF_NONE,     ITF_ANY } }
+        { ID_VIEW_SHOWUNKNOWN,        { true,  true,  false, LF_NONE,     ITF_ANY } },
+        { ID_VIEW_SHOWMETADATA,       { true,  true,  false, LF_NONE,     ITF_ANY } }
     };
 
     const auto it = filters.find(pCmdUI->m_nID);
@@ -399,7 +400,8 @@ void CWinDirStatModel::OnRemoveShadowCopies() const
 void CWinDirStatModel::OnUpdateViewSpaceItem(CCmdUI* pCmdUI)
 {
     OnUpdateCentralHandler(pCmdUI);
-    pCmdUI->SetCheck(pCmdUI->m_nID == ID_VIEW_SHOWFREESPACE ? COptions::ShowFreeSpace : COptions::ShowUnknown);
+    pCmdUI->SetCheck(pCmdUI->m_nID == ID_VIEW_SHOWFREESPACE ? COptions::ShowFreeSpace :
+        pCmdUI->m_nID == ID_VIEW_SHOWUNKNOWN ? COptions::ShowUnknown : COptions::ShowFilesystemMetadata);
 }
 
 void CWinDirStatModel::OnViewSpaceItem(const UINT commandId)
@@ -419,6 +421,32 @@ void CWinDirStatModel::OnViewSpaceItem(const UINT commandId)
 
     // Recalculate totals and refresh the graph with the new setting.
     visible = !visible;
+    StartScanningEngine({});
+}
+
+void CWinDirStatModel::OnViewMetadata()
+{
+    const bool visible = !COptions::ShowFilesystemMetadata;
+    COptions::ShowFilesystemMetadata = visible;
+    if (!HasRootItem()) return;
+
+    if (!visible)
+    {
+        for (const CItem* p = GetZoomItem(); p != nullptr; p = p->GetParent())
+            if (p->IsTypeOrFlag(ITF_RESERVED)) m_zoomItem = p->GetParent() != nullptr ? p->GetParent() : GetRootItem();
+    }
+
+    bool changed = false;
+    for (CItem* root : GetRootItem()->GetSpaceItems())
+    {
+        const CItem* hardlinks = root->IsTypeOrFlag(IT_DRIVE) ? root->FindHardlinksItem() : nullptr;
+        const bool resetHardlinksZoom = hardlinks != nullptr && hardlinks->IsAncestorOf(GetZoomItem());
+        if (!root->SetMetadataVisible(visible)) continue;
+        if (resetHardlinksZoom) m_zoomItem = root;
+        changed = true;
+    }
+    if (!changed) return;
+
     StartScanningEngine({});
 }
 
@@ -1488,6 +1516,15 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
 
         // Account for virtual disk space that no WSL file uses
         const bool adjustedWsl = CItem::UpdateWslDiskItems(items, std::move(affectedWslRoots), !wslDisks.empty());
+
+        // Stash reserved metadata items when hidden so toggling Show Filesystem Metadata needs no rescan.
+        if (!COptions::ShowFilesystemMetadata)
+        {
+            for (CItem* spaceRoot : GetRootItem()->GetSpaceItems())
+            {
+                spaceRoot->SetMetadataVisible(false);
+            }
+        }
 
         // Restore unknown and freespace items
         for (const auto& item : items)

@@ -8,6 +8,9 @@
 #include "Item.h"
 #include "FinderBasic.h"
 #include "FinderWsl.h"
+#include "FileDupeControl.h"
+#include "FileSearchControl.h"
+#include "FileTopControl.h"
 
 static constexpr bool StartsWithNoCase(const std::wstring_view value, const std::wstring_view prefix) noexcept
 {
@@ -691,6 +694,100 @@ void CItem::RemoveSpaceItem(CItem* child)
     UpwardSetUndone();
     UpwardSubtractSizePhysical(child->GetSizePhysical());
     RemoveChild(child);
+}
+
+bool CItem::SetMetadataVisible(const bool visible)
+{
+    if (!SupportsSpaceItems()) return false;
+
+    auto& info = GetFolderInfo()->m_volumeInfo;
+    std::vector<CItem*> items;
+    if (!visible)
+    {
+        for (CItem* child : GetFolderInfo()->m_children)
+        {
+            if (child->IsTypeOrFlag(ITF_RESERVED)) items.push_back(child);
+        }
+    }
+    else if (info && !info->hiddenMetadata.empty())
+    {
+        items.reserve(info->hiddenMetadata.size());
+        for (auto& owned : info->hiddenMetadata) items.push_back(owned.release());
+        info->hiddenMetadata.clear();
+    }
+    if (items.empty()) return false;
+
+    if (IsTypeOrFlag(IT_DRIVE) && FindHardlinksItem() != nullptr) RemoveHardlinksItem();
+
+    ULONGLONG physical = 0, logical = 0;
+    ULONG files = 0, folders = 0;
+    for (CItem* child : items)
+    {
+        if (visible) child->SetParent(this);
+        child->ExtensionDataProcessChildren(!visible);
+        physical += child->GetSizePhysical();
+        logical += child->GetSizeLogical();
+        if (child->IsTypeOrFlag(IT_FILE)) ++files;
+        else if (!child->IsLeaf())
+        {
+            files += child->GetFilesCount();
+            folders += 1 + child->GetFoldersCount();
+        }
+    }
+
+    if (!visible)
+    {
+        const auto detach = [&]
+        {
+            // Prune derived views while parent pointers remain intact.
+            if (CFileDupeControl::Get() != nullptr) CFileDupeControl::Get()->RemoveItems(items);
+            if (CFileTopControl::Get() != nullptr) CFileTopControl::Get()->UpdateItems(items, false);
+            if (CFileSearchControl::Get() != nullptr) CFileSearchControl::Get()->RemoveItems(items);
+            if (IsVisible())
+            {
+                const std::unordered_set<const CTreeListItem*> rows(items.begin(), items.end());
+                CFileTreeControl::Get()->OnItemsRemoved(rows);
+            }
+            std::erase_if(GetFolderInfo()->m_children, [](const CItem* child) { return child->IsTypeOrFlag(ITF_RESERVED); });
+        };
+        if (CMainFrame::Get() != nullptr) CMainFrame::Get()->InvokeInMessageThread(detach);
+        else detach();
+
+        if (!info) info = std::make_unique<CHILDINFO::VolumeInfo>();
+        for (CItem* child : items)
+        {
+            child->SetParent(nullptr);
+            info->hiddenMetadata.emplace_back(child);
+        }
+
+        UpwardSubtractSizePhysical(physical);
+        UpwardSubtractSizeLogical(logical);
+        UpwardSubtractCounts(files, folders);
+    }
+    else
+    {
+        UpwardAddSizePhysical(physical);
+        UpwardAddSizeLogical(logical);
+        UpwardAddCounts(files, folders);
+
+        const auto attach = [&]
+        {
+            GetFolderInfo()->m_children.append_range(items);
+            if (!IsExpanded()) return;
+            const std::vector<CTreeListItem*> rows(items.begin(), items.end());
+            CFileTreeControl::Get()->OnChildrenAdded(this, rows);
+        };
+        if (!MutateHiddenChildren(attach)) CMainFrame::Get()->InvokeInMessageThread(attach);
+
+        if (CFileTopControl::Get() != nullptr)
+        {
+            for (CItem* child : items)
+                ForEachExtensionFile(child, [](CItem* file) { CFileTopControl::Get()->ProcessTop(file); });
+        }
+    }
+
+    UpwardSetUndone();
+    return true;
 }
 
 void CItem::AdjustWslHardlinks(const bool restore, const std::vector<CItem*>& refreshed)
