@@ -173,6 +173,7 @@ IDS_MENU_SELECT=تحديد ال&هدف...
 IDS_MENU_SET_DATES=تعديل تواريخ المجلدات وفقاً لآخر تغيير
 IDS_MENU_SETTINGS=الإ&عدادات
 IDS_MENU_SHADOW_COPY=إنشاء لقطة لوحدة التخزين (Shadow Copy)
+IDS_MENU_SHOW_METADATA=إظهار &بيانات نظام الملفات
 IDS_MENU_SHOW_UNKNOWN=إظهار غير المع&روف
 IDS_MENU_SHOW_VISUALIZATION=إظهار الرسم ال&بياني التوضيحي
 IDS_MENU_SPARSIFY_FILE=تحويل إلى ملف متناثر (Sparse File)

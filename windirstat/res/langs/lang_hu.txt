@@ -173,6 +173,7 @@ IDS_MENU_SELECT=&Cél kijelölése...
 IDS_MENU_SET_DATES=Mappadátumok módosítása az utolsó módosítás időpontjára
 IDS_MENU_SETTINGS=&WinDirStat beállítása...
 IDS_MENU_SHADOW_COPY=Árnyékmásolat létrehozása
+IDS_MENU_SHOW_METADATA=Fájlrendszer &metaadatainak mutatása
 IDS_MENU_SHOW_UNKNOWN=Isme&retlen mutatása
 IDS_MENU_SHOW_VISUALIZATION=&Vizualizáció mutatása
 IDS_MENU_SPARSIFY_FILE=Fájl ritkítása

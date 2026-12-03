@@ -173,6 +173,7 @@ IDS_MENU_SELECT=Hedef Seç...
 IDS_MENU_SET_DATES=Klasör tarihlerini son değişikliğe göre ayarla
 IDS_MENU_SETTINGS=Aya&rlar
 IDS_MENU_SHADOW_COPY=Gölge kopya oluştur
+IDS_MENU_SHOW_METADATA=Dosya Sistemi Meta Verilerini Göster
 IDS_MENU_SHOW_UNKNOWN=Bilinmeyeni Göster
 IDS_MENU_SHOW_VISUALIZATION=Görselleştirmeyi &Göster
 IDS_MENU_SPARSIFY_FILE=Dosyayı seyrekleştir

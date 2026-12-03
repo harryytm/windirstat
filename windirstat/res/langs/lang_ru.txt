@@ -173,6 +173,7 @@ IDS_MENU_SELECT=Выбрать &цель...
 IDS_MENU_SET_DATES=Изменить даты папок по дате изменения
 IDS_MENU_SETTINGS=Настроить WinDirStat...
 IDS_MENU_SHADOW_COPY=Создать теневую копию
+IDS_MENU_SHOW_METADATA=Показывать &метаданные файловой системы
 IDS_MENU_SHOW_UNKNOWN=Показывать &неизвестные
 IDS_MENU_SHOW_VISUALIZATION=Показывать &визуализацию
 IDS_MENU_SPARSIFY_FILE=Сжать файл

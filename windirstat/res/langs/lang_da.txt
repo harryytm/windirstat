@@ -173,6 +173,7 @@ IDS_MENU_SELECT=Vælg mål...
 IDS_MENU_SET_DATES=Sæt mappedatoer efter sidste ændring
 IDS_MENU_SETTINGS=&Indstillinger
 IDS_MENU_SHADOW_COPY=Opret skyggekopi
+IDS_MENU_SHOW_METADATA=Vis filsystemets &metadata
 IDS_MENU_SHOW_UNKNOWN=Vis &Ukendt
 IDS_MENU_SHOW_VISUALIZATION=Vis visu&alisering
 IDS_MENU_SPARSIFY_FILE=Gør fil sparsom

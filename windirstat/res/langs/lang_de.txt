@@ -173,6 +173,7 @@ IDS_MENU_SELECT=&Ziel auswählen...
 IDS_MENU_SET_DATES=Ordnerdaten auf letzte Änderung setzen
 IDS_MENU_SETTINGS=&WinDirStat konfigurieren...
 IDS_MENU_SHADOW_COPY=Schattenkopie erstellen
+IDS_MENU_SHOW_METADATA=Dateisystem-&Metadaten anzeigen
 IDS_MENU_SHOW_UNKNOWN=&Unbekannten Platz anzeigen
 IDS_MENU_SHOW_VISUALIZATION=&Visualisierung anzeigen
 IDS_MENU_SPARSIFY_FILE=Datei ausdünnen

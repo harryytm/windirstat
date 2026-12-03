@@ -174,6 +174,7 @@ IDS_MENU_SELECT=S&elect Target...
 IDS_MENU_SET_DATES=Change Folder Dates to Last Change
 IDS_MENU_SETTINGS=&Settings
 IDS_MENU_SHADOW_COPY=Create Shadow Copy
+IDS_MENU_SHOW_METADATA=Show Filesystem &Metadata
 IDS_MENU_SHOW_UNKNOWN=Show &Unknown
 IDS_MENU_SHOW_VISUALIZATION=Show &Visualization
 IDS_MENU_SPARSIFY_FILE=Sparsify File

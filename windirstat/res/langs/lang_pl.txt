@@ -173,6 +173,7 @@ IDS_MENU_SELECT=&Zaznacz cel...
 IDS_MENU_SET_DATES=Ustaw daty folderów według ostatniej modyfikacji
 IDS_MENU_SETTINGS=&Konfiguracja WinDirStat...
 IDS_MENU_SHADOW_COPY=Utwórz kopię w tle
+IDS_MENU_SHOW_METADATA=Pokaż &metadane systemu plików
 IDS_MENU_SHOW_UNKNOWN=Pokaż elementy &nieznane
 IDS_MENU_SHOW_VISUALIZATION=Pokaż wi&zualizację
 IDS_MENU_SPARSIFY_FILE=Uczyń plik rzadkim

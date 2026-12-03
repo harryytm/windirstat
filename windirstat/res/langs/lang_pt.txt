@@ -173,6 +173,7 @@ IDS_MENU_SELECT=Se&lecionar Destino...
 IDS_MENU_SET_DATES=Alterar datas das pastas conforme a última alteração
 IDS_MENU_SETTINGS=&Configurações
 IDS_MENU_SHADOW_COPY=Criar cópia de sombra
+IDS_MENU_SHOW_METADATA=Exibir &Metadados do Sistema de Arquivos
 IDS_MENU_SHOW_UNKNOWN=&Exibir Desconhecidos
 IDS_MENU_SHOW_VISUALIZATION=Exibir &visualização
 IDS_MENU_SPARSIFY_FILE=Tornar arquivo esparso
