@@ -391,6 +391,7 @@ public:
     // Composites the current transition frame into targetDc (clipping options rects relative to viewport).
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) noexcept;
     bool IsActive() const noexcept { return m_timerId != 0; }
+    bool IsWireframe() const noexcept { return m_options.wireframe; }
 
 private:
     struct FrameState

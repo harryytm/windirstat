@@ -446,7 +446,7 @@ void CGraphView::ResolvePendingZoomTransition(const CRect& rect, CBitmap target)
         const auto focusRect = GetTransitionRect(pending.item);
         if (!focusRect)
         {
-            if (COptions::GetZoomAnimationMode() == ZoomAnimationMode::Wireframe) CancelZoomTransition();
+            if (m_zoomTransition.IsWireframe()) CancelZoomTransition();
             return;
         }
         m_zoomTransition.SetFocusRect(*focusRect);
