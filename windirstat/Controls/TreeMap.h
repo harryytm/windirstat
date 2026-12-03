@@ -274,7 +274,8 @@ public:
     void RecurseCheckTree(const CItem* item);
 
     // Create and draw a treemap
-    void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr);
+    void DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options = nullptr,
+        const std::function<void()>& onBeforeLabels = {});
 
     // In the resulting treemap, find the item below a given coordinate.
     // Returns nullptr if the item or hit-test geometry is unavailable, or the point lies outside the item.
@@ -287,7 +288,6 @@ public:
     std::span<const VisibleItem> GetVisibleItems() const { return m_visibleItems; }
     void ClearLayout();
     void TrimMemory();
-    void EraseLabels(HDC dc) const;
 
     // Draws a sample rectangle in the given style (for color legend)
     void DrawColorPreview(HDC dc, const CRect& rc, COLORREF color, const Options* options = nullptr);
@@ -295,8 +295,6 @@ public:
 protected:
 
     struct BitmapView { COLORREF* bits; std::size_t stride; };
-    struct FolderHeaderPatch { CRect rc; COLORREF color = 0; };
-    struct ExtensionLabelPatch { CRect rc; DWORD color = 0; std::array<double, 4> surface{}; };
     struct ExtensionLabelCandidate { const CItem* item = nullptr; CRect rc; std::array<double, 4> surface{}; };
     static bool TryGetDibBitmapView(HDC dc, const CRect& area, BitmapView& bitmap) noexcept;
 
@@ -321,7 +319,7 @@ protected:
 
     // Draws file extension/filename labels on leaf items
     void DrawTreeMapLabels(HDC dc, const CPoint& offset, BitmapView bitmap,
-        std::span<const ExtensionLabelCandidate> candidates, bool recordPatches);
+        std::span<const ExtensionLabelCandidate> candidates) const;
 
     void AddVisibleItem(CItem* item, const CRect& rectangle, int depth);
     void BuildHitTestIndex();
@@ -374,8 +372,6 @@ protected:
     int m_hitTestColumns = 0;
     int m_hitTestRows = 0;
     std::vector<VisibleItem> m_visibleItems;
-    std::vector<FolderHeaderPatch> m_folderHeaderPatches;
-    std::vector<ExtensionLabelPatch> m_extensionLabelPatches;
     std::unordered_map<const CItem*, std::size_t> m_itemToVisibleIndex;
     // Compressed per-cell candidate lists avoid one heap allocation for every
     // spatial bucket while keeping mouse hit-testing bounded to a 16px cell.

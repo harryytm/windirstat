@@ -377,6 +377,7 @@ public:
     void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
     void SetSettleRect(CRect settleRect) noexcept;
     void SetTargetBitmap(CBitmap target) noexcept { m_target = std::move(target); }
+    void ClearPrevious() noexcept { m_previous.Reset(); }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;

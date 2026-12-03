@@ -31,7 +31,7 @@ protected:
     }
     void DrawEmptyPlaceholder(CDC* pDC, const CRect& rect) override;
     bool PrepareDrawing(CDC* pDC, CRect& rect) override;
-    void RenderVisualization(CDC* pDC, CRect rect) override;
+    void RenderVisualization(CDC* pDC, CRect rect, CDC* targetDc = nullptr) override;
 
     void DrawHighlightExtension(CDC* pdc) override;
     void DrawSelection(CDC* pdc) override;
@@ -49,7 +49,6 @@ protected:
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
     std::optional<CRect> GetTransitionRect(const CItem* item) const override;
     CRect GetTransitionBounds(const CRect& viewport) const override;
-    void PrepareTransitionSnapshot(CDC& dc) override { RenderViewport(&dc, GetClientRect(), false); }
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 
     void DiscardBase(bool invalidateFullHeight);

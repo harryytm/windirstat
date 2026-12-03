@@ -34,9 +34,9 @@ protected:
 
     virtual const wchar_t* GetWindowClassName() const = 0;
     virtual void DrawEmptyPlaceholder(CDC* pDC, const CRect& rect) = 0;
-    virtual bool CreateRenderBitmap(CDC* pDC, CSize size, CBitmap& bitmap);
+    virtual bool CreateRenderBitmap(CDC* pDC, CSize size);
     virtual bool PrepareDrawing(CDC* pDC, CRect& rect);
-    virtual void RenderVisualization(CDC* pDC, CRect rect) = 0;
+    virtual void RenderVisualization(CDC* pDC, CRect rect, CDC* targetDc = nullptr) = 0;
     virtual void DrawSelection(CDC* pDC) = 0;
     virtual void DrawHover(CDC* pDC) = 0;
     virtual void DrawHighlightExtension(CDC* pDC) = 0;
@@ -56,7 +56,6 @@ protected:
     }
     virtual std::optional<CRect> GetTransitionRect(const CItem* /*item*/) const { return std::nullopt; }
     virtual CRect GetTransitionBounds(const CRect& viewport) const { return viewport; }
-    virtual void PrepareTransitionSnapshot(CDC& /*dc*/) {}
     virtual void OnVisualizationChanged(MODEL_CHANGE change);
     virtual void DrillDown(CItem* item);
     void ResetZoom(CPoint point);
@@ -80,7 +79,7 @@ private:
     bool DrawDimmedView(CDC* pDC);
     void DiscardRenderCache(bool clearLayout = true);
     void ResetInputState();
-    void ResolvePendingZoomTransition(CDC* pDC, CDC& sourceDc, const CRect& rect);
+    void ResolvePendingZoomTransition(const CRect& rect, CBitmap target);
     bool StartZoomTransition();
     static const CItem* GetSingleSelectedDisplayItem();
 
@@ -89,7 +88,7 @@ protected:
     {
         const CItem* zoomOut = nullptr;
         const CItem* zoomInSettle = nullptr;
-        bool zoomInBounds = false;
+        bool zoomIn = false;
         bool buildTarget = false;
     };
 

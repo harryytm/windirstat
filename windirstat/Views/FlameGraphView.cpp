@@ -116,9 +116,10 @@ bool CFlameGraphView::PrepareDrawing(CDC* pDC, CRect& rect)
     return true;
 }
 
-void CFlameGraphView::RenderVisualization(CDC* pDC, const CRect rect)
+void CFlameGraphView::RenderVisualization(CDC* pDC, const CRect rect, CDC* targetDc)
 {
     RenderViewport(pDC, rect);
+    if (targetDc != nullptr) RenderViewport(targetDc, rect, false);
 }
 
 void CFlameGraphView::RenderViewport(CDC* pDC, CRect clip, const bool drawLabels) const

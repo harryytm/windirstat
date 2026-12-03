@@ -80,9 +80,9 @@ bool CGraphView::PrepareDrawing(CDC* /*pDC*/, CRect& rect)
     return !rect.IsEmpty();
 }
 
-bool CGraphView::CreateRenderBitmap(CDC* pDC, const CSize size, CBitmap& bitmap)
+bool CGraphView::CreateRenderBitmap(CDC* pDC, const CSize size)
 {
-    return bitmap.CreateCompatible(pDC, size.cx, size.cy);
+    return m_bitmap.CreateCompatible(pDC, size.cx, size.cy);
 }
 
 void CGraphView::OnDraw(CDC* pDC)
@@ -95,8 +95,6 @@ void CGraphView::OnDraw(CDC* pDC)
 
     CRect rect = GetClientRect();
     if (!PrepareDrawing(pDC, rect)) return;
-    if (std::exchange(m_pendingTransition.zoomInBounds, false))
-        m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
 
     CDC memoryDc(pDC);
     if (!memoryDc)
@@ -122,7 +120,7 @@ void CGraphView::OnDraw(CDC* pDC)
             // differently sized replacement.
             m_dimmed.Reset();
             m_dimmedSize = { 0, 0 };
-            if (!CreateRenderBitmap(pDC, rect.Size(), m_bitmap))
+            if (!CreateRenderBitmap(pDC, rect.Size()))
             {
                 DiscardRenderCache();
                 pDC->FillSolidRect(rect, GetBackgroundColor());
@@ -131,9 +129,19 @@ void CGraphView::OnDraw(CDC* pDC)
         }
 
         GdiObjectSelection selectBitmap(&memoryDc, &m_bitmap);
-        RenderVisualization(&memoryDc, rect);
+        CBitmap target;
+        if (std::exchange(m_pendingTransition.buildTarget, false))
+        {
+            if (CDC targetDc(pDC); targetDc && target.CreateCompatible(pDC, rect.Width(), rect.Height()))
+            {
+                const GdiObjectSelection selectTarget(&targetDc, &target);
+                RenderVisualization(&memoryDc, rect, &targetDc);
+            }
+            else RenderVisualization(&memoryDc, rect);
+        }
+        else RenderVisualization(&memoryDc, rect);
         m_lastZoomItem = CWinDirStatModel::Get()->GetZoomItem();
-        ResolvePendingZoomTransition(pDC, memoryDc, rect);
+        ResolvePendingZoomTransition(rect, std::move(target));
         m_dimmed.Reset();
         m_dimmedSize = { 0, 0 };
     }
@@ -423,11 +431,12 @@ const CItem* CGraphView::GetSingleSelectedDisplayItem()
     return selected.size() == 1 && selected.front() != nullptr ? GetDisplayItem(selected.front()) : nullptr;
 }
 
-void CGraphView::ResolvePendingZoomTransition(CDC* pDC, CDC& sourceDc, const CRect& rect)
+void CGraphView::ResolvePendingZoomTransition(const CRect& rect, CBitmap target)
 {
-    const bool buildTarget = std::exchange(m_pendingTransition.buildTarget, false);
+    const bool zoomIn = std::exchange(m_pendingTransition.zoomIn, false);
     const CItem* const zoomOut = std::exchange(m_pendingTransition.zoomOut, nullptr);
     const CItem* settle = std::exchange(m_pendingTransition.zoomInSettle, nullptr);
+    if (zoomIn) m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
     if (zoomOut != nullptr)
     {
         const auto focusRect = GetTransitionRect(zoomOut);
@@ -437,19 +446,10 @@ void CGraphView::ResolvePendingZoomTransition(CDC* pDC, CDC& sourceDc, const CRe
             return;
         }
         m_zoomTransition.SetFocusRect(*focusRect);
+        m_zoomTransition.ClearPrevious();
         settle = GetSingleSelectedDisplayItem();
     }
-    if (buildTarget)
-    {
-        CBitmap target;
-        if (CDC targetDc(pDC); targetDc && CreateRenderBitmap(pDC, rect.Size(), target))
-        {
-            const GdiObjectSelection selectTarget(&targetDc, &target);
-            targetDc.BitBlt(0, 0, rect.Width(), rect.Height(), &sourceDc, 0, 0, SRCCOPY);
-            PrepareTransitionSnapshot(targetDc);
-            m_zoomTransition.SetTargetBitmap(std::move(target));
-        }
-    }
+    if (target) m_zoomTransition.SetTargetBitmap(std::move(target));
     if (const auto settleRect = GetTransitionRect(settle))
         m_zoomTransition.SetSettleRect(*settleRect);
 }
@@ -476,7 +476,7 @@ bool CGraphView::StartZoomTransition()
     {
         style = ZoomIn;
         focusRect = GetTransitionRect(newZoom).value_or(CRect{});
-        pending.zoomInBounds = true;
+        pending.zoomIn = true;
         pending.buildTarget = !wireframe && !focusRect.IsEmpty();
         const CItem* const display = GetSingleSelectedDisplayItem();
         pending.zoomInSettle = (display != nullptr && display != newZoom && newZoom->IsAncestorOf(display)) ? display : nullptr;
