@@ -467,7 +467,25 @@ void CWdsListControl::DrawItem(const LPDRAWITEMSTRUCT pdis)
             ScopedBkColor backColorObj(&dcMem, backColorSub);
 
             // Draw the (sub)item text
-            DrawTextCache::Get().DrawTextCached(&dcMem, s, rcText, leftAlign, false, !highlight);
+            if (const auto tab = !leftAlign ? s.find(L'\t') : std::wstring::npos; tab != std::wstring::npos)
+            {
+                const std::wstring rightText = s.substr(tab + 1);
+                CRect rcRight = rcText;
+                DrawTextCache::Get().DrawTextCached(&dcMem, rightText, rcRight, false, true);
+                CRect rcValue(std::max(rcText.left, rcText.right - rcRight.Width()), rcText.top, rcText.right, rcText.bottom);
+                DrawTextCache::Get().DrawTextCached(&dcMem, rightText, rcValue, false, false, !highlight);
+
+                if (CRect rcLeft(rcText.left, rcText.top, rcValue.left - static_cast<int>(TEXT_X_MARGIN), rcText.bottom);
+                    rcLeft.Width() > 0)
+                {
+                    GdiObjectSelection symFont(&dcMem, GetSymbolFont());
+                    DrawTextCache::Get().DrawTextCached(&dcMem, s.substr(0, tab), rcLeft, true, false, !highlight);
+                }
+            }
+            else
+            {
+                DrawTextCache::Get().DrawTextCached(&dcMem, s, rcText, leftAlign, false, !highlight);
+            }
         }
 
         if (m_showGrid)
@@ -530,11 +548,28 @@ HFONT CWdsListControl::GetFont() const
     return m_cachedFont;
 }
 
+HFONT CWdsListControl::GetSymbolFont() const
+{
+    if (!m_symbolFont)
+    {
+        LOGFONTW lf{};
+        if (GetObjectW(GetFont(), sizeof(lf), &lf) != 0)
+        {
+            lf.lfCharSet = DEFAULT_CHARSET;
+            lf.lfPitchAndFamily = DEFAULT_PITCH | FF_DONTCARE;
+            wcscpy_s(lf.lfFaceName, wds::strFontSegoeUISymbol);
+            m_symbolFont = CFont(lf);
+        }
+    }
+    return m_symbolFont ? static_cast<HFONT>(m_symbolFont) : GetFont();
+}
+
 LRESULT CWdsListControl::OnSetFont(WPARAM /*wParam*/, LPARAM /*lParam*/)
 {
     m_cachedFont = nullptr;
     const LRESULT result = CallDefaultHandler();
     m_cachedFont = nullptr;
+    m_symbolFont.Reset();
     DrawTextCache::Get().ClearCache();
     CalculateRowHeight();
     SetRowHeight(m_rowHeight);
@@ -547,6 +582,7 @@ void CWdsListControl::OnSettingChange(UINT /*uFlags*/, LPCTSTR /*lpszSection*/)
     m_cachedFont = nullptr;
     CallDefaultHandler();
     m_cachedFont = nullptr;
+    m_symbolFont.Reset();
     DrawTextCache::Get().ClearCache();
     CalculateRowHeight();
     Invalidate(false);
@@ -568,7 +604,27 @@ int CWdsListControl::GetSubItemWidth(CWdsListItem* item, const int subitem, CDC*
     if (item->DrawSubItem(subitem, pDC, rc, 0, &width, &dummy)) return width;
 
     const auto text = item->GetText(subitem);
-    return text.empty() ? 0 : TEXT_X_MARGIN + pDC->GetTextExtent(text).cx;
+    if (text.empty()) return 0;
+    const auto measureText = [&](const std::wstring_view part) -> int
+    {
+        if (std::ranges::all_of(part, [](const WCHAR ch) { return ch < 0x80; }))
+            return pDC->GetTextExtent(part).cx;
+        CRect bounds;
+        pDC->DrawText(part, &bounds, DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        return bounds.Width();
+    };
+    if (const auto tab = text.find(L'\t'); tab != std::wstring::npos)
+    {
+        // Account for left/right cell margins plus the middle gap drawn between badge and value.
+        CRect rcLeft(0, 0, 3500, 20);
+        {
+            GdiObjectSelection symFont(pDC, GetSymbolFont());
+            DrawTextCache::Get().DrawTextCached(pDC, text.substr(0, tab), rcLeft, true, true);
+        }
+        return static_cast<int>(3 * TEXT_X_MARGIN) + rcLeft.Width() +
+            measureText(std::wstring_view(text).substr(tab + 1));
+    }
+    return static_cast<int>(2 * TEXT_X_MARGIN) + measureText(text);
 }
 
 void CWdsListControl::LoadPersistentAttributes()
@@ -1074,6 +1130,7 @@ void CWdsListControl::OnDestroy()
 {
     for (const auto* item : m_items) GetIconHandler()->ForgetAsyncShellInfoLookup(item);
     SavePersistentAttributes();
+    if (m_symbolFont.Reset()) DrawTextCache::Get().ClearCache();
     CListCtrl::OnDestroy();
 }
 

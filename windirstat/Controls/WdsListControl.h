@@ -126,6 +126,7 @@ protected:
     void ApplyColumnVisibility(int column);
     void DrawItem(LPDRAWITEMSTRUCT pdis) override;
     int GetSubItemWidth(CWdsListItem* item, int subitem, CDC* pDC = nullptr);
+    HFONT GetSymbolFont() const;
     bool IsColumnRequired(int subitem) const;
     virtual void OnItemContextMenu(CPoint /*point*/) {}
     void SavePersistentAttributes() const override;
@@ -167,6 +168,7 @@ protected:
     static constexpr DWORD WM_SELECTION_CHANGED = WM_APP + 1;
     bool m_selectionChangePending = false;
     mutable HFONT m_cachedFont = nullptr;
+    mutable CFont m_symbolFont;
     std::wstring m_typeAheadQuery;
     ULONGLONG m_typeAheadUntil = 0;
 
