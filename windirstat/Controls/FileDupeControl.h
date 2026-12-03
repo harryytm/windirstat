@@ -46,7 +46,6 @@ public:
     bool SelectDuplicateItem(const CItem* item, bool filterInFolderMode = false);
     std::vector<CItemDupe*> GetVerifiableSelectedGroups();
     void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
-    static constexpr bool IsDualLaneHashingEnabled() noexcept { return true; }
     static void StartHashing();
     static int FinalizeHashing(int stopReason);
     static void SuspendHashing();
@@ -95,7 +94,8 @@ private:
             hashLevel == ITHASH_MEDIUM ? wds::Mi : std::numeric_limits<ULONGLONG>::max();
     }
 
-    static constexpr ULONGLONG HeavyThresholdBytes = 64ull * wds::Mi;
+    static constexpr ULONGLONG HeavyThresholdBytes = 16ull * wds::Mi;
+    static constexpr ULONGLONG SampleThresholdBytes = 64ull * wds::Mi;
 
     struct InodeKey
     {
@@ -182,8 +182,12 @@ private:
     void SavePercentColumnWidth();
     static unsigned int HeavyWorkersFor(StorageMedia media) noexcept;
     static CItem* AcquireReadJob(CItem* item, bool reopenDone) noexcept;
+    static void ReleaseReadJob(CItem* owner);
     static void MarkFolderCancelled(CItem* item);
-    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue, bool deferHeavy);
+    static void SetHashingSuspended(bool suspended);
+    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue);
+    void EnqueueHashLocked(CItem* item, size_t level, ULONGLONG size);
+    int RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopReason);
     CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled, bool cached = false);
     void ReleaseDeferredLocked(const CItem* item) noexcept;
     void ClearDeferredLocked() noexcept;
