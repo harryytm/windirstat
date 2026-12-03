@@ -237,11 +237,7 @@ void CMainFrame::UpdateProgress()
         else if (m_progress != nullptr) state = TBPF_INDETERMINATE;
         if (state != m_taskbarButtonState && SUCCEEDED(m_taskbarList->SetProgressState(*this, state)))
             m_taskbarButtonState = state;
-        if (measured)
-        {
-            const ULONGLONG taskbarPos = hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos;
-            m_taskbarList->SetProgressValue(*this, taskbarPos, m_progressRange);
-        }
+        if (measured) m_taskbarList->SetProgressValue(*this, hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos, m_progressRange);
     }
 
     // Show the scan target with either its percentage or the localized scanning label.

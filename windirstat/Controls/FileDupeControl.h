@@ -31,7 +31,6 @@ public:
     bool SelectDuplicateItem(const CItem* item);
     std::vector<CItemDupe*> GetVerifiableSelectedGroups();
     void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
-    static constexpr bool IsDualLaneHashingEnabled() noexcept { return true; }
     static void StartHashing();
     static int FinalizeHashing(int stopReason);
     static void SuspendHashing();
@@ -111,8 +110,12 @@ private:
     static InodeKey MakeInodeKey(const CItem* item, ULONGLONG size, size_t level) noexcept;
     static unsigned int HeavyWorkersFor(StorageMedia media) noexcept;
     static CItem* AcquireReadJob(CItem* item, bool reopenDone) noexcept;
+    static void ReleaseReadJob(CItem* owner);
     static void MarkFolderCancelled(CItem* item);
-    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue, bool deferHeavy);
+    static void SetHashingSuspended(bool suspended);
+    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue);
+    void EnqueueHashLocked(CItem* item, size_t level, ULONGLONG size);
+    int RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopReason);
     CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled);
     void ReleaseDeferredLocked(const CItem* item) noexcept;
     void ClearDeferredLocked() noexcept;
