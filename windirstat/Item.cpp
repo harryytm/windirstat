@@ -1441,6 +1441,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
                     batch.FlushIfNeeded(true);
                     queue->WaitIfSuspended();
                 }
+                if (!COptions::ShowFilesystemMetadata && finder->IsReserved()) continue;
                 if (finder->IsDirectory())
                 {
                     if (COptions::ExcludeHiddenDirectory && finder->IsHidden() ||

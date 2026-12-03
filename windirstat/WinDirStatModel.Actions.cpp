@@ -381,6 +381,18 @@ void CWinDirStatModel::OnViewSpaceItem(const UINT commandId)
     StartScanningEngine({});
 }
 
+void CWinDirStatModel::OnUpdateViewMetadata(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(!IsScanRunning());
+    pCmdUI->SetCheck(COptions::ShowFilesystemMetadata);
+}
+
+void CWinDirStatModel::OnViewMetadata()
+{
+    COptions::ShowFilesystemMetadata = !COptions::ShowFilesystemMetadata;
+    if (HasRootItem() && !GetScanPathSpec().empty()) OnRefreshAll();
+}
+
 void CWinDirStatModel::OnTreeMapZoomIn()
 {
     // A <Files> row zooms to its folder, as its files do

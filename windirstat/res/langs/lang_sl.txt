@@ -171,6 +171,7 @@ IDS_MENU_SELECT=Izb&eri cilj...
 IDS_MENU_SET_DATES=Spremeni datume map glede na zadnjo spremembo
 IDS_MENU_SETTINGS=&Nastavitve
 IDS_MENU_SHADOW_COPY=Ustvari senčno kopijo
+IDS_MENU_SHOW_METADATA=Pokaži &metapodatke datotečnega sistema
 IDS_MENU_SHOW_UNKNOWN=P&okaži neznano
 IDS_MENU_SHOW_VISUALIZATION=Pokaži viz&ualizacijo
 IDS_MENU_SPARSIFY_FILE=Naredi datoteko redko

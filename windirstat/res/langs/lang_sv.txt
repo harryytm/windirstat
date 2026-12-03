@@ -171,6 +171,7 @@ IDS_MENU_SELECT=Välj &mål...
 IDS_MENU_SET_DATES=Ändra mappdatum efter senaste ändring
 IDS_MENU_SETTINGS=In&ställningar
 IDS_MENU_SHADOW_COPY=Skapa skuggkopia
+IDS_MENU_SHOW_METADATA=Visa filsystemets &metadata
 IDS_MENU_SHOW_UNKNOWN=Visa &okända
 IDS_MENU_SHOW_VISUALIZATION=Visa vis&ualisering
 IDS_MENU_SPARSIFY_FILE=Gör fil gles

@@ -171,6 +171,7 @@ IDS_MENU_SELECT=&Sélectionner la cible...
 IDS_MENU_SET_DATES=Modifier les dates des dossiers selon le dernier changement
 IDS_MENU_SETTINGS=&Paramètres
 IDS_MENU_SHADOW_COPY=Créer un cliché instantané
+IDS_MENU_SHOW_METADATA=Afficher les &métadonnées du système de fichiers
 IDS_MENU_SHOW_UNKNOWN=&Afficher inconnu
 IDS_MENU_SHOW_VISUALIZATION=Afficher la &visualisation
 IDS_MENU_SPARSIFY_FILE=Rendre le fichier clairsemé

@@ -171,6 +171,7 @@ IDS_MENU_SELECT=&Doel selecteren...
 IDS_MENU_SET_DATES=Mapdatums op laatste wijziging instellen
 IDS_MENU_SETTINGS=&Instellingen
 IDS_MENU_SHADOW_COPY=Schaduwkopie maken
+IDS_MENU_SHOW_METADATA=Bestandssysteem&metadata weergeven
 IDS_MENU_SHOW_UNKNOWN=&Onbekend weergeven
 IDS_MENU_SHOW_VISUALIZATION=&Visualisatie weergeven
 IDS_MENU_SPARSIFY_FILE=Bestand spars maken

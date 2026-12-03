@@ -171,6 +171,7 @@ IDS_MENU_SELECT=लक्ष्य चुनें... (&E)
 IDS_MENU_SET_DATES=फ़ोल्डर की तारीख़ें अंतिम बदलाव के अनुसार बदलें
 IDS_MENU_SETTINGS=सेटिंग (&S)
 IDS_MENU_SHADOW_COPY=शैडो कॉपी बनाएँ
+IDS_MENU_SHOW_METADATA=फ़ाइल सिस्टम मेटाडेटा दिखाएँ (&M)
 IDS_MENU_SHOW_UNKNOWN=अज्ञात जगह दिखाएँ (&U)
 IDS_MENU_SHOW_VISUALIZATION=दृश्यांकन दिखाएँ (&V)
 IDS_MENU_SPARSIFY_FILE=फ़ाइल को स्पार्स बनाएँ

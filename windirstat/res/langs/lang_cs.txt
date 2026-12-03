@@ -171,6 +171,7 @@ IDS_MENU_SELECT=Vybrat &cíl...
 IDS_MENU_SET_DATES=Nastavit datumy složek podle poslední změny
 IDS_MENU_SETTINGS=&Nastavení
 IDS_MENU_SHADOW_COPY=Vytvořit stínovou kopii
+IDS_MENU_SHOW_METADATA=Zobrazit &metadata souborového systému
 IDS_MENU_SHOW_UNKNOWN=Zobrazit ne&známé
 IDS_MENU_SHOW_VISUALIZATION=Zobrazit viz&ualizaci
 IDS_MENU_SPARSIFY_FILE=Vytvořit sparse soubor

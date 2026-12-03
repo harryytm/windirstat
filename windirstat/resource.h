@@ -409,6 +409,7 @@
 #define ID_VIEW_SHOWFILETYPES           32944
 #define ID_VIEW_SHOWFREESPACE           32945
 #define ID_VIEW_SHOWUNKNOWN             32946
+#define ID_VIEW_SHOWMETADATA            32978
 #define ID_VIEW_SHOWVISUALIZATION       32947
 #define ID_VIEW_SUNBURST                32948
 #define ID_VIEW_TOOLBAR                 32949
