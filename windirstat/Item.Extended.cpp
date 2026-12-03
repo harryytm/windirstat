@@ -6,7 +6,6 @@
 
 #include "pch.h"
 #include "Item.h"
-#include "FileDupeControl.h"
 #include "FinderBasic.h"
 #include "FinderWsl.h"
 
@@ -1196,8 +1195,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     }
 
     // Open content for reading - avoid filesystem files that are actively being written to
-    const bool overlappedLocal = !IsTypeOrFlag(ITF_MTP) &&
-        CFileDupeControl::IsDualLaneHashingEnabled() && (sampled || hashSizeLimit > wds::Mi);
+    const bool overlappedLocal = !IsTypeOrFlag(ITF_MTP) && (sampled || hashSizeLimit > wds::Mi);
     SmartPointer hFile(CloseHandle, HANDLE{});
     CComPtr<IStream> fileStream;
     if (IsTypeOrFlag(ITF_MTP))

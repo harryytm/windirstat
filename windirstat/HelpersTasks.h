@@ -130,17 +130,7 @@ HRESULT ReadFileContent(HANDLE file, IStream* stream, void* buffer, ULONG size, 
     std::optional<ULONGLONG> offset = std::nullopt);
 HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
     BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead,
-    bool(*onChunk)(void* context, const BYTE* data, DWORD size), void* context);
-
-template <typename Fn>
-HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
-    BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead, Fn&& onChunk)
-{
-    using Callable = std::remove_reference_t<Fn>;
-    return ReadFileOverlapped(file, fileSize, bytesToRead, sampled, queue, totalBytesRead,
-        [](void* ctx, const BYTE* data, DWORD size) -> bool { return (*static_cast<Callable*>(ctx))(data, size); },
-        std::addressof(onChunk));
-}
+    const std::function<bool(const BYTE*, DWORD)>& onChunk);
 std::wstring ComputeFileHashes(const CItem* item, CProgressDlg* pProgressDlg);
 
 // Process priority and VHD optimization

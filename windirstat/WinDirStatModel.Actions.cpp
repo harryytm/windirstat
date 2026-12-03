@@ -1378,8 +1378,7 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
                 [this, range, highWater = 0ull]() mutable noexcept -> int {
                     if (range == 0 || !HasRootItem()) return -1;
                     highWater = CFileDupeControl::AdjustProgressPos(GetRootItem()->GetProgressPos(), highWater);
-                    const ULONGLONG cap = CFileDupeControl::HasPendingHashes() ? 99ull : 100ull;
-                    return static_cast<int>(std::min(cap, highWater * 100ull / range));
+                    return static_cast<int>(std::min(CFileDupeControl::HasPendingHashes() ? 99ull : 100ull, highWater * 100ull / range));
                 });
         }
 
