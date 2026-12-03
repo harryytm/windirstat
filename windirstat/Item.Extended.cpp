@@ -428,18 +428,18 @@ int CItem::CompareSibling(const CTreeListItem* tlib, const int subitem) const
 
     if ((COptions::GroupDriveStatsFirst || COptions::GroupFoldersBeforeFiles) && GetItemType() != other->GetItemType())
     {
-        const auto getRank = [](const CItem* item) noexcept
+        const auto getRank = [](const CItem* item) noexcept -> int
         {
             if (COptions::GroupDriveStatsFirst && item->IsTypeOrFlag(IT_FREESPACE, IT_UNKNOWN, IT_HLINKS))
-                return std::to_underlying(item->GetItemType());
-            return COptions::GroupFoldersBeforeFiles
-                ? std::to_underlying(IT_MASK) + std::to_underlying(item->GetItemType())
-                : std::to_underlying(ITF_ANY);
+                return 0;
+            if (COptions::GroupFoldersBeforeFiles)
+                return item->IsTypeOrFlag(IT_FILE, IT_FILES_NODE) ? 2 : 1;
+            return 1;
         };
 
         if (const int diff = usignum(getRank(this), getRank(other)); diff != 0)
         {
-            return (subitem == COL_NAME || subitem == COL_LAST_CHANGE) ? diff : -diff;
+            return 2 * diff;
         }
     }
 
