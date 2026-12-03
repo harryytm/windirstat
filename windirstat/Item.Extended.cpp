@@ -176,7 +176,11 @@ std::wstring CItem::GetText(const int subitem) const
         if (!HasSizePhysical()) return {};
         if (IsTypeOrFlag(ITF_HARDLINK))
         {
-            return L"⧉ " + FormatBytes(GetSizePhysicalRaw());
+            const CItem* indexItem = FindHardlinksIndexItem();
+            const size_t links = indexItem ? indexItem->GetChildren().size() : 0;
+            return links > 1
+                ? std::format(L"⧉ ({}) {}", links, FormatBytes(GetSizePhysicalRaw()))
+                : L"⧉ " + FormatBytes(GetSizePhysicalRaw());
         }
         if (IsTypeOrFlag(IT_HLINKS_FILE))
         {
@@ -842,6 +846,8 @@ void CItem::UpwardDrivePacman() const
 
 // --- Hardlinks & Hashing ---
 
+static constexpr ULONGLONG HARDLINK_INDEX_SETS = 20;
+
 void CItem::CreateHardlinksItem()
 {
     assert(IsTypeOrFlag(IT_DRIVE));
@@ -851,11 +857,11 @@ void CItem::CreateHardlinksItem()
     // Create 20 Index Set subfolders (Index Set 1 through Index 20)
     // On file systems with many hardlinks, this helps reduce the items
     // to expand in the interface when viewing hardlink structures
-    constexpr char INDEX_SET_COUNT = 20;
-    for (const int i : std::views::iota(1, INDEX_SET_COUNT + 1))
+    for (const ULONGLONG i : std::views::iota(1ull, HARDLINK_INDEX_SETS + 1))
     {
         const auto indexSet = CItem::Create(IT_HLINKS_SET,
             std::format(L"{} ≡ 0x{:02X}", Localization::Lookup(IDS_COL_INDEX), i));
+        indexSet->SetIndex(i - 1);
         indexSet->SetDone();
         hardlinks->AddChild(indexSet);
     }
@@ -872,33 +878,21 @@ CItem* CItem::FindHardlinksItem() const
 
 CItem* CItem::FindHardlinksIndexItem() const
 {
-    // Only applicable for files with ITF_HARDLINK flag
-    if (!IsTypeOrFlag(ITF_HARDLINK) || GetIndex() == 0)
-    {
-        return nullptr;
-    }
-
-    // Find the <Hardlinks> container
+    const ULONGLONG index = GetIndex();
+    if (!IsTypeOrFlag(ITF_HARDLINK) || index == 0) return nullptr;
     const CItem* hardlinksItem = FindHardlinksItem();
-    if (hardlinksItem == nullptr)
-    {
-        return nullptr;
-    }
+    if (hardlinksItem == nullptr) return nullptr;
 
-    // Search through Index Sets to find the IT_HLINKS_IDX with matching index
-    for (const auto* indexSet : hardlinksItem->GetChildren())
-    {
-        if (!indexSet->IsTypeOrFlag(IT_HLINKS_SET)) continue;
-        for (auto* indexFolder : indexSet->GetChildren())
-        {
-            if (indexFolder->IsTypeOrFlag(IT_HLINKS_IDX) && indexFolder->GetIndex() == GetIndex())
-            {
-                return indexFolder;
-            }
-        }
-    }
+    const ULONGLONG bucket = index % HARDLINK_INDEX_SETS;
+    const auto& sets = hardlinksItem->GetChildren();
+    const auto setIt = std::ranges::find_if(sets, [bucket](const CItem* s) noexcept
+        { return s->IsTypeOrFlag(IT_HLINKS_SET) && s->GetIndex() == bucket; });
+    if (setIt == sets.end()) return nullptr;
 
-    return nullptr;
+    const auto& entries = (*setIt)->GetChildren();
+    const auto idxIt = std::ranges::find_if(entries, [index](const CItem* f) noexcept
+        { return f->IsTypeOrFlag(IT_HLINKS_IDX) && f->GetIndex() == index; });
+    return idxIt != entries.end() ? *idxIt : nullptr;
 }
 
 void CItem::RemoveHardlinksItem()
@@ -985,8 +979,7 @@ void CItem::DoHardlinkAdjustment()
         auto itemSizeMin = std::numeric_limits<ULONGLONG>::max();
 
         // Determine which Index Set this belongs to (modulus 20, 0-based index)
-        constexpr auto INDEX_SET_COUNT = 20u;
-        const size_t setIndex = index % INDEX_SET_COUNT;  // 0-19
+        const size_t setIndex = static_cast<size_t>(index % HARDLINK_INDEX_SETS);  // 0-19
         CItem* indexSetItem = setIndex < indexSets.size() ? indexSets[setIndex] : nullptr;
 
         if (indexSetItem == nullptr) continue;
