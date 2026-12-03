@@ -317,6 +317,7 @@ void CGraphView::ResetZoom(const CPoint point)
 void CGraphView::Inactivate(const bool clearLayout)
 {
     ClearHover();
+    CancelZoomTransition(true);
     if (clearLayout) ClearVisualizationLayout();
     if (m_bitmap.m_hObject == nullptr) return;
 
@@ -433,13 +434,16 @@ const CItem* CGraphView::GetSingleSelectedDisplayItem()
 
 void CGraphView::ResolvePendingZoomTransition(const CRect& rect, CBitmap target)
 {
-    const bool zoomIn = std::exchange(m_pendingTransition.zoomIn, false);
-    const CItem* const zoomOut = std::exchange(m_pendingTransition.zoomOut, nullptr);
-    const CItem* settle = std::exchange(m_pendingTransition.zoomInSettle, nullptr);
-    if (zoomIn) m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
-    if (zoomOut != nullptr)
+    const PendingTransition pending = std::exchange(m_pendingTransition, {});
+    const CItem* settle = nullptr;
+    if (pending.kind == PendingTransition::Kind::ZoomIn)
     {
-        const auto focusRect = GetTransitionRect(zoomOut);
+        m_zoomTransition.SetOuterRect(GetTransitionBounds(rect));
+        settle = pending.item;
+    }
+    else if (pending.kind == PendingTransition::Kind::ZoomOut)
+    {
+        const auto focusRect = GetTransitionRect(pending.item);
         if (!focusRect)
         {
             if (COptions::GetZoomAnimationMode() == ZoomAnimationMode::Wireframe) CancelZoomTransition();
@@ -476,16 +480,21 @@ bool CGraphView::StartZoomTransition()
     {
         style = ZoomIn;
         focusRect = GetTransitionRect(newZoom).value_or(CRect{});
-        pending.zoomIn = true;
-        pending.buildTarget = !wireframe && !focusRect.IsEmpty();
         const CItem* const display = GetSingleSelectedDisplayItem();
-        pending.zoomInSettle = (display != nullptr && display != newZoom && newZoom->IsAncestorOf(display)) ? display : nullptr;
+        pending = {
+            .kind = PendingTransition::Kind::ZoomIn,
+            .item = (display != nullptr && display != newZoom && newZoom->IsAncestorOf(display)) ? display : nullptr,
+            .buildTarget = !wireframe && !focusRect.IsEmpty(),
+        };
     }
     else if (newZoom->IsAncestorOf(oldZoom))
     {
         style = ZoomOut;
-        pending.zoomOut = oldZoom;
-        pending.buildTarget = !wireframe;
+        pending = {
+            .kind = PendingTransition::Kind::ZoomOut,
+            .item = oldZoom,
+            .buildTarget = !wireframe,
+        };
         outerRect = GetTransitionBounds(GetClientRect());
     }
 

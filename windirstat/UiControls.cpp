@@ -932,6 +932,8 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
     const bool missingFocus = options.wireframe && options.style != Style::ZoomOut && clippedFocus.IsEmpty();
     if (!window || timerId == 0 || (needsPrevious && !previous) || missingFocus || options.durationMs == 0)
         return false;
+    if (window.SetTimer(timerId, TransitionFrameMs, TIMERV_NO_COALESCING) == 0)
+        return false;
 
     if (needsPrevious) m_previous = std::move(previous);
     else previous.Reset();
@@ -940,7 +942,6 @@ bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBit
         (options.wireframe && options.style != Style::CrossFade ? WakeFadeDurationMs(options.durationMs) : 0);
     m_timerId = timerId;
     m_linear = 0.0f;
-    window.SetTimer(m_timerId, TransitionFrameMs, TIMERV_NO_COALESCING);
     return true;
 }
 
@@ -970,6 +971,11 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
 bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) noexcept
 {
     if (!IsActive() || timerId != m_timerId) return false;
+    if (!window || !window.IsWindowVisible())
+    {
+        Cancel(window);
+        return true;
+    }
     if (m_startTick != std::chrono::steady_clock::time_point{})
     {
         const float elapsedMs = std::chrono::duration<float, std::milli>(
@@ -984,7 +990,56 @@ bool CViewTransition::Advance(const WindowRef window, const UINT_PTR timerId) no
     return true;
 }
 
-bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport, const HBITMAP currentBitmap) const noexcept
+bool CViewTransition::PaintCrossFade(CDC& targetDc, CDC& scratchDc, const CRect viewport,
+    const CRect bounds, const HBITMAP currentBitmap) const noexcept
+{
+    if (m_options.wireframe) return false;
+    BlendBitmap(targetDc, scratchDc, m_previous, viewport, bounds, 255);
+    BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, ToAlpha(EaseOut(m_linear)));
+    return true;
+}
+
+bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect viewport,
+    const HBITMAP currentBitmap, const FrameState& frame) noexcept
+{
+    const bool zoomInExpand = frame.zoomIn && m_linear <= frame.split;
+    const HBITMAP base = zoomInExpand ? static_cast<HBITMAP>(m_previous) : currentBitmap;
+    if (base == nullptr) return false;
+    BlendBitmap(targetDc, scratchDc, base, viewport, frame.bounds, 255);
+    DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, frame.leadRect,
+        frame.outer + viewport.TopLeft(), frame.zoomIn && (!frame.hasSettle || zoomInExpand),
+        frame.wakeOpacity, frame.frameOpacity);
+    return true;
+}
+
+void CViewTransition::PaintMorph(CDC& targetDc, CDC& scratchDc, const CRect viewport,
+    const HBITMAP currentBitmap, const FrameState& frame) noexcept
+{
+    const HBITMAP targetBitmap = m_target ? static_cast<HBITMAP>(m_target) : currentBitmap;
+    if (frame.zoomIn)
+    {
+        if (frame.fadeAlpha > 0 && frame.dst == viewport) m_previous.Reset();
+        if (frame.fadeAlpha < 255)
+        {
+            if (frame.dst != viewport) BlendBitmap(targetDc, scratchDc, m_previous, viewport, frame.bounds, 255);
+            BlendBitmap(targetDc, scratchDc, targetBitmap, frame.dst, frame.outer, 255);
+        }
+        BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, frame.bounds, frame.fadeAlpha);
+    }
+    else
+    {
+        BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, frame.bounds, 255);
+        BlendBitmap(targetDc, scratchDc, targetBitmap, frame.dst, frame.focus, static_cast<BYTE>(255 - frame.fadeAlpha));
+    }
+
+    if (frame.hasSettle && m_linear > frame.split)
+        DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, frame.leadRect,
+            frame.endRect + viewport.TopLeft(), false, frame.wakeOpacity, frame.frameOpacity);
+    else if (!frame.zoomIn || frame.fadeAlpha == 0)
+        DrawFocusFrame(targetDc, frame.dst, m_options);
+}
+
+bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport, const HBITMAP currentBitmap) noexcept
 {
     if (!IsActive() || !scratchDc || viewport.IsEmpty() || currentBitmap == nullptr)
         return false;
@@ -995,16 +1050,10 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     CRect outer = clip(m_options.outerRect);
     if (outer.IsEmpty()) outer = bounds;
     const CRect focus = clip(m_options.focusRect);
-    const CRect settle = clip(m_options.settleRect);
-
     if (focus.IsEmpty() || m_options.style == Style::CrossFade)
-    {
-        if (m_options.wireframe) return false;
-        BlendBitmap(targetDc, scratchDc, m_previous, viewport, bounds, 255);
-        BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, ToAlpha(EaseOut(m_linear)));
-        return true;
-    }
+        return PaintCrossFade(targetDc, scratchDc, viewport, bounds, currentBitmap);
 
+    const CRect settle = clip(m_options.settleRect);
     const bool zoomIn = m_options.style == Style::ZoomIn;
     const CRect& startRect = zoomIn ? focus : outer;
     const CRect& endRect = zoomIn ? outer : focus;
@@ -1016,38 +1065,23 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
         ? CRect::Lerp(endRect, settle, EaseInOut((m_linear - split) / std::max(fadeStart - split, 0.001f))) + viewport.TopLeft()
         : dst;
     const float wakeOpacity = m_linear <= fadeStart ? 1.0f : (1.0f - m_linear) / std::max(1.0f - fadeStart, 0.001f);
-    const float frameOpacity = settle.IsEmpty() ? wakeOpacity : 1.0f;
-
-    if (m_options.wireframe)
-    {
-        const bool zoomInExpand = zoomIn && m_linear <= split;
-        const HBITMAP base = zoomInExpand ? static_cast<HBITMAP>(m_previous) : currentBitmap;
-        if (base == nullptr) return false;
-        BlendBitmap(targetDc, scratchDc, base, viewport, bounds, 255);
-        DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, leadRect,
-            outer + viewport.TopLeft(), zoomIn && (!hasSettle || zoomInExpand), wakeOpacity, frameOpacity);
-        return true;
-    }
-
     const float fadeSpan = hasSettle ? ScaledPhase(0.25f) : (1.0f - split);
-    const BYTE fadeAlpha = m_linear <= split ? 0 : ToAlpha((m_linear - split) / std::max(fadeSpan, 0.001f));
-    if (zoomIn)
-    {
-        if (fadeAlpha < 255)
-        {
-            if (dst != viewport) BlendBitmap(targetDc, scratchDc, m_previous, viewport, bounds, 255);
-            BlendBitmap(targetDc, scratchDc, m_target ? static_cast<HBITMAP>(m_target) : currentBitmap, dst, outer, 255);
-        }
-        BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
-    }
-    else
-    {
-        BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
-        BlendBitmap(targetDc, scratchDc, m_target ? static_cast<HBITMAP>(m_target) : currentBitmap, dst, focus, static_cast<BYTE>(255 - fadeAlpha));
-    }
-    if (hasSettle && m_linear > split)
-        DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, leadRect, endRect + viewport.TopLeft(), false, wakeOpacity, frameOpacity);
-    else if (!zoomIn || fadeAlpha == 0)
-        DrawFocusFrame(targetDc, dst, m_options);
+    const FrameState frame{
+        .bounds = bounds,
+        .outer = outer,
+        .focus = focus,
+        .dst = dst,
+        .leadRect = leadRect,
+        .endRect = endRect,
+        .split = split,
+        .wakeOpacity = wakeOpacity,
+        .frameOpacity = settle.IsEmpty() ? wakeOpacity : 1.0f,
+        .fadeAlpha = m_linear <= split ? static_cast<BYTE>(0) : ToAlpha((m_linear - split) / std::max(fadeSpan, 0.001f)),
+        .zoomIn = zoomIn,
+        .hasSettle = hasSettle,
+    };
+
+    if (m_options.wireframe) return PaintWireframe(targetDc, scratchDc, viewport, currentBitmap, frame);
+    PaintMorph(targetDc, scratchDc, viewport, currentBitmap, frame);
     return true;
 }

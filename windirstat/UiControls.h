@@ -372,18 +372,43 @@ public:
         bool wireframe = false;
     };
 
+    CViewTransition() = default;
+    CViewTransition(const CViewTransition&) = delete;
+    CViewTransition& operator=(const CViewTransition&) = delete;
+
+    // Starts a transition using client-relative rects; leaves `previous` untouched if timer creation fails.
     bool Start(WindowRef window, UINT_PTR timerId, CBitmap& previous, const Options& options) noexcept;
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
     void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
+    // Sets the post-zoom settle target in client coordinates and extends duration when distinct from endRect.
     void SetSettleRect(CRect settleRect) noexcept;
     void SetTargetBitmap(CBitmap target) noexcept { m_target = std::move(target); }
+    // Releases m_previous once no longer needed (e.g. ZoomOut with a valid focusRect).
     void ClearPrevious() noexcept { m_previous.Reset(); }
     void Cancel(WindowRef window = {}) noexcept;
+    // Advances elapsed progress; cancels automatically if the window is hidden or invalid.
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
-    bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
+    // Composites the current transition frame into targetDc (clipping options rects relative to viewport).
+    bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) noexcept;
     bool IsActive() const noexcept { return m_timerId != 0; }
 
 private:
+    struct FrameState
+    {
+        CRect bounds;
+        CRect outer;
+        CRect focus;
+        CRect dst;
+        CRect leadRect;
+        CRect endRect;
+        float split = 0.0f;
+        float wakeOpacity = 0.0f;
+        float frameOpacity = 0.0f;
+        BYTE fadeAlpha = 0;
+        bool zoomIn = false;
+        bool hasSettle = false;
+    };
+
     constexpr float ScaledPhase(const float ratio) const noexcept
     {
         return m_effectiveDurationMs > 0
@@ -391,11 +416,15 @@ private:
             : ratio;
     }
 
+    bool PaintCrossFade(CDC& targetDc, CDC& scratchDc, CRect viewport, CRect bounds, HBITMAP currentBitmap) const noexcept;
+    bool PaintWireframe(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap, const FrameState& frame) noexcept;
+    void PaintMorph(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap, const FrameState& frame) noexcept;
+
     CBitmap m_previous;
     CBitmap m_target;
-    mutable CBitmap m_wakePixel;
+    CBitmap m_wakePixel;
     Options m_options;
-    mutable std::chrono::steady_clock::time_point m_startTick{};
+    std::chrono::steady_clock::time_point m_startTick{};
     DWORD m_effectiveDurationMs = 0;
     UINT_PTR m_timerId = 0;
     float m_linear = 1.0f;

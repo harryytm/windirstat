@@ -36,6 +36,7 @@ protected:
     virtual void DrawEmptyPlaceholder(CDC* pDC, const CRect& rect) = 0;
     virtual bool CreateRenderBitmap(CDC* pDC, CSize size);
     virtual bool PrepareDrawing(CDC* pDC, CRect& rect);
+    // Renders the view into pDC; when targetDc is non-null, also writes a label-free full-rect snapshot into targetDc (including on empty-root early exits).
     virtual void RenderVisualization(CDC* pDC, CRect rect, CDC* targetDc = nullptr) = 0;
     virtual void DrawSelection(CDC* pDC) = 0;
     virtual void DrawHover(CDC* pDC) = 0;
@@ -86,9 +87,9 @@ private:
 protected:
     struct PendingTransition
     {
-        const CItem* zoomOut = nullptr;
-        const CItem* zoomInSettle = nullptr;
-        bool zoomIn = false;
+        enum class Kind : std::uint8_t { None, ZoomIn, ZoomOut };
+        Kind kind = Kind::None;
+        const CItem* item = nullptr; // ZoomIn: optional settle descendant; ZoomOut: old zoom root
         bool buildTarget = false;
     };
 
