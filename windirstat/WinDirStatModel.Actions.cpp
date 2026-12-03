@@ -252,7 +252,11 @@ void CWinDirStatModel::OnFilterExcludeItem()
 void CWinDirStatModel::OnGroupFoldersBeforeFiles()
 {
     COptions::GroupFoldersBeforeFiles = !COptions::GroupFoldersBeforeFiles;
-    NotifyPanes(MODEL_CHANGE_SORT_ORDER);
+    if (auto* tree = CFileTreeControl::Get(); tree != nullptr)
+    {
+        tree->SortItems();
+        tree->Invalidate();
+    }
 }
 
 void CWinDirStatModel::OnUpdateGroupFoldersBeforeFiles(CCmdUI* pCmdUI)
@@ -263,7 +267,11 @@ void CWinDirStatModel::OnUpdateGroupFoldersBeforeFiles(CCmdUI* pCmdUI)
 void CWinDirStatModel::OnGroupDriveStatsFirst()
 {
     COptions::GroupDriveStatsFirst = !COptions::GroupDriveStatsFirst;
-    NotifyPanes(MODEL_CHANGE_SORT_ORDER);
+    if (auto* tree = CFileTreeControl::Get(); tree != nullptr)
+    {
+        tree->SortItems();
+        tree->Invalidate();
+    }
 }
 
 void CWinDirStatModel::OnUpdateGroupDriveStatsFirst(CCmdUI* pCmdUI)
