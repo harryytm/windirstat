@@ -16,7 +16,7 @@ CFileDupeControl::CFileDupeControl() : CTreeListControl(COptions::DupeViewColumn
 CFileDupeControl::~CFileDupeControl()
 {
     CancelHashing(CWinDirStatModel::Abort);
-    (void)FinalizeHashing(CWinDirStatModel::Abort);
+    FinalizeHashing(CWinDirStatModel::Abort);
     m_singleton = nullptr;
 }
 
@@ -74,24 +74,14 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
             }
             else return;
         }
-        try
-        {
-            HashItem(next.item, next.level, queue, true);
-        }
+        try { HashItem(next.item, next.level, queue); }
         catch (...)
         {
-            if (next.owner != nullptr)
-            {
-                std::scoped_lock lock(m_trackerMutex);
-                m_cancelledOwners.push_back(next.owner);
-            }
+            std::scoped_lock lock(m_trackerMutex);
+            m_cancelledOwners.push_back(next.owner);
             throw;
         }
-        if (next.owner != nullptr)
-        {
-            next.owner->UpwardSubtractReadJobs(1);
-            next.owner->UpwardDrivePacman();
-        }
+        ReleaseReadJob(next.owner);
     }
 }
 
@@ -318,21 +308,21 @@ unsigned int CFileDupeControl::HeavyWorkersFor(StorageMedia media) noexcept
     return std::min(user, crypto ? 4u : 2u);
 }
 
-CItem* CFileDupeControl::AcquireReadJob(CItem* item, bool reopenDone) noexcept
+CItem* CFileDupeControl::AcquireReadJob(CItem* item, const bool reopenDone) noexcept
 {
-    if (item == nullptr) return nullptr;
-    CItem* owner = item->GetParent();
-    if (!reopenDone)
-    {
-        while (owner != nullptr && (owner->IsLeaf() || owner->IsDone())) owner = owner->GetParent();
-        if (owner == nullptr) return nullptr;
-        owner->UpwardAddReadJobs(1);
-        return owner;
-    }
+    CItem* owner = item != nullptr ? item->GetParent() : nullptr;
+    if (!reopenDone) while (owner != nullptr && (owner->IsLeaf() || owner->IsDone())) owner = owner->GetParent();
     if (owner == nullptr || owner->IsLeaf()) return nullptr;
     owner->UpwardAddReadJobs(1);
-    if (owner->IsDone()) owner->UpwardSetUndone();
+    if (reopenDone && owner->IsDone()) owner->UpwardSetUndone();
     return owner;
+}
+
+void CFileDupeControl::ReleaseReadJob(CItem* owner)
+{
+    if (owner == nullptr) return;
+    owner->UpwardSubtractReadJobs(1);
+    owner->UpwardDrivePacman();
 }
 
 void CFileDupeControl::MarkFolderCancelled(CItem* item)
@@ -366,7 +356,24 @@ void CFileDupeControl::PublishMatch(const HashKey& key, std::span<CItem* const> 
     }
 }
 
-void CFileDupeControl::HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue, bool deferHeavy)
+void CFileDupeControl::EnqueueHashLocked(CItem* item, const size_t level, const ULONGLONG size)
+{
+    // Medium stages stay on scan workers; full hashes of huge files wait for the per-disk lanes
+    const bool large = size > HeavyThresholdBytes;
+    if (level == 1) m_pendingHashes.push_front({ item, AcquireReadJob(item, false), level });
+    else if (large && !m_sampleLargeFiles)
+    {
+        m_heavyHashes.push_back({ item, AcquireReadJob(item, true) });
+        m_heavyRemaining.fetch_add(1, std::memory_order_relaxed);
+    }
+    else
+    {
+        m_mediumHashes.push_back({ item, AcquireReadJob(item, true), large ? 4ull * wds::Mi : size });
+        std::ranges::push_heap(m_mediumHashes, std::ranges::greater{}, &MediumEntry::bytes);
+    }
+}
+
+void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<CItem*>* queue)
 {
     static constexpr std::array hashLevels{ ITHASH_SMALL, ITHASH_MEDIUM, ITHASH_LARGE };
     const ITEMTYPE hashLevel = hashLevels[level];
@@ -376,9 +383,10 @@ void CFileDupeControl::HashItem(CItem* item, size_t level, BlockingQueue<CItem*>
         size <= HashThreshold(ITHASH_MEDIUM) ? 1 : 2;
     const InodeKey inodeKey = MakeInodeKey(item, size, level);
 
+    // Record results under the tracker lock; completed matches are published once it is released
     const HashKey* publishKey = nullptr;
     std::vector<CItem*> publishItems;
-    auto record = [&](HashTracker::value_type* trackerEntry, CItem* target)
+    const auto record = [&](HashTracker::value_type* trackerEntry, CItem* target)
     {
         if (trackerEntry == nullptr)
         {
@@ -390,26 +398,11 @@ void CFileDupeControl::HashItem(CItem* item, size_t level, BlockingQueue<CItem*>
         entry.emplace_back(target);
         if (entry.size() < 2) return;
 
+        // Promote the first matching pair once, then only each new arrival
         if (level != maxHashLevel)
         {
-            const size_t nextLevel = level + 1;
-            const auto enqueueNext = [&](CItem* nextItem)
-            {
-                if (deferHeavy && nextLevel == 2 && !m_sampleLargeFiles && size > HeavyThresholdBytes)
-                {
-                    m_heavyHashes.push_back({ nextItem, AcquireReadJob(nextItem, true), false });
-                    m_heavyRemaining.fetch_add(1, std::memory_order_relaxed);
-                }
-                else if (nextLevel == 1) m_pendingHashes.push_front({ nextItem, AcquireReadJob(nextItem, false), nextLevel });
-                else
-                {
-                    const ULONGLONG readBytes = (m_sampleLargeFiles && size > HeavyThresholdBytes) ? 4ull * wds::Mi : size;
-                    m_mediumHashes.push_back({ nextItem, AcquireReadJob(nextItem, true), readBytes });
-                    std::ranges::push_heap(m_mediumHashes, std::ranges::greater{}, &MediumEntry::bytes);
-                }
-            };
-            enqueueNext(target);
-            if (entry.size() == 2) enqueueNext(entry.front());
+            EnqueueHashLocked(target, level + 1, size);
+            if (entry.size() == 2) EnqueueHashLocked(entry.front(), level + 1, size);
             return;
         }
 
@@ -417,70 +410,54 @@ void CFileDupeControl::HashItem(CItem* item, size_t level, BlockingQueue<CItem*>
         if (entry.size() == 2) publishItems.push_back(entry.front());
         publishItems.push_back(target);
     };
+    const auto publish = [&] { if (publishKey != nullptr) PublishMatch(*publishKey, publishItems, sampled); };
 
-    bool cacheHit = false;
+    // Reuse a hardlinked sibling's result at this level, or wait for it
+    std::unique_lock lock(m_trackerMutex);
+    if (item->IsTypeOrFlag(ITHASH_SKIP, hashLevel)) return;
+    item->SetFlag(hashLevel);
+    if (inodeKey.idx != 0)
     {
-        std::scoped_lock lock(m_trackerMutex);
-        if (item->IsTypeOrFlag(ITHASH_SKIP, hashLevel)) return;
-        item->SetFlag(hashLevel);
-        if (inodeKey.idx != 0)
+        const auto [it, first] = m_inodeHashes.try_emplace(inodeKey);
+        if (!first && !it->second.done)
         {
-            const auto [it, first] = m_inodeHashes.try_emplace(inodeKey);
-            if (!first)
-            {
-                if (!it->second.done)
-                {
-                    it->second.waiters.push_back(item);
-                    return;
-                }
-                record(it->second.entry, item);
-                cacheHit = true;
-            }
+            it->second.waiters.push_back(item);
+            return;
+        }
+        if (!first)
+        {
+            record(it->second.entry, item);
+            lock.unlock();
+            publish();
+            return;
         }
     }
-    if (cacheHit)
-    {
-        if (publishKey != nullptr) PublishMatch(*publishKey, publishItems, sampled);
-        return;
-    }
+    lock.unlock();
 
     // Compute the hash for the file outside tracker locks
     std::vector<BYTE> hash;
     try { hash = item->GetFileHash(HashThreshold(hashLevel), queue, sampled); }
     catch (...)
     {
-        std::scoped_lock lock(m_trackerMutex);
+        lock.lock();
         item->SetFlag(hashLevel, true);
-        if (inodeKey.idx != 0)
+        if (const auto it = m_inodeHashes.find(inodeKey); it != m_inodeHashes.end())
         {
-            if (const auto it = m_inodeHashes.find(inodeKey); it != m_inodeHashes.end())
-            {
-                for (CItem* w : it->second.waiters) w->SetFlag(hashLevel, true);
-                m_inodeHashes.erase(it);
-            }
+            for (CItem* waiter : it->second.waiters) waiter->SetFlag(hashLevel, true);
+            m_inodeHashes.erase(it);
         }
         throw;
     }
 
-    {
-        std::scoped_lock lock(m_trackerMutex);
-        HashTracker::value_type* trackerEntry = nullptr;
-        if (!hash.empty())
-            trackerEntry = &*m_hashTrackers[level].try_emplace(HashKey{ size, std::move(hash) }).first;
-
-        std::vector<CItem*> waiters;
-        if (inodeKey.idx != 0)
-        {
-            auto& cached = m_inodeHashes[inodeKey];
-            cached.done = true;
-            cached.entry = trackerEntry;
-            waiters = std::move(cached.waiters);
-        }
-        record(trackerEntry, item);
-        for (CItem* w : waiters) record(trackerEntry, w);
-    }
-
-    if (publishKey != nullptr) PublishMatch(*publishKey, publishItems, sampled);
+    lock.lock();
+    auto* const trackerEntry = hash.empty() ? nullptr :
+        &*m_hashTrackers[level].try_emplace(HashKey{ size, std::move(hash) }).first;
+    std::vector<CItem*> waiters;
+    if (inodeKey.idx != 0) waiters = std::exchange(m_inodeHashes[inodeKey], { true, trackerEntry }).waiters;
+    record(trackerEntry, item);
+    for (CItem* waiter : waiters) record(trackerEntry, waiter);
+    lock.unlock();
+    publish();
 }
 
 void CFileDupeControl::StartHashing()
@@ -509,28 +486,20 @@ void CFileDupeControl::StartHashing()
     self.m_hashingActive.store(COptions::ScanForDuplicates, std::memory_order_release);
 }
 
-void CFileDupeControl::SuspendHashing()
-{
-    if (m_singleton == nullptr) return;
-    std::vector<std::shared_ptr<BlockingQueue<CItem*>>> queues;
-    {
-        std::scoped_lock hLock(m_singleton->m_heavyMutex);
-        m_singleton->m_heavySuspended = true;
-        queues = m_singleton->m_heavyQueues;
-    }
-    for (const auto& q : queues) q->SuspendExecution();
-}
+void CFileDupeControl::SuspendHashing() { SetHashingSuspended(true); }
 
-void CFileDupeControl::ResumeHashing()
+void CFileDupeControl::ResumeHashing() { SetHashingSuspended(false); }
+
+void CFileDupeControl::SetHashingSuspended(const bool suspended)
 {
     if (m_singleton == nullptr) return;
     std::vector<std::shared_ptr<BlockingQueue<CItem*>>> queues;
     {
-        std::scoped_lock hLock(m_singleton->m_heavyMutex);
-        m_singleton->m_heavySuspended = false;
+        std::scoped_lock lock(m_singleton->m_heavyMutex);
+        m_singleton->m_heavySuspended = suspended;
         queues = m_singleton->m_heavyQueues;
     }
-    for (const auto& q : queues) q->ResumeExecution();
+    for (const auto& q : queues) suspended ? q->SuspendExecution() : q->ResumeExecution();
 }
 
 void CFileDupeControl::CancelHashing(int stopReason)
@@ -556,158 +525,127 @@ int CFileDupeControl::FinalizeHashing(int stopReason)
 {
     if (m_singleton == nullptr) return stopReason;
     auto& self = *m_singleton;
+    const auto currentStop = [&]
+    {
+        std::scoped_lock lock(self.m_heavyMutex);
+        return stopReason != 0 ? stopReason : self.m_heavyStopReason;
+    };
 
+    // Take the heavy lane and keep deferring only the duplicates it will hash
     std::vector<HeavyEntry> heavy;
     {
-        std::scoped_lock tLock(self.m_trackerMutex);
+        std::scoped_lock lock(self.m_trackerMutex);
         heavy = std::exchange(self.m_heavyHashes, {});
         if (!self.m_deferredItems.empty())
         {
-            std::unordered_set<const CItem*> heavyItems;
-            heavyItems.reserve(heavy.size());
-            for (const auto& e : heavy) if (e.item != nullptr) heavyItems.insert(e.item);
-            std::erase_if(self.m_deferredItems, [&](const CItem* f) { return !heavyItems.contains(f); });
+            const auto heavyItems = heavy | std::views::transform(&HeavyEntry::item) |
+                std::ranges::to<std::unordered_set<const CItem*>>();
+            std::erase_if(self.m_deferredItems, [&](const CItem* file) { return !heavyItems.contains(file); });
             ULONGLONG remaining = 0;
-            for (const CItem* f : self.m_deferredItems) remaining += f->GetSizePhysical();
+            for (const CItem* file : self.m_deferredItems) remaining += file->GetSizePhysical();
             self.m_deferredBytes.store(remaining, std::memory_order_relaxed);
         }
     }
 
-    int effectiveStop = stopReason;
-    {
-        std::scoped_lock hLock(self.m_heavyMutex);
-        if (self.m_heavyStopReason != 0 && stopReason == 0) effectiveStop = self.m_heavyStopReason;
-    }
-
-    if (effectiveStop == 0 && !self.m_heavyCancelled && !heavy.empty())
-    {
-        struct DiskGroup
-        {
-            StorageMedia media = StorageMedia::Unknown;
-            std::vector<CItem*> items;
-        };
-        std::unordered_map<CItem*, HeavyEntry*> entryByItem;
-        std::unordered_map<const CItem*, StorageDeviceInfo> deviceCache;
-        std::unordered_map<std::wstring, DiskGroup> byDisk;
-        for (auto& entry : heavy)
-        {
-            if (entry.owner != nullptr && entry.owner->IsDone()) entry.owner->UpwardSetUndone();
-            if (entry.item == nullptr || !entryByItem.try_emplace(entry.item, &entry).second) continue;
-            const CItem* vol = entry.item->GetVolumeRoot();
-            auto [volIt, inserted] = deviceCache.try_emplace(vol);
-            if (inserted) volIt->second = QueryVolumeDeviceInfo(vol);
-            auto& group = byDisk[volIt->second.key];
-            group.media = volIt->second.media;
-            group.items.push_back(entry.item);
-        }
-
-        std::vector<std::pair<std::shared_ptr<BlockingQueue<CItem*>>, unsigned int>> pendingQueues;
-        pendingQueues.reserve(byDisk.size());
-        for (auto& group : byDisk | std::views::values)
-        {
-            if (group.items.empty()) continue;
-            // BlockingQueue::Push is LIFO, so push largest->smallest to pop smallest->largest.
-            std::ranges::sort(group.items, std::ranges::greater{}, &CItem::GetSizeLogical);
-            auto q = std::make_shared<BlockingQueue<CItem*>>();
-            for (CItem* file : group.items) q->Push(file);
-            const unsigned int workers = std::min<unsigned int>(
-                HeavyWorkersFor(group.media), static_cast<unsigned int>(group.items.size()));
-            pendingQueues.emplace_back(std::move(q), std::max(1u, workers));
-        }
-
-        bool started = false;
-        {
-            std::scoped_lock hLock(self.m_heavyMutex);
-            if (!self.m_heavyCancelled)
-            {
-                started = true;
-                for (const auto& [q, workers] : pendingQueues)
-                {
-                    self.m_heavyQueues.push_back(q);
-                    if (self.m_heavySuspended) q->SuspendExecution();
-                    q->StartThreads(workers, [&self, q, &entryByItem]
-                    {
-                        for (auto itemOpt = q->Pop(); itemOpt.has_value(); itemOpt = q->Pop())
-                        {
-                            CItem* const file = itemOpt.value();
-                            self.HashItem(file, 2, q.get(), false);
-                            if (self.m_deferredBytes.load(std::memory_order_relaxed) > 0)
-                            {
-                                std::scoped_lock tLock(self.m_trackerMutex);
-                                self.ReleaseDeferredLocked(file);
-                            }
-                            if (const auto it = entryByItem.find(file); it != entryByItem.end())
-                            {
-                                HeavyEntry* const entry = it->second;
-                                entry->done = true;
-                                if (entry->owner != nullptr)
-                                {
-                                    entry->owner->UpwardSubtractReadJobs(1);
-                                    entry->owner->UpwardDrivePacman();
-                                }
-                            }
-                            for (size_t cur = self.m_heavyRemaining.load(std::memory_order_relaxed);
-                                cur > 0 && !self.m_heavyRemaining.compare_exchange_weak(cur, cur - 1, std::memory_order_relaxed);) {}
-                        }
-                    });
-                }
-            }
-        }
-        if (started)
-        {
-            for (const auto& [q, _] : pendingQueues)
-                stopReason = std::max(stopReason, q->WaitForCompletion());
-            for (const auto& [q, _] : pendingQueues)
-                q->JoinThreads();
-        }
-    }
+    if (!heavy.empty() && !self.m_heavyCancelled && currentStop() == 0)
+        stopReason = self.RunHeavyHashing(heavy, stopReason);
 
     self.m_hashingActive.store(false, std::memory_order_release);
+    const int effectiveStop = currentStop();
+
+    // Release read jobs the heavy lane never finished
+    for (const auto& [item, owner, done] : heavy)
     {
-        std::scoped_lock hLock(self.m_heavyMutex);
-        effectiveStop = (self.m_heavyStopReason != 0 && stopReason == 0) ? self.m_heavyStopReason : stopReason;
-        self.m_heavyQueues.clear();
+        if (done) continue;
+        if (effectiveStop != CWinDirStatModel::Abort) ReleaseReadJob(owner);
+        if (effectiveStop == CWinDirStatModel::Stop && item != nullptr && !item->IsTypeOrFlag(ITHASH_LARGE, ITHASH_SKIP))
+            MarkFolderCancelled(item);
     }
-    for (const auto& entry : heavy)
+
+    // Collect owners of cancelled hashes and, when stopped, of express hashes that never ran
+    std::vector<CItem*> owners;
     {
-        if (entry.done) continue;
-        if (effectiveStop != CWinDirStatModel::Abort && entry.owner != nullptr)
-        {
-            entry.owner->UpwardSubtractReadJobs(1);
-            entry.owner->UpwardDrivePacman();
-        }
-        if (effectiveStop == CWinDirStatModel::Stop && entry.item != nullptr &&
-            !entry.item->IsTypeOrFlag(ITHASH_LARGE, ITHASH_SKIP))
-            MarkFolderCancelled(entry.item);
-    }
-    std::vector<CItem*> cancelledOwners;
-    std::deque<PendingEntry> leftoverPending;
-    std::vector<MediumEntry> leftoverMedium;
-    {
-        std::scoped_lock tLock(self.m_trackerMutex);
+        std::scoped_lock lock(self.m_trackerMutex);
         self.m_inodeHashes.clear();
         self.ClearDeferredLocked();
-        cancelledOwners = std::exchange(self.m_cancelledOwners, {});
+        owners = std::exchange(self.m_cancelledOwners, {});
         if (effectiveStop != 0)
         {
-            leftoverPending = std::exchange(self.m_pendingHashes, {});
-            leftoverMedium = std::exchange(self.m_mediumHashes, {});
+            for (const auto& entry : std::exchange(self.m_pendingHashes, {})) owners.push_back(entry.owner);
+            for (const auto& entry : std::exchange(self.m_mediumHashes, {})) owners.push_back(entry.owner);
         }
     }
-    if (effectiveStop != CWinDirStatModel::Abort)
-    {
-        const auto releaseOwner = [](CItem* owner)
-        {
-            if (owner == nullptr) return;
-            owner->UpwardSubtractReadJobs(1);
-            owner->UpwardDrivePacman();
-        };
-        for (CItem* owner : cancelledOwners) releaseOwner(owner);
-        for (const auto& entry : leftoverPending) releaseOwner(entry.owner);
-        for (const auto& entry : leftoverMedium) releaseOwner(entry.owner);
-    }
+    if (effectiveStop != CWinDirStatModel::Abort) std::ranges::for_each(owners, &ReleaseReadJob);
     self.m_heavyRemaining.store(0, std::memory_order_relaxed);
     return effectiveStop;
+}
+
+int CFileDupeControl::RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopReason)
+{
+    // Group unique files by physical disk so each disk gets its own lane
+    struct DiskGroup
+    {
+        StorageMedia media = StorageMedia::Unknown;
+        std::vector<CItem*> items;
+        std::shared_ptr<BlockingQueue<CItem*>> queue = std::make_shared<BlockingQueue<CItem*>>();
+    };
+    std::unordered_map<CItem*, HeavyEntry*> entryByItem;
+    std::unordered_map<const CItem*, StorageDeviceInfo> deviceCache;
+    std::unordered_map<std::wstring, DiskGroup> byDisk;
+    for (auto& entry : heavy)
+    {
+        if (entry.owner != nullptr && entry.owner->IsDone()) entry.owner->UpwardSetUndone();
+        if (entry.item == nullptr || !entryByItem.try_emplace(entry.item, &entry).second) continue;
+        const CItem* vol = entry.item->GetVolumeRoot();
+        const auto [device, inserted] = deviceCache.try_emplace(vol);
+        if (inserted) device->second = QueryVolumeDeviceInfo(vol);
+        auto& group = byDisk[device->second.key];
+        group.media = device->second.media;
+        group.items.push_back(entry.item);
+    }
+
+    // BlockingQueue::Push is LIFO, so push largest->smallest to pop smallest->largest
+    for (auto& group : byDisk | std::views::values)
+    {
+        std::ranges::sort(group.items, std::ranges::greater{}, &CItem::GetSizeLogical);
+        for (CItem* file : group.items) group.queue->Push(file);
+    }
+
+    {
+        std::scoped_lock lock(m_heavyMutex);
+        if (m_heavyCancelled) return stopReason;
+        for (auto& group : byDisk | std::views::values)
+        {
+            const auto& q = group.queue;
+            m_heavyQueues.push_back(q);
+            if (m_heavySuspended) q->SuspendExecution();
+            q->StartThreads(std::min(HeavyWorkersFor(group.media), static_cast<unsigned int>(group.items.size())),
+                [this, q, &entryByItem]
+            {
+                for (auto itemOpt = q->Pop(); itemOpt.has_value(); itemOpt = q->Pop())
+                {
+                    CItem* const file = itemOpt.value();
+                    HashItem(file, 2, q.get());
+                    if (m_deferredBytes.load(std::memory_order_relaxed) > 0)
+                    {
+                        std::scoped_lock trackerLock(m_trackerMutex);
+                        ReleaseDeferredLocked(file);
+                    }
+                    HeavyEntry& entry = *entryByItem.at(file);
+                    entry.done = true;
+                    ReleaseReadJob(entry.owner);
+                    for (size_t cur = m_heavyRemaining.load(std::memory_order_relaxed);
+                        cur > 0 && !m_heavyRemaining.compare_exchange_weak(cur, cur - 1, std::memory_order_relaxed);) {}
+                }
+            });
+        }
+    }
+
+    for (const auto& group : byDisk | std::views::values) stopReason = std::max(stopReason, group.queue->WaitForCompletion());
+    for (const auto& group : byDisk | std::views::values) group.queue->JoinThreads();
+    std::scoped_lock lock(m_heavyMutex);
+    m_heavyQueues.clear();
+    return stopReason;
 }
 
 bool CFileDupeControl::HasPendingHashes() noexcept

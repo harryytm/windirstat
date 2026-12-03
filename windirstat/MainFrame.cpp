@@ -407,8 +407,7 @@ void CMainFrame::UpdateProgress()
             else
             {
                 m_taskbarList->SetProgressState(*this, m_taskbarButtonState = TBPF_NORMAL);
-                const ULONGLONG taskbarPos = hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos;
-                m_taskbarList->SetProgressValue(*this, taskbarPos, m_progressRange);
+                m_taskbarList->SetProgressValue(*this, hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos, m_progressRange);
             }
         }
     }

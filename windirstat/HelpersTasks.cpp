@@ -923,7 +923,7 @@ HRESULT ReadFileContent(HANDLE file, IStream* stream, void* buffer, const ULONG 
 
 HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRead, bool sampled,
     BlockingQueue<CItem*>* queue, ULONGLONG& totalBytesRead,
-    bool(*onChunk)(void* context, const BYTE* data, DWORD size), void* context)
+    const std::function<bool(const BYTE*, DWORD)>& onChunk)
 {
     if (sampled && fileSize < wds::Mi) return HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
     if (bytesToRead == 0) return S_OK;
@@ -993,7 +993,7 @@ HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRea
         DWORD readBytes = 0;
         for (DWORD wait; (wait = WaitForSingleObject(slot.ov.hEvent, 50)) != WAIT_OBJECT_0;)
         {
-            if (wait != WAIT_TIMEOUT) { hr = HRESULT_FROM_WIN32(GetLastError()); return hr; }
+            if (wait != WAIT_TIMEOUT) return HRESULT_FROM_WIN32(GetLastError());
             if (queue != nullptr && queue->IsPauseOrCancelRequested()) queue->WaitIfSuspended();
         }
         slot.pending = false;
@@ -1005,7 +1005,7 @@ HRESULT ReadFileOverlapped(HANDLE file, ULONGLONG fileSize, ULONGLONG bytesToRea
             break;
         }
         if (readBytes == 0) { hr = S_FALSE; eof = true; break; }
-        if (!onChunk(context, slot.buf.data(), readBytes)) break;
+        if (!onChunk(slot.buf.data(), readBytes)) break;
         totalBytesRead += readBytes;
         if (sampled) { if (readBytes < slot.requested) break; continue; }
         if (readBytes < slot.requested) eof = true;
