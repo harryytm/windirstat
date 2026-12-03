@@ -7,6 +7,8 @@
 #include "pch.h"
 #include "ItemSearch.h"
 #include "FileTabbedView.h"
+#include "FileTreeView.h"
+#include "FinderBasic.h"
 
 CFileSearchControl::CFileSearchControl() : CTreeListControl(COptions::SearchViewColumnOrder.Ptr(), COptions::SearchViewColumnWidths.Ptr(), COptions::SearchViewColumnVisibility.Ptr(), LF_SEARCHLIST, false)
 {
@@ -69,6 +71,13 @@ bool SearchCriteria::MatchesSize(const CItem* item) const
 
 bool SearchCriteria::Matches(const CItem* item) const
 {
+    // Recheck empty-folder results on disk
+    if (emptyFoldersOnly)
+    {
+        std::unordered_map<std::wstring, bool> checkedFolders;
+        return FinderBasic::IsEmptyFolderOnDisk(item, checkedFolders);
+    }
+
     // Apply type and size filters before decoding remote names or matching a pattern.
     const bool typeWanted = (includeFiles && item->IsTypeOrFlag(IT_FILE)) ||
         (includeFolders && item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY));
@@ -166,13 +175,21 @@ void CFileSearchControl::ProcessSearch(SearchCriteria criteria)
     }).ShowModal();
     if (result == -1) return;
 
+    // Reset results only after the search dialog completes successfully.
+    SetRootItem();
+    m_criteria = std::move(criteria);
+    m_rootItem->SetLimitExceeded(limitExceeded || result == IDCANCEL);
+
+    // Add found items to the interface
+    PopulateSearchResults(matchedItems, totals);
+}
+
+void CFileSearchControl::PopulateSearchResults(const std::vector<CItem*>& matchedItems, const std::optional<CItemSearch::SizeTotals>& totals)
+{
     // Populate the collapsed tree before sorting and expanding the results.
     {
         CWaitCursor wait;
         const ScopedRedrawPause lock(this);
-        SetRootItem();
-        m_criteria = std::move(criteria);
-        m_rootItem->SetLimitExceeded(limitExceeded || result == IDCANCEL);
         CollapseItem(0);
         m_itemTracker.reserve(matchedItems.size());
         for (CItem* matchedItem : matchedItems)
@@ -190,6 +207,50 @@ void CFileSearchControl::ProcessSearch(SearchCriteria criteria)
     auto* tabs = CMainFrame::Get()->GetFileTabbedView();
     tabs->SetTabVisible(FileTab::Search, true);
     tabs->SetActiveTab(FileTab::Search);
+}
+
+void CFileSearchControl::SearchEmptyFolders(const std::vector<CItem*>& items)
+{
+    // Skip while a scan is running
+    if (!CWinDirStatModel::Get()->IsScanSettled()) return;
+
+    // Show the search tab
+    CMainFrame::Get()->GetFileTabbedView()->SetTabVisible(FileTab::Search, true);
+
+    // Remove previous results
+    SetRootItem();
+    m_criteria = { .emptyFoldersOnly = true };
+    m_rootItem->SetLimitExceeded(false);
+
+    // Check the empty folders of the scan on disk
+    const auto candidates = CWinDirStatModel::CollectEmptyFolders(items);
+    std::vector<CItem*> results;
+    bool limitExceeded = false;
+    std::optional<CItemSearch::SizeTotals> totals;
+    const auto result = CProgressDlg(candidates.size(), CProgressDlg::Flags::None, GetMainWindow(),
+        [&](CProgressDlg* pdlg)
+    {
+        std::unordered_map<std::wstring, bool> checkedFolders;
+        for (CItem* item : candidates)
+        {
+            if (pdlg->IsCancelled()) break;
+            pdlg->Increment();
+            if (!FinderBasic::IsEmptyFolderOnDisk(item, checkedFolders)) continue;
+
+            // Stop at the search result limit
+            if (results.size() >= COptions::SearchMaxResults)
+            {
+                limitExceeded = true;
+                break;
+            }
+            results.push_back(item);
+        }
+        totals = CItemSearch::CalculateTotals(results, [pdlg] { return pdlg->IsCancelled(); });
+    }).ShowModal();
+    m_rootItem->SetLimitExceeded(limitExceeded || result == IDCANCEL);
+
+    // Add found items to the interface
+    PopulateSearchResults(results, totals);
 }
 
 void CFileSearchControl::SelectAllResults()
@@ -213,7 +274,8 @@ void CFileSearchControl::RemoveItems(std::span<CItem* const> items)
         m_criteria.physicalMinimum || m_criteria.physicalMaximum;
     const std::unordered_set<CItem*> refreshed(std::from_range, items);
     std::unordered_set<CItem*> ancestors;
-    if (sizeFilterActive) for (auto* item : items)
+    // Recheck ancestors of refreshed items
+    if (sizeFilterActive || m_criteria.emptyFoldersOnly) for (auto* item : items)
         for (auto* parent = item->GetParent(); parent != nullptr; parent = parent->GetParent())
             if (!ancestors.insert(parent).second) break;
 
