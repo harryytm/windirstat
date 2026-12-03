@@ -41,19 +41,16 @@ void CTreeMapView::DrawEmptyPlaceholder(CDC* pDC, const CRect& rect)
     }
 }
 
-bool CTreeMapView::CreateRenderBitmap(CDC* pDC, const CSize size)
+bool CTreeMapView::CreateRenderBitmap(CDC* pDC, const CSize size, CBitmap& bitmap)
 {
     // A top-down DIB lets the treemap renderer write directly into the cached frame.
     const BITMAPINFO bitmapInfo{ .bmiHeader = { .biSize = sizeof(BITMAPINFOHEADER),
         .biWidth = size.cx, .biHeight = -size.cy, .biPlanes = 1,
         .biBitCount = 32, .biCompression = BI_RGB } };
     void* bits = nullptr;
-    if (CBitmap bitmap((CreateDIBSection(pDC->Handle(), &bitmapInfo, DIB_RGB_COLORS, &bits, nullptr, 0))); bitmap)
-    {
-        m_bitmap = std::move(bitmap);
+    if (bitmap = CBitmap(CreateDIBSection(pDC->Handle(), &bitmapInfo, DIB_RGB_COLORS, &bits, nullptr, 0)); bitmap)
         return true;
-    }
-    return CGraphView::CreateRenderBitmap(pDC, size);
+    return CGraphView::CreateRenderBitmap(pDC, size, bitmap);
 }
 
 void CTreeMapView::RenderVisualization(CDC* pDC, CRect rect)
@@ -192,22 +189,6 @@ std::optional<CRect> CTreeMapView::GetTransitionRect(const CItem* item) const
     if (item == nullptr || !m_treeMap.TryGetItemRectangle(item, rect)) return std::nullopt;
     rect.Offset(m_treeMap.GetLayoutOrigin());
     return rect.IsEmpty() ? std::nullopt : std::optional(rect);
-}
-
-void CTreeMapView::PrepareTransitionSnapshot(CDC& dc, const std::optional<CRect> zoomInRect)
-{
-    if (!zoomInRect)
-    {
-        m_treeMap.EraseLabels(dc.Handle());
-        return;
-    }
-    CItem* const zoomItem = CWinDirStatModel::Get()->GetZoomItem();
-    if (zoomItem == nullptr) return;
-    auto options = COptions::TreeMapOptions;
-    options.grid = false;
-    options.showFolderFrames = false;
-    options.showExtensions = false;
-    m_treeMap.DrawTreeMap(dc.Handle(), *zoomInRect, zoomItem, &options, false);
 }
 
 void CTreeMapView::DrillDown(CItem* item)

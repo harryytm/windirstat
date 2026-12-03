@@ -758,20 +758,6 @@ private:
     T m_previous;
 };
 
-template<typename Fn>
-class ScopeExit final
-{
-public:
-    explicit ScopeExit(Fn fn) noexcept(std::is_nothrow_move_constructible_v<Fn>) : m_fn(std::move(fn)) {}
-    ~ScopeExit() { m_fn(); }
-
-    ScopeExit(const ScopeExit&) = delete;
-    ScopeExit& operator=(const ScopeExit&) = delete;
-
-private:
-    Fn m_fn;
-};
-
 LRESULT CALLBACK FrameworkWindowProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 LPCWSTR RegisterWindowClass(UINT classStyle, HCURSOR hCursor = nullptr,
     HBRUSH hbrBackground = nullptr, HICON hIcon = nullptr);

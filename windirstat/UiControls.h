@@ -376,11 +376,11 @@ public:
     void SetFocusRect(const CRect focusRect) noexcept { m_options.focusRect = focusRect; }
     void SetOuterRect(const CRect outerRect) noexcept { m_options.outerRect = outerRect; }
     void SetSettleRect(CRect settleRect) noexcept;
+    void SetTargetBitmap(CBitmap target) noexcept { m_target = std::move(target); }
     void Cancel(WindowRef window = {}) noexcept;
     bool Advance(WindowRef window, UINT_PTR timerId) noexcept;
     bool Paint(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap) const noexcept;
     bool IsActive() const noexcept { return m_timerId != 0; }
-    HBITMAP GetPreviousBitmap() const noexcept { return static_cast<HBITMAP>(m_previous); }
 
 private:
     constexpr float ScaledPhase(const float ratio) const noexcept
@@ -391,6 +391,7 @@ private:
     }
 
     CBitmap m_previous;
+    CBitmap m_target;
     mutable CBitmap m_wakePixel;
     Options m_options;
     mutable std::chrono::steady_clock::time_point m_startTick{};

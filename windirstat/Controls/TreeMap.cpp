@@ -658,9 +658,9 @@ void CTreeMap::RecurseCheckTree(const CItem* item)
     }
 }
 
-void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options, const bool drawOuterFrame)
+void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options)
 {
-    if (drawOuterFrame) ClearLayout();
+    ClearLayout();
 
     // Validate parameters and options
     assert(dc != nullptr && root != nullptr);
@@ -672,11 +672,6 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
 
     if constexpr (IsDebugBuild) RecurseCheckTree(root);
 
-    const ScopeExit restoreOptions([&, saved = m_options, restore = !drawOuterFrame && options != nullptr]
-    {
-        if (restore) SetOptions(&saved);
-    });
-
     if (options != nullptr)
     {
         SetOptions(options);
@@ -687,7 +682,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         FillSolidRect(dc, rc, DarkMode::SystemColor(COLOR_WINDOW));
     }
 
-    if (drawOuterFrame ? !PrepareRenderArea(dc, rc, !m_options.grid) : rc.IsEmpty())
+    if (!PrepareRenderArea(dc, rc, !m_options.grid))
     {
         return;
     }
@@ -703,24 +698,19 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         headerHeight = tm.tmHeight + 2;
     }
 
-    const bool recordLabelPatches = drawOuterFrame && COptions::GraphViewZoomAnimationLength > 0;
+    const bool recordLabelPatches = COptions::GetZoomAnimationMode() == ZoomAnimationMode::Morph &&
+        COptions::GraphViewZoomAnimationLength > 0;
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
-    if (drawOuterFrame)
-    {
-        m_layoutRoot = root;
-        m_layoutOrigin = rc.TopLeft();
-        m_layoutArea = CRect(0, 0, renderWidth, renderHeight);
-    }
+    m_layoutRoot = root;
+    m_layoutOrigin = rc.TopLeft();
+    m_layoutArea = CRect(0, 0, renderWidth, renderHeight);
 
     if (root->TmiGetSize() == 0)
     {
-        if (drawOuterFrame)
-        {
-            AddVisibleItem(root, m_layoutArea, 0);
-            BuildHitTestIndex();
-        }
+        AddVisibleItem(root, m_layoutArea, 0);
+        BuildHitTestIndex();
         return;
     }
 
@@ -794,7 +784,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         stack.pop_back();
 
         CItem* item = state.item;
-        if (drawOuterFrame) AddVisibleItem(item, state.rc, state.depth);
+        AddVisibleItem(item, state.rc, state.depth);
 
         if (state.rc.Width() <= gridWidth || state.rc.Height() <= gridWidth)
         {
@@ -837,7 +827,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         pushChildren(item, state);
     }
 
-    if (drawOuterFrame) BuildHitTestIndex();
+    BuildHitTestIndex();
 
     if (!rendersIntoDc) BlitBitmap(dc, rc, m_bitmapBits);
 

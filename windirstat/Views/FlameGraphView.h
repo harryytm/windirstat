@@ -49,7 +49,7 @@ protected:
     bool CanReuseVisualizationLayout(MODEL_CHANGE change) const override;
     std::optional<CRect> GetTransitionRect(const CItem* item) const override;
     CRect GetTransitionBounds(const CRect& viewport) const override;
-    void PrepareTransitionSnapshot(CDC& dc, std::optional<CRect> zoomInRect) override { RenderViewport(&dc, zoomInRect.value_or(GetClientRect()), false); }
+    void PrepareTransitionSnapshot(CDC& dc) override { RenderViewport(&dc, GetClientRect(), false); }
     void OnVisualizationChanged(MODEL_CHANGE change) override;
 
     void DiscardBase(bool invalidateFullHeight);

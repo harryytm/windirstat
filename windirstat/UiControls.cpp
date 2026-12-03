@@ -958,6 +958,7 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
 {
     if (m_timerId != 0 && window) window.KillTimer(m_timerId);
     m_previous.Reset();
+    m_target.Reset();
     m_wakePixel.Reset();
     m_options = {};
     m_startTick = {};
@@ -1034,16 +1035,15 @@ bool CViewTransition::Paint(CDC& targetDc, CDC& scratchDc, const CRect viewport,
     {
         if (fadeAlpha < 255)
         {
-            const GdiObjectSelection selectPrev(&scratchDc, &m_previous);
-            if (dst != viewport) targetDc.Blend(viewport, &scratchDc, bounds);
-            targetDc.Blend(dst, &scratchDc, focus);
+            if (dst != viewport) BlendBitmap(targetDc, scratchDc, m_previous, viewport, bounds, 255);
+            BlendBitmap(targetDc, scratchDc, m_target ? static_cast<HBITMAP>(m_target) : currentBitmap, dst, outer, 255);
         }
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, fadeAlpha);
     }
     else
     {
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, bounds, 255);
-        BlendBitmap(targetDc, scratchDc, m_previous, dst, outer, static_cast<BYTE>(255 - fadeAlpha));
+        BlendBitmap(targetDc, scratchDc, m_target ? static_cast<HBITMAP>(m_target) : currentBitmap, dst, focus, static_cast<BYTE>(255 - fadeAlpha));
     }
     if (hasSettle && m_linear > split)
         DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, leadRect, endRect + viewport.TopLeft(), false, wakeOpacity, frameOpacity);

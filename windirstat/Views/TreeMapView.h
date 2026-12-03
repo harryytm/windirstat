@@ -28,7 +28,7 @@ public:
         return L"WinDirStatTreeMapClass";
     }
     void DrawEmptyPlaceholder(CDC* pDC, const CRect& rect) override;
-    bool CreateRenderBitmap(CDC* pDC, CSize size) override;
+    bool CreateRenderBitmap(CDC* pDC, CSize size, CBitmap& bitmap) override;
     void RenderVisualization(CDC* pDC, CRect rect) override;
 
     void DrawZoomFrame(CDC* pdc, CRect& rc) const;
@@ -43,7 +43,7 @@ public:
     void OnRenderCacheTrimmed() override;
     void DrillDown(CItem* item) override;
     std::optional<CRect> GetTransitionRect(const CItem* item) const override;
-    void PrepareTransitionSnapshot(CDC& dc, std::optional<CRect> zoomInRect) override;
+    void PrepareTransitionSnapshot(CDC& dc) override { m_treeMap.EraseLabels(dc.Handle()); }
 
     static constexpr int ZoomFrameWidth = 4;
 
