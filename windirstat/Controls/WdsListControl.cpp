@@ -467,7 +467,24 @@ void CWdsListControl::DrawItem(const LPDRAWITEMSTRUCT pdis)
             ScopedBkColor backColorObj(&dcMem, backColorSub);
 
             // Draw the (sub)item text
-            DrawTextCache::Get().DrawTextCached(&dcMem, s, rcText, leftAlign, false, !highlight);
+            if (const auto tab = !leftAlign ? s.find(L'\t') : std::wstring::npos; tab != std::wstring::npos)
+            {
+                const std::wstring rightText = s.substr(tab + 1);
+                CRect rcRight = rcText;
+                DrawTextCache::Get().DrawTextCached(&dcMem, rightText, rcRight, false, true);
+                CRect rcValue(std::max(rcText.left, rcText.right - rcRight.Width()), rcText.top, rcText.right, rcText.bottom);
+                DrawTextCache::Get().DrawTextCached(&dcMem, rightText, rcValue, false, false, !highlight);
+
+                if (CRect rcLeft(rcText.left, rcText.top, rcValue.left - static_cast<int>(TEXT_X_MARGIN), rcText.bottom);
+                    rcLeft.Width() > 0)
+                {
+                    DrawTextCache::Get().DrawTextCached(&dcMem, s.substr(0, tab), rcLeft, true, false, !highlight);
+                }
+            }
+            else
+            {
+                DrawTextCache::Get().DrawTextCached(&dcMem, s, rcText, leftAlign, false, !highlight);
+            }
         }
 
         if (m_showGrid)
@@ -568,7 +585,14 @@ int CWdsListControl::GetSubItemWidth(CWdsListItem* item, const int subitem, CDC*
     if (item->DrawSubItem(subitem, pDC, rc, 0, &width, &dummy)) return width;
 
     const auto text = item->GetText(subitem);
-    return text.empty() ? 0 : TEXT_X_MARGIN + pDC->GetTextExtent(text).cx;
+    if (text.empty()) return 0;
+    if (const auto tab = text.find(L'\t'); tab != std::wstring::npos)
+    {
+        return static_cast<int>(2 * TEXT_X_MARGIN) +
+            pDC->GetTextExtent(text.substr(0, tab)).cx +
+            pDC->GetTextExtent(text.substr(tab + 1)).cx;
+    }
+    return TEXT_X_MARGIN + pDC->GetTextExtent(text).cx;
 }
 
 void CWdsListControl::LoadPersistentAttributes()
