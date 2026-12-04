@@ -425,11 +425,11 @@ void CMainFrame::OnUpdateViewShowFileTypes(CCmdUI* pCmdUI) const
     pCmdUI->SetCheck(GetExtensionView()->IsShowTypes());
 }
 
-void CMainFrame::OnUpdateViewGroupUnregisteredTypes(CCmdUI* pCmdUI) const
+void CMainFrame::OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const
 {
-    const CWinDirStatModel* model = CWinDirStatModel::Get();
-    pCmdUI->Enable(GetExtensionView()->IsShowTypes() && model->IsScanSettled());
-    pCmdUI->SetCheck(COptions::GroupUnregisteredTypes);
+    pCmdUI->Enable(GetExtensionView()->IsShowTypes() && CWinDirStatModel::Get()->IsScanSettled());
+    pCmdUI->SetCheck(pCmdUI->m_nID == ID_VIEW_GROUP_TYPES
+        ? COptions::GroupUnregisteredTypes : COptions::FilterFileTypesByZoom);
 }
 
 void CMainFrame::OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const
@@ -583,15 +583,23 @@ void CMainFrame::OnViewShowFileTypes()
     ApplyPaneVisibility();
 }
 
-void CMainFrame::OnViewGroupUnregisteredTypes() const
+void CMainFrame::OnViewFileTypesOption(const UINT commandId) const
 {
-    if (!CWinDirStatModel::Get()->IsScanSettled()) return;
+    auto* model = CWinDirStatModel::Get();
+    if (!model->IsScanSettled()) return;
+    if (commandId == ID_VIEW_FILTER_TYPES)
+    {
+        COptions::FilterFileTypesByZoom = !COptions::FilterFileTypesByZoom;
+        if (model->IsZoomed()) GetExtensionView()->OnUpdate(nullptr, MODEL_CHANGE_NONE, nullptr);
+        return;
+    }
+
     COptions::GroupUnregisteredTypes = !COptions::GroupUnregisteredTypes;
 
     // Recolor extensions so the unregistered group shares one color, then refresh the list and graph
-    CWinDirStatModel::Get()->RebuildExtensionData();
+    model->RebuildExtensionData();
     GetExtensionView()->OnUpdate(nullptr, MODEL_CHANGE_NONE, nullptr);
-    CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
+    model->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
 }
 
 void CMainFrame::OnViewTreeMapOverlay(const UINT commandId) const

@@ -363,6 +363,77 @@ function Test-ListStretchAndScrollReset {
         'Manually widening column 0 past the viewport unsnaps it across window resizes'
 }
 
+function Test-FilterFileTypesByZoom {
+    param($Context, $Case)
+    $root = $Context.Fixture
+    New-TestFile (Join-Path $root 'alpha\only-alpha.wdsalpha') 3072 | Out-Null
+    $alphaShared = New-TestFile (Join-Path $root 'alpha\shared.wdsshared') 1024
+    New-TestFile (Join-Path $root 'beta\only-beta.wdsbeta') 4096 | Out-Null
+    New-TestFile (Join-Path $root 'beta\shared.wdsshared') 4096 | Out-Null
+    $app = Start-TestApp @($root)
+    $tree = Get-AppList $app -AllFiles
+    $extPct = { param($Ext) [NativeListViewHelper]::GetItemTexts($app.ExtensionList, 4)[(Find-AppRow $app.ExtensionList $Ext)] }
+
+    $state = Get-AppCommandState $app 'ID_VIEW_FILTER_TYPES'
+    Assert-True ($state.Enabled -and -not $state.Checked) `
+        'Zoom-scoped file type filtering starts enabled and unchecked after scan settles'
+    Assert-True ((Find-AppRow $app.ExtensionList '.wdsalpha' -Optional) -ge 0 -and
+        (Find-AppRow $app.ExtensionList '.wdsbeta' -Optional) -ge 0) `
+        'Unzoomed extension list shows extensions from all subfolders'
+    $unzoomedPct = & $extPct '.wdsalpha'
+
+    Select-AppRows $app $tree @('alpha')
+    Invoke-AppCommand $app 'ID_TREEMAP_ZOOMIN'
+    Wait-Until { (Get-AppCommandState $app 'ID_TREEMAP_ZOOMOUT').Enabled } `
+        'Zooming into alpha activates zoom state' | Out-Null
+    Assert-True ((Find-AppRow $app.ExtensionList '.wdsalpha' -Optional) -ge 0 -and
+        (Find-AppRow $app.ExtensionList '.wdsbeta' -Optional) -ge 0) `
+        'Zooming without filtering keeps extensions from outside the zoomed folder'
+
+    Select-AppRows $app $app.ExtensionList @('.wdsbeta')
+    Invoke-AppCommand $app 'ID_VIEW_FILTER_TYPES'
+    Wait-Until { (Find-AppRow $app.ExtensionList '.wdsbeta' -Optional) -lt 0 } `
+        'Enabling zoom filtering removes extensions outside the zoomed folder' | Out-Null
+    Assert-True (Get-AppCommandState $app 'ID_VIEW_FILTER_TYPES').Checked `
+        'Zoom filtering menu state reflects the enabled toggle'
+    Assert-True ((Find-AppRow $app.ExtensionList '.wdsalpha' -Optional) -ge 0) `
+        'Extensions inside the zoomed folder remain listed'
+    Assert-Equal ([NativeListViewHelper]::GetSelectedCount($app.ExtensionList)) 0 `
+        'Removing the selected extension clears the extension list selection'
+    Assert-True ((& $extPct '.wdsalpha') -ne $unzoomedPct) `
+        'Zoom-scoped filtering updates percentage denominator to the zoomed folder'
+
+    Select-AppRows $app $app.ExtensionList @('.wdsshared')
+    [void] [TestDesktop]::Message($app.ExtensionList, 0x0111, (Get-ResourceId 'ID_EXTLIST_SEARCH_EXTENSION'))
+    Wait-AppTab $app 'Search Results'
+    Wait-AppIdle $app
+    Assert-Sequence (Get-AppListPaths (Get-AppList $app -TabName 'Search Results')) @($alphaShared) `
+        'Extension search scopes to the zoomed folder when zoom filtering is enabled'
+    Invoke-AppCommand $app 'ID_VIEW_ALL_FILES'
+
+    Select-AppRows $app $app.ExtensionList @('.wdsalpha')
+    Select-AppRows $app $tree @('alpha')
+    Invoke-AppCommand $app 'ID_TREEMAP_ZOOMOUT'
+    Wait-Until { (Find-AppRow $app.ExtensionList '.wdsbeta' -Optional) -ge 0 } `
+        'Zooming back out restores extensions from the full root' | Out-Null
+    Assert-Sequence ([NativeListViewHelper]::GetSelectedIndices($app.ExtensionList)) @((Find-AppRow $app.ExtensionList '.wdsalpha')) `
+        'Zooming out preserves a surviving extension selection'
+    Assert-Equal (& $extPct '.wdsalpha') $unzoomedPct `
+        'Zooming out restores percentage denominator to the full root'
+
+    Invoke-AppCommand $app 'ID_VIEW_SHOWFILETYPES'
+    Assert-True (-not (Get-AppCommandState $app 'ID_VIEW_FILTER_TYPES').Enabled) `
+        'Zoom filtering disables when the File Types pane is hidden'
+    Invoke-AppCommand $app 'ID_VIEW_SHOWFILETYPES'
+    Assert-True (Get-AppCommandState $app 'ID_VIEW_FILTER_TYPES').Enabled `
+        'Zoom filtering re-enables when the File Types pane is shown'
+
+    $runner = $app.Runner
+    Stop-TestApp $app
+    $app = Start-TestApp @($root) -Runner $runner
+    Assert-True (Get-AppCommandState $app 'ID_VIEW_FILTER_TYPES').Checked `
+        'Zoom filtering preference persists across restarts'
+}
 Register-Scenario interaction.context-selection Interaction `
     'Keyboard popup cancellation preserves selection and command targeting' `
     Test-ContextSelection -Requires Windows,Desktop
@@ -387,3 +458,5 @@ Register-Scenario interaction.group-files.setting Interaction `
 Register-Scenario interaction.list-stretch-scroll Interaction `
     'Stretch columns follow pane resizes, unsnap when widened, and keep row 0 at top across full refresh' `
     Test-ListStretchAndScrollReset -Tags External -Requires Windows,NativeLists
+Register-Scenario interaction.filter-filetypes-by-zoom Interaction 'File Types list scopes to the zoomed folder when enabled' `
+    Test-FilterFileTypesByZoom -Tags Persistence -Requires Windows,Desktop

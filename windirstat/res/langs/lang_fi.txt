@@ -128,6 +128,7 @@ IDS_MENU_EXPLORER_MENU=Windowsin Resurssienhallinnan valikko
 IDS_MENU_EXPLORER_SELECT=&Selaa kohdetta
 IDS_MENU_FILE_TYPES=Näytä tiedostot&yypit
 IDS_MENU_FILE=&Tiedosto
+IDS_MENU_FILTER_TYPES=Suodata tiedostotyypit suurennu&ksen mukaan
 IDS_MENU_FLAMEGRAPH=&Liekkikaavio
 IDS_MENU_FONT_SIZE=&Fonttikoko
 IDS_MENU_FREE_SPACE=Näytä &vapaa tila

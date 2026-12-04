@@ -128,6 +128,7 @@ IDS_MENU_EXPLORER_MENU=Меню Провідника Windows
 IDS_MENU_EXPLORER_SELECT=Відкрити у провіднику
 IDS_MENU_FILE_TYPES=Показувати типи файлів
 IDS_MENU_FILE=Файл
+IDS_MENU_FILTER_TYPES=&Фільтрувати типи файлів за масштабом
 IDS_MENU_FLAMEGRAPH=&Графік полум’я
 IDS_MENU_FONT_SIZE=Розмір &шрифту
 IDS_MENU_FREE_SPACE=Показувати вільне місце

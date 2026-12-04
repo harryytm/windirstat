@@ -91,6 +91,7 @@ public:
     CExtensionData* GetExtensionData() { return &m_extensionData; }
     SExtensionRecord* GetExtensionDataRecord(const std::wstring& ext);
     bool IsExtensionRegistered(const std::wstring& ext) const { return m_registeredExtensions.contains(ext); }
+    CItem* GetExtensionScopeRoot() const { return COptions::FilterFileTypesByZoom && m_zoomItem ? m_zoomItem : m_rootItem; }
     ULONGLONG GetRootLogicalSize() const;
 
     bool HasRootItem() const { return m_rootItem != nullptr; }

@@ -128,6 +128,7 @@ IDS_MENU_EXPLORER_MENU=Windows-Explorer-Menü
 IDS_MENU_EXPLORER_SELECT=&Explorer hier starten
 IDS_MENU_FILE_TYPES=&Dateityp-Liste anzeigen
 IDS_MENU_FILE=&Datei
+IDS_MENU_FILTER_TYPES=Date&itypen nach Zoom filtern
 IDS_MENU_FLAMEGRAPH=Flammendia&gramm
 IDS_MENU_FONT_SIZE=&Schriftgröße
 IDS_MENU_FREE_SPACE=&Freien Platz anzeigen
