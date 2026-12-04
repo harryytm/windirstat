@@ -26,6 +26,7 @@ bool CProgressDlg::OnInitDialog()
 
     m_messageCtrl.SubclassDlgItem(IDC_PROGRESS_MESSAGE, this);
     m_progressCtrl.SubclassDlgItem(IDC_PROGRESS_BAR, this);
+    m_backgroundButton.SubclassDlgItem(IDC_PROGRESS_BACKGROUND, this);
     m_cancelButton.SubclassDlgItem(IDCANCEL, this);
 
     m_lastUpdate = std::chrono::steady_clock::now();
@@ -35,11 +36,19 @@ bool CProgressDlg::OnInitDialog()
     SetText(wds::strWinDirStat);
     UpdateDisplay();
 
-    // Configure cancel button
+    // Configure background mode & cancel buttons
+    m_savedBackgroundMode = IsBackgroundPriorityMode();
+    m_backgroundButton.SetText(Localization::Lookup(m_savedBackgroundMode ? IDS_FOREGROUND : IDS_BACKGROUND));
     if (HasFlag(Flags::NoCancel))
     {
         m_cancelButton.EnableWindow(false);
         m_cancelButton.ShowWindow(SW_HIDE);
+        const CRect client = GetClientRect();
+        CRect btnRect = GetChildWindowRect(m_backgroundButton.Handle());
+        const int width = btnRect.Width();
+        btnRect.left = (client.Width() - width) / 2;
+        btnRect.right = btnRect.left + width;
+        m_backgroundButton.MoveWindow(btnRect);
     }
 
     // Start timer for progress updates or marquee repaints.
@@ -180,6 +189,13 @@ void CProgressDlg::OnTimer(const UINT_PTR nIDEvent)
     CallDefaultHandler();
 }
 
+void CProgressDlg::OnToggleBackground()
+{
+    const bool enable = !IsBackgroundPriorityMode();
+    SetBackgroundPriorityMode(enable);
+    m_backgroundButton.SetText(Localization::Lookup(enable ? IDS_FOREGROUND : IDS_BACKGROUND));
+}
+
 void CProgressDlg::OnCancel()
 {
     if (HasFlag(Flags::NoCancel) || m_cancelRequested.exchange(true)) return;
@@ -215,6 +231,10 @@ void CProgressDlg::CloseModeless()
 {
     if (m_hWnd == nullptr) return;
     DestroyWindow();
+    if (IsBackgroundPriorityMode() != m_savedBackgroundMode)
+    {
+        SetBackgroundPriorityMode(m_savedBackgroundMode);
+    }
     m_closed(m_error);
 }
 
@@ -231,6 +251,10 @@ INT_PTR CProgressDlg::ShowModal()
 
     // Read the worker result only after joining, including cancellation and dialog creation failure.
     if (m_workerThread.joinable()) m_workerThread.join();
+    if (IsBackgroundPriorityMode() != m_savedBackgroundMode)
+    {
+        SetBackgroundPriorityMode(m_savedBackgroundMode);
+    }
     if (m_error || result == -1)
     {
         DisplayError(TranslateError(m_error ? m_error : ERROR_GEN_FAILURE));

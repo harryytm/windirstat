@@ -228,6 +228,7 @@
 #define IDC_GROUPFILES                  1205
 #define IDC_MULTI_SELECT_CHECKBOX       1206
 #define IDC_SCAN_ARCHIVES               1207
+#define IDC_PROGRESS_BACKGROUND         1208
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
 #define ID_CLEANUP_CREATE_HARDLINK      32770
@@ -361,6 +362,7 @@
 #define ID_CLEANUP_OPEN_NEW_INSTANCE    32972
 #define ID_TREELIST_SELECT              32973
 #define ID_VIEW_FILTER_TYPES            32974
+#define ID_SCAN_BACKGROUND              32975
 #define ID_GROUPFOLDERSBEFOREFILES      32976
 #define ID_GROUPDRIVESTATSFIRST         32977
 #define ID_VIEW_SHOWMETADATA            32978
@@ -388,7 +390,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        126
 #define _APS_NEXT_COMMAND_VALUE         32987
-#define _APS_NEXT_CONTROL_VALUE         1208
+#define _APS_NEXT_CONTROL_VALUE         1209
 #define _APS_NEXT_SYMED_VALUE           126
 #endif
 #endif
