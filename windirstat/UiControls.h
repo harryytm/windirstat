@@ -385,7 +385,17 @@ public:
     void SetSettleRect(CRect settleRect) noexcept;
     void SetTargetBitmap(CBitmap target) noexcept { m_target = std::move(target); }
     // Releases m_previous once no longer needed (e.g. ZoomOut with a valid focusRect).
-    void ClearPrevious() noexcept { m_previous.Reset(); m_previousSize = { 0, 0 }; }
+    void ClearPrevious() noexcept
+    {
+        if (m_dimmedSource == static_cast<HBITMAP>(m_previous))
+        {
+            m_dimmed.Reset();
+            m_dimmedSource = nullptr;
+            m_dimmedSize = { 0, 0 };
+        }
+        m_previous.Reset();
+        m_previousSize = { 0, 0 };
+    }
     void SetCrossFade() noexcept { m_options.style = Style::CrossFade; m_options.focusRect = {}; m_effectiveDurationMs = m_options.durationMs; }
     void Cancel(WindowRef window = {}) noexcept;
     // Advances elapsed progress; cancels automatically if the window is hidden or invalid.
@@ -422,10 +432,16 @@ private:
     bool PaintCrossFade(CDC& targetDc, CDC& scratchDc, CRect viewport, CRect bounds, HBITMAP currentBitmap) const noexcept;
     bool PaintWireframe(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap, const FrameState& frame) noexcept;
     void PaintMorph(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP currentBitmap, const FrameState& frame) noexcept;
+    HBITMAP EnsureDimmedBase(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP baseBitmap) noexcept;
+    void DrawWake(CDC& targetDc, CDC& scratchDc, CRect viewport, HBITMAP baseBitmap,
+        CRect leadRect, CRect wakeBounds, bool fillInside, float wakeOpacity, float frameOpacity) noexcept;
 
     CBitmap m_previous;
     CSize m_previousSize{ 0, 0 };
     CBitmap m_target;
+    CBitmap m_dimmed;
+    HBITMAP m_dimmedSource = nullptr;
+    CSize m_dimmedSize{ 0, 0 };
     CBitmap m_wakePixel;
     Options m_options;
     std::chrono::steady_clock::time_point m_startTick{};
@@ -433,7 +449,6 @@ private:
     UINT_PTR m_timerId = 0;
     float m_linear = 1.0f;
 };
-
 
 // -----------------------------------------------------------------------------
 //  Native common-dialog helpers

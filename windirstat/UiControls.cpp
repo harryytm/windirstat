@@ -826,6 +826,7 @@ static void PaintPreviousBackground(CDC& targetDc, CDC& scratchDc, const CRect v
 static constexpr float TransitionMotionSplit = 0.7f;
 static constexpr float TransitionWakeFadeRatio = 0.5f;
 static constexpr UINT TransitionFrameMs = 15;
+static constexpr BYTE TransitionWakeAlpha = 80;
 
 static constexpr DWORD WakeFadeDurationMs(const DWORD durationMs) noexcept
 {
@@ -877,59 +878,111 @@ static void DrawFocusFrame(CDC& targetDc, const CRect rect, const CViewTransitio
         });
 }
 
-static void DrawWakeFrame(CDC& targetDc, CDC& scratchDc, CBitmap& wakePixel,
-    const CViewTransition::Options& options, const CRect leadRect,
-    const CRect wakeBounds, const bool fillInside,
-    const float wakeOpacity, const float frameOpacity) noexcept
+static bool EnsureWakePixel(CDC& targetDc, CDC& scratchDc, CBitmap& wakePixel,
+    const CViewTransition::Options& options) noexcept
 {
-    if (options.highlightColor == CLR_NONE || leadRect.IsEmpty()) return;
-    const bool hasContrast = options.contrastColor != CLR_NONE;
-    const BYTE wakeAlpha = hasContrast ? ToAlpha((80.0f / 255.0f) * wakeOpacity) : 0;
+    if (wakePixel) return true;
+    if (!wakePixel.CreateCompatible(&targetDc, 2, 1)) return false;
+    const GdiObjectSelection selectPixel(&scratchDc, &wakePixel);
+    scratchDc.FillSolidRect(CRect(0, 0, 1, 1), options.highlightColor);
+    if (options.contrastColor != CLR_NONE)
+        scratchDc.FillSolidRect(CRect(1, 0, 2, 1), options.contrastColor);
+    return true;
+}
+
+HBITMAP CViewTransition::EnsureDimmedBase(CDC& targetDc, CDC& scratchDc,
+    const CRect viewport, const HBITMAP baseBitmap) noexcept
+{
+    const CSize size = viewport.Size();
+    if (baseBitmap == nullptr || size.cx <= 0 || size.cy <= 0 || m_options.contrastColor == CLR_NONE)
+        return nullptr;
+    if (m_dimmed && m_dimmedSource == baseBitmap && m_dimmedSize == size)
+        return m_dimmed;
+
+    m_dimmed.Reset();
+    m_dimmedSource = nullptr;
+    m_dimmedSize = { 0, 0 };
+
+    CDC dimDc(&targetDc);
+    if (!dimDc || !EnsureWakePixel(targetDc, scratchDc, m_wakePixel, m_options) ||
+        !m_dimmed.CreateCompatible(&targetDc, size.cx, size.cy))
+    {
+        m_dimmed.Reset();
+        return nullptr;
+    }
+
+    const CRect bounds(0, 0, size.cx, size.cy);
+    const GdiObjectSelection selectDim(&dimDc, &m_dimmed);
+    if (baseBitmap == static_cast<HBITMAP>(m_previous))
+        PaintPreviousBackground(dimDc, scratchDc, bounds, m_previous, m_previousSize, m_options.backgroundColor);
+    else
+        BlendBitmap(dimDc, scratchDc, baseBitmap, bounds, bounds, 255);
+
+    const GdiObjectSelection selectPixel(&scratchDc, &m_wakePixel);
+    dimDc.Blend(bounds, &scratchDc, CRect(1, 0, 2, 1), TransitionWakeAlpha);
+    m_dimmedSource = baseBitmap;
+    m_dimmedSize = size;
+    return m_dimmed;
+}
+
+void CViewTransition::DrawWake(CDC& targetDc, CDC& scratchDc, const CRect viewport,
+    const HBITMAP baseBitmap, const CRect leadRect, const CRect wakeBounds,
+    const bool fillInside, const float wakeOpacity, const float frameOpacity) noexcept
+{
+    if (m_options.highlightColor == CLR_NONE || leadRect.IsEmpty()) return;
+    const bool hasContrast = m_options.contrastColor != CLR_NONE;
+    const BYTE wakeAlpha = hasContrast ? ToAlpha(wakeOpacity) : 0;
     const BYTE frameAlpha = ToAlpha(frameOpacity);
     if (wakeAlpha == 0 && frameAlpha == 0) return;
 
-    const bool needBitmap = wakeAlpha > 0 || frameAlpha < 255;
-    const bool needFill = needBitmap && !wakePixel && wakePixel.CreateCompatible(&targetDc, 2, 1);
-    if (needBitmap && wakePixel)
+    if (wakeAlpha > 0)
     {
-        constexpr CRect highlightPixel(0, 0, 1, 1);
-        constexpr CRect contrastPixel(1, 0, 2, 1);
-        const GdiObjectSelection selectPixel(&scratchDc, &wakePixel);
-        if (needFill)
+        const HBITMAP dimmed = EnsureDimmedBase(targetDc, scratchDc, viewport, baseBitmap);
+        const bool useDimmed = dimmed != nullptr;
+        const bool usePixel = !useDimmed && EnsureWakePixel(targetDc, scratchDc, m_wakePixel, m_options);
+        if (useDimmed || usePixel)
         {
-            scratchDc.FillSolidRect(highlightPixel, options.highlightColor);
-            if (hasContrast) scratchDc.FillSolidRect(contrastPixel, options.contrastColor);
-        }
-        if (wakeAlpha > 0)
-        {
+            const GdiObjectSelection selectSource(&scratchDc,
+                useDimmed ? dimmed : static_cast<HBITMAP>(m_wakePixel));
+            const BYTE pixelAlpha = ToAlpha((static_cast<float>(TransitionWakeAlpha) / 255.0f) * wakeOpacity);
+            const auto paintStrip = [&](CRect strip) noexcept
+            {
+                strip.Intersect(strip, viewport);
+                if (strip.IsEmpty()) return;
+                if (useDimmed) targetDc.Blend(strip, &scratchDc, strip - viewport.TopLeft(), wakeAlpha);
+                else targetDc.Blend(strip, &scratchDc, CRect(1, 0, 2, 1), pixelAlpha);
+            };
+
             if (fillInside)
             {
-                targetDc.Blend(leadRect, &scratchDc, contrastPixel, wakeAlpha);
+                paintStrip(leadRect);
             }
             else if (!wakeBounds.IsEmpty())
             {
                 CRect outerBand;
                 outerBand.Union(wakeBounds, leadRect);
-                targetDc.Blend({ outerBand.left, outerBand.top, outerBand.right, leadRect.top }, &scratchDc, contrastPixel, wakeAlpha);
-                targetDc.Blend({ outerBand.left, leadRect.bottom, outerBand.right, outerBand.bottom }, &scratchDc, contrastPixel, wakeAlpha);
-                targetDc.Blend({ outerBand.left, leadRect.top, leadRect.left, leadRect.bottom }, &scratchDc, contrastPixel, wakeAlpha);
-                targetDc.Blend({ leadRect.right, leadRect.top, outerBand.right, leadRect.bottom }, &scratchDc, contrastPixel, wakeAlpha);
+                paintStrip({ outerBand.left, outerBand.top, outerBand.right, leadRect.top });
+                paintStrip({ outerBand.left, leadRect.bottom, outerBand.right, outerBand.bottom });
+                paintStrip({ outerBand.left, leadRect.top, leadRect.left, leadRect.bottom });
+                paintStrip({ leadRect.right, leadRect.top, outerBand.right, leadRect.bottom });
             }
-        }
-        if (frameAlpha < 255)
-        {
-            if (frameAlpha > 0)
-            {
-                DrawBorderedFrame(leadRect, FrameScale(targetDc), hasContrast,
-                    [&](const CRect strip, const bool isContrast) noexcept
-                    {
-                        targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel, frameAlpha);
-                    });
-            }
-            return;
         }
     }
-    if (frameAlpha > 0) DrawFocusFrame(targetDc, leadRect, options);
+
+    if (frameAlpha == 0) return;
+    if (frameAlpha < 255 && EnsureWakePixel(targetDc, scratchDc, m_wakePixel, m_options))
+    {
+        constexpr CRect highlightPixel(0, 0, 1, 1);
+        constexpr CRect contrastPixel(1, 0, 2, 1);
+        const GdiObjectSelection selectPixel(&scratchDc, &m_wakePixel);
+        DrawBorderedFrame(leadRect, FrameScale(targetDc), hasContrast,
+            [&](const CRect strip, const bool isContrast) noexcept
+            {
+                targetDc.Blend(strip, &scratchDc, isContrast ? contrastPixel : highlightPixel, frameAlpha);
+            });
+        return;
+    }
+    DrawFocusFrame(targetDc, leadRect, m_options);
 }
 
 bool CViewTransition::Start(const WindowRef window, const UINT_PTR timerId, CBitmap& previous,
@@ -975,6 +1028,9 @@ void CViewTransition::Cancel(const WindowRef window) noexcept
     m_previous.Reset();
     m_previousSize = { 0, 0 };
     m_target.Reset();
+    m_dimmed.Reset();
+    m_dimmedSource = nullptr;
+    m_dimmedSize = { 0, 0 };
     m_wakePixel.Reset();
     m_options = {};
     m_startTick = {};
@@ -1026,10 +1082,13 @@ bool CViewTransition::PaintWireframe(CDC& targetDc, CDC& scratchDc, const CRect 
     else
     {
         if (currentBitmap == nullptr) return false;
+        if (frame.zoomIn && m_previous) ClearPrevious();
         BlendBitmap(targetDc, scratchDc, currentBitmap, viewport, frame.bounds, 255);
     }
-    DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, frame.leadRect,
-        frame.outer + viewport.TopLeft(), frame.zoomIn && (!frame.hasSettle || zoomInExpand),
+    DrawWake(targetDc, scratchDc, viewport,
+        zoomInExpand ? static_cast<HBITMAP>(m_previous) : currentBitmap,
+        frame.leadRect, frame.outer + viewport.TopLeft(),
+        frame.zoomIn && (!frame.hasSettle || zoomInExpand),
         frame.wakeOpacity, frame.frameOpacity);
     return true;
 }
@@ -1040,7 +1099,7 @@ void CViewTransition::PaintMorph(CDC& targetDc, CDC& scratchDc, const CRect view
     const HBITMAP targetBitmap = m_target ? static_cast<HBITMAP>(m_target) : currentBitmap;
     if (frame.zoomIn)
     {
-        if (frame.fadeAlpha > 0 && frame.dst == viewport) m_previous.Reset();
+        if (frame.fadeAlpha > 0 && frame.dst == viewport) ClearPrevious();
         if (frame.fadeAlpha < 255)
         {
             if (frame.dst != viewport)
@@ -1056,7 +1115,7 @@ void CViewTransition::PaintMorph(CDC& targetDc, CDC& scratchDc, const CRect view
     }
 
     if (frame.hasSettle && m_linear > frame.split)
-        DrawWakeFrame(targetDc, scratchDc, m_wakePixel, m_options, frame.leadRect,
+        DrawWake(targetDc, scratchDc, viewport, currentBitmap, frame.leadRect,
             frame.endRect + viewport.TopLeft(), false, frame.wakeOpacity, frame.frameOpacity);
     else if (!frame.zoomIn || frame.fadeAlpha == 0)
         DrawFocusFrame(targetDc, frame.dst, m_options);
