@@ -653,6 +653,28 @@ void CTreeMap::RecurseCheckTree(const CItem* item)
     }
 }
 
+static HFONT GetFolderFrameFont()
+{
+    const HFONT baseFont = GetAppFont();
+    static HFONT cachedBase = nullptr;
+    static CFont cachedFont;
+    if (baseFont == cachedBase && cachedFont) return cachedFont;
+
+    LOGFONTW lf{};
+    if (baseFont == nullptr || GetObjectW(baseFont, sizeof(lf), &lf) != sizeof(lf)) return baseFont;
+
+    const int absHeight = std::abs(lf.lfHeight);
+    lf.lfHeight = -std::max(ScaleForDpi(9), MulDiv(absHeight, 75, 100));
+    lf.lfWidth = 0;
+
+    CFont scaled(lf);
+    if (!scaled) return baseFont;
+
+    cachedBase = baseFont;
+    cachedFont = std::move(scaled);
+    return cachedFont;
+}
+
 void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options, HDC previewDc)
 {
     ClearLayout();
@@ -682,12 +704,15 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         return;
     }
 
-    GdiObjectSelection selectFont(dc, GetAppFont());
+    GdiObjectSelection selectFont(dc, GetFolderFrameFont());
 
     TEXTMETRIC tm{};
     GetTextMetricsW(dc, &tm);
-    const int headerHeight = tm.tmHeight + 2;
     constexpr int frameWidth = 1;
+    constexpr int headerTextPad = 2;
+    constexpr int headerBottomPad = 1;
+    const int headerHeight = static_cast<int>(std::max<LONG>(1,
+        tm.tmHeight - std::max<LONG>(0, tm.tmInternalLeading - 1))) + headerBottomPad;
 
     const int renderWidth = rc.Width();
     const int renderHeight = rc.Height();
@@ -805,11 +830,15 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         if (m_options.showFolderFrames && !state.asRoot &&
             std::min(state.rc.Width(), state.rc.Height()) >= m_options.folderFramesDrawThreshold)
         {
-            const std::wstring_view name = item->GetNameView(true);
-            const int textWidth = state.rc.Width() - 2 * frameWidth - 6;
-            CSize nameSize;
-            GetTextExtentPoint32W(dc, name.data(), static_cast<int>(name.size()), &nameSize);
-            const bool showHeader = state.rc.Height() > headerHeight + 2 * frameWidth && nameSize.cx <= textWidth;
+            bool showHeader = false;
+            if (const int textWidth = state.rc.Width() - 2 * (frameWidth + headerTextPad);
+                textWidth > 0 && state.rc.Height() >= headerHeight * 3 + 2 * frameWidth)
+            {
+                const std::wstring_view name = item->GetNameView(true);
+                CSize nameSize;
+                GetTextExtentPoint32W(dc, name.data(), static_cast<int>(name.size()), &nameSize);
+                showHeader = nameSize.cx <= textWidth;
+            }
 
             foldersToDraw.push_back({ item, state.rc, showHeader });
             state.rc.Deflate(frameWidth, frameWidth);
@@ -849,7 +878,8 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
                 {
                     const CRect rcHeader(rcFolder.left, rcFolder.top, rcFolder.right, rcFolder.top + headerHeight);
                     FillSolidRect(dc, rcHeader, branchColor);
-                    folder.rc = CRect(rcHeader.left + 3, rcHeader.top, rcHeader.right - 3, rcHeader.bottom);
+                    folder.rc = CRect(rcHeader.left + headerTextPad, rcHeader.top,
+                        rcHeader.right - headerTextPad, rcHeader.bottom - headerBottomPad);
                 }
             }
         }
