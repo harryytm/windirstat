@@ -55,9 +55,10 @@ std::optional<CPropertyPage::ValidationError> CPageAdvanced::PrepareSettings()
     const auto& history = COptions::SelectDrivesFolder.Obj();
     const auto count = std::min(static_cast<size_t>(folderHistoryCount.value), history.size());
     Stage(COptions::SelectDrivesFolder, std::vector(history.begin(), history.begin() + count));
-    StageEffect([priority = priority.value, refreshAll, refreshReparsepoints, refreshTop = largeFileCount.Changed()]
+    StageEffect([priority = priority.value, priorityChanged = priority.Changed(), refreshAll, refreshReparsepoints, refreshTop = largeFileCount.Changed()]
     {
-        SetProcessPriority(priority);
+        if (priorityChanged) SetBackgroundPriorityMode(false);
+        else if (!IsBackgroundPriorityMode()) SetProcessPriority(priority);
 
         // A full scan already covers the reparse points.
         auto* model = CWinDirStatModel::Get();

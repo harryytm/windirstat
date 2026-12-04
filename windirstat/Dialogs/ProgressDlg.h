@@ -82,6 +82,7 @@ public:
 protected:
     void OnTimer(UINT_PTR nIDEvent);
     void OnCancel() override;
+    void OnToggleBackground();
 
 private:
     bool HasFlag(const Flags flag) const noexcept
@@ -99,7 +100,9 @@ private:
 
     CStatic m_messageCtrl;
     CWdsProgressCtrl m_progressCtrl;
+    CButton m_backgroundButton;
     CButton m_cancelButton;
+    bool m_savedBackgroundMode = false;
 
     std::atomic<bool> m_cancelRequested = false;
     std::mutex m_progressMutex;
@@ -127,6 +130,7 @@ inline std::span<const RouteEntry> CProgressDlg::Routes()
     {
         Route::Window<&OnTimer>(WM_TIMER),
         Route::Window<&OnWorkerComplete>(WM_WORKER_COMPLETE),
+        Route::Control<&OnToggleBackground>(BN_CLICKED, IDC_PROGRESS_BACKGROUND),
         Route::Control<&OnCancel>(BN_CLICKED, IDCANCEL),
     };
     return entries;
