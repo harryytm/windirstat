@@ -250,6 +250,24 @@ void CWinDirStatModel::OnFilterExcludeItem()
     RefreshItem(selected);
 }
 
+void CWinDirStatModel::OnGroupItemTypes(const UINT commandId)
+{
+    auto& option = commandId == ID_GROUPFOLDERSBEFOREFILES
+        ? COptions::GroupFoldersBeforeFiles : COptions::GroupDriveStatsFirst;
+    option = !option;
+    if (auto* tree = CFileTreeControl::Get(); tree != nullptr)
+    {
+        tree->SortItems();
+        tree->Invalidate();
+    }
+}
+
+void CWinDirStatModel::OnUpdateGroupItemTypes(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetCheck(pCmdUI->m_nID == ID_GROUPFOLDERSBEFOREFILES
+        ? COptions::GroupFoldersBeforeFiles : COptions::GroupDriveStatsFirst);
+}
+
 void CWinDirStatModel::OnCleanupSparsifyFile()
 {
     // Only sparsify files (no recursion)

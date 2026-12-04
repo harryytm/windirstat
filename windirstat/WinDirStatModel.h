@@ -257,6 +257,8 @@ protected:
     void OnUpdateCreateHardlink(CCmdUI* pCmdUI);
     void OnCreateHardlink();
     void OnFilterExcludeItem();
+    void OnGroupItemTypes(UINT commandId);
+    void OnUpdateGroupItemTypes(CCmdUI* pCmdUI);
 };
 
 inline std::span<const RouteEntry> CWinDirStatModel::Routes()
@@ -363,6 +365,10 @@ inline std::span<const RouteEntry> CWinDirStatModel::Routes()
         Route::Command<&OnFilterExcludeItem>(ID_FILTER_EXCLUDE_ITEM),
         Route::Update<&OnUpdateCentralHandler>(ID_FILTER_EXCLUDE_ITEM),
         Route::Command<&OnContextMenuExplore>(CONTENT_MENU_MINCMD, CONTENT_MENU_MAXCMD),
+        Route::Command<&OnGroupItemTypes>(ID_GROUPFOLDERSBEFOREFILES),
+        Route::Update<&OnUpdateGroupItemTypes>(ID_GROUPFOLDERSBEFOREFILES),
+        Route::Command<&OnGroupItemTypes>(ID_GROUPDRIVESTATSFIRST),
+        Route::Update<&OnUpdateGroupItemTypes>(ID_GROUPDRIVESTATSFIRST),
     };
     return entries;
 }

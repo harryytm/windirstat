@@ -290,9 +290,26 @@ int CItem::Compare(const CWdsListItem* baseOther, const int subitem) const
     return other == this ? 0 : CompareSibling(other, subitem);
 }
 
+static int GetItemGroupRank(const CItem* item) noexcept
+{
+    if (COptions::GroupDriveStatsFirst && item->IsTypeOrFlag(IT_FREESPACE, IT_UNKNOWN, IT_HLINKS))
+        return 0;
+    if (COptions::GroupFoldersBeforeFiles)
+        return item->IsTypeOrFlag(IT_FILE, IT_FILES_NODE) ? 2 : 1;
+    return 1;
+}
+
 int CItem::CompareSibling(const CTreeListItem* tlib, const int subitem) const
 {
-    const CItem* other = reinterpret_cast<const CItem*>(tlib);
+    const auto* other = reinterpret_cast<const CItem*>(tlib);
+
+    if ((COptions::GroupDriveStatsFirst || COptions::GroupFoldersBeforeFiles) && GetItemType() != other->GetItemType())
+    {
+        if (const int diff = usignum(GetItemGroupRank(this), GetItemGroupRank(other)); diff != 0)
+        {
+            return 2 * diff;
+        }
+    }
 
     switch (subitem)
     {
