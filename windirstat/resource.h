@@ -433,6 +433,7 @@
 #define ID_FILE_SELECT_CLOUD            32969
 #define ID_SCAN_WSL_DISK                32970
 #define ID_VIEW_ZOOM_ANIMATION          32971
+#define ID_VIEW_ZOOMED_FILETYPES        32972
 #define ID_TREELIST_SELECT              32973
 #define ID_CLEANUP_OPEN_NEW_INSTANCE    32977
 #define ID_VIEW_SHOWMETADATA            32978
@@ -451,7 +452,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        126
-#define _APS_NEXT_COMMAND_VALUE         32972
+#define _APS_NEXT_COMMAND_VALUE         32973
 #define _APS_NEXT_CONTROL_VALUE         1207
 #define _APS_NEXT_SYMED_VALUE           126
 #endif
