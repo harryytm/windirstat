@@ -434,6 +434,7 @@
 #define ID_WDS_CONTROL                  32968
 #define ID_FILE_SELECT_CLOUD            32969
 #define ID_VIEW_ZOOM_ANIMATION          32971
+#define ID_TREELIST_SELECT              32973
 #define ID_CLEANUP_OPEN_NEW_INSTANCE    32977
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
