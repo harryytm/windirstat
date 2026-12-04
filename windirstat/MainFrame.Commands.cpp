@@ -530,12 +530,14 @@ void CMainFrame::OnUpdateViewGraphPreset(CCmdUI* pCmdUI) const
 
 void CMainFrame::OnViewZoomAnimation() const
 {
-    COptions::GraphViewZoomAnimation = !COptions::GraphViewZoomAnimation;
+    COptions::GraphViewZoomAnimation = static_cast<int>(
+        COptions::GraphViewZoomAnimation == std::to_underlying(ZoomAnimationMode::Off)
+            ? ZoomAnimationMode::UseWindows : ZoomAnimationMode::Off);
 }
 
 void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
 {
-    pCmdUI->SetCheck(COptions::GraphViewZoomAnimation);
+    pCmdUI->SetCheck(COptions::GraphViewZoomAnimation != std::to_underlying(ZoomAnimationMode::Off));
 }
 
 static GraphPane GraphPaneForCommand(const UINT commandId)
