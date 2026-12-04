@@ -54,9 +54,10 @@ std::optional<CSettingsPage::ValidationError> CPageAdvanced::PrepareSettings()
     const auto& history = COptions::SelectDrivesFolder.Obj();
     const auto count = std::min(static_cast<size_t>(folderHistoryCount.value), history.size());
     Stage(COptions::SelectDrivesFolder, std::vector(history.begin(), history.begin() + count));
-    StageEffect([this, priority = priority.value, refreshAll, refreshTop = largeFileCount.Changed()]
+    StageEffect([this, priority = priority.value, priorityChanged = priority.Changed(), refreshAll, refreshTop = largeFileCount.Changed()]
     {
-        SetProcessPriority(priority);
+        if (priorityChanged) SetBackgroundPriorityMode(false);
+        else if (!IsBackgroundPriorityMode()) SetProcessPriority(priority);
         if (refreshAll) GetParent<CSettingsSheet>()->RequestRescan();
         else if (refreshTop) CFileTopControl::Get()->SortItems();
 

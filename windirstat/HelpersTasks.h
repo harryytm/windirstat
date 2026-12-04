@@ -147,6 +147,8 @@ std::wstring ComputeFileHashes(const CItem* item, CProgressDlg* pProgressDlg);
 
 // Process priority and VHD optimization
 void SetProcessPriority(int level) noexcept;
+bool IsBackgroundPriorityMode() noexcept;
+void SetBackgroundPriorityMode(bool enable) noexcept;
 bool OptimizeVhd(const std::wstring& vhdPath) noexcept;
 
 // System wake lock that prevents idle sleep while long-running operations are in progress.
