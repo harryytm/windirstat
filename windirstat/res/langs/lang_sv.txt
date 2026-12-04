@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Utforskarens innehållsmeny
 IDS_MENU_EXPLORER_SELECT=Välj i Utforskar&en...
 IDS_MENU_FILE_TYPES=Visa &filtyper
 IDS_MENU_FILE=&Fil
+IDS_MENU_FILTER_TYPES=Filtrera filtyper efter &zoom
 IDS_MENU_FLAMEGRAPH=&Flamgraf
 IDS_MENU_FONT_SIZE=&Teckenstorlek
 IDS_MENU_FREE_SPACE=Visa ledigt utry&mme

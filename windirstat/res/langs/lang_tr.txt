@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Windows Dosya Gezgini Menüsü
 IDS_MENU_EXPLORER_SELECT=Dosya Gezgininde Seç...
 IDS_MENU_FILE_TYPES=Dosya Türlerini Göster
 IDS_MENU_FILE=&Dosya
+IDS_MENU_FILTER_TYPES=Dosya &Türlerini Yakınlaştırmaya Göre Filtrele
 IDS_MENU_FLAMEGRAPH=A&lev Grafiği
 IDS_MENU_FONT_SIZE=&Yazı tipi boyutu
 IDS_MENU_FREE_SPACE=Boş Alanı Göster

@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Nabídka Průzkumníka Windows
 IDS_MENU_EXPLORER_SELECT=Vybrat v &Průzkumníku...
 IDS_MENU_FILE_TYPES=Zobrazit &typy souborů
 IDS_MENU_FILE=&Soubor
+IDS_MENU_FILTER_TYPES=Filtrovat t&ypy souborů podle přiblížení
 IDS_MENU_FLAMEGRAPH=Plamenový &graf
 IDS_MENU_FONT_SIZE=Velikost &písma
 IDS_MENU_FREE_SPACE=Zobrazit volné &místo

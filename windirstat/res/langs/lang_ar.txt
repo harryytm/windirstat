@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=قائمة سياق مستكشف Windows
 IDS_MENU_EXPLORER_SELECT=تحديد في مست&كشف الملفات...
 IDS_MENU_FILE_TYPES=إظهار أنواع ال&ملفات
 IDS_MENU_FILE=&ملف
+IDS_MENU_FILTER_TYPES=ت&صفية أنواع الملفات حسب التكبير
 IDS_MENU_FLAMEGRAPH=مخطط ال&لهب (Flame Graph)
 IDS_MENU_FONT_SIZE=حجم ال&خط
 IDS_MENU_FREE_SPACE=إظهار المساحة ال&فارغة

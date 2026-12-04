@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Meni Windows Raziskovalca
 IDS_MENU_EXPLORER_SELECT=Izb&eri v Raziskovalcu...
 IDS_MENU_FILE_TYPES=Pokaži vrste &datotek
 IDS_MENU_FILE=&Datoteka
+IDS_MENU_FILTER_TYPES=Fil&triraj vrste datotek glede na povečavo
 IDS_MENU_FLAMEGRAPH=Plamenski &graf
 IDS_MENU_FONT_SIZE=V&elikost pisave
 IDS_MENU_FREE_SPACE=Pokaži nezaseden &prostor

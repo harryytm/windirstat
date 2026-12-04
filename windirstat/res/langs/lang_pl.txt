@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Menu Eksploratora Windows
 IDS_MENU_EXPLORER_SELECT=&Eksploruj
 IDS_MENU_FILE_TYPES=Pokaż &typy plików
 IDS_MENU_FILE=&Plik
+IDS_MENU_FILTER_TYPES=F&iltruj typy plików według powiększenia
 IDS_MENU_FLAMEGRAPH=&Graf płomieni
 IDS_MENU_FONT_SIZE=&Rozmiar czcionki
 IDS_MENU_FREE_SPACE=Pokaż &Wolną Przestrzeń

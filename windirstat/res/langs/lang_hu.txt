@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Windows Intéző menü
 IDS_MENU_EXPLORER_SELECT=&Intéző megnyitása
 IDS_MENU_FILE_TYPES=&Fájltípusok mutatása
 IDS_MENU_FILE=&Fájl
+IDS_MENU_FILTER_TYPES=Fáj&ltípusok szűrése nagyítás szerint
 IDS_MENU_FLAMEGRAPH=&Lángdiagram
 IDS_MENU_FONT_SIZE=&Betűméret
 IDS_MENU_FREE_SPACE=&Szabad terület mutatása

@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Windows एक्सप्लोरर मेनू
 IDS_MENU_EXPLORER_SELECT=एक्सप्लोरर में चुनें... (&E)
 IDS_MENU_FILE_TYPES=फ़ाइल प्रकार दिखाएँ (&H)
 IDS_MENU_FILE=फ़ाइल (&F)
+IDS_MENU_FILTER_TYPES=ज़ूम के अनुसार फ़ाइल प्रकार फ़िल्टर करें (&Y)
 IDS_MENU_FLAMEGRAPH=फ़्लेम ग्राफ़ (&G)
 IDS_MENU_FONT_SIZE=फ़ॉन्ट का आकार (&Z)
 IDS_MENU_FREE_SPACE=खाली जगह दिखाएँ (&F)

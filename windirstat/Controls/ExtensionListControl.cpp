@@ -336,12 +336,14 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
     const auto* row = GetSelectedRow();
     const UINT aggregateFlags = deleting || (row != nullptr && row->IsAggregate()) ? MF_GRAYED : 0;
 
+    const UINT settledFlags = CWinDirStatModel::Get()->IsScanSettled() && !deleting ? MF_ENABLED : MF_GRAYED;
     CMenu menu = CMenu::CreatePopup();
     menu.Append(MF_STRING | aggregateFlags, ID_EXTLIST_SEARCH_EXTENSION, std::format(
         L"{} - {}", Localization::Lookup(IDS_COL_EXTENSION), Localization::Lookup(IDS_SEARCH_TITLE)).c_str());
-    menu.Append(MF_STRING | (CWinDirStatModel::Get()->IsScanSettled() && !deleting ? MF_ENABLED : MF_GRAYED) |
-        (COptions::GroupUnregisteredTypes ? MF_CHECKED : 0),
+    menu.Append(MF_STRING | settledFlags | (COptions::GroupUnregisteredTypes ? MF_CHECKED : 0),
         ID_VIEW_GROUP_TYPES, Localization::Lookup(IDS_MENU_GROUP_TYPES).c_str());
+    menu.Append(MF_STRING | settledFlags | (COptions::FilterFileTypesByZoom ? MF_CHECKED : 0),
+        ID_VIEW_FILTER_TYPES, Localization::Lookup(IDS_MENU_FILTER_TYPES).c_str());
     menu.Append(MF_STRING | aggregateFlags, ID_FILTER_EXCLUDE_ITEM, Localization::Lookup(IDS_MENU_EXCLUDE_ITEM));
     menu.SetDefaultItem(ID_EXTLIST_SEARCH_EXTENSION);
 
@@ -359,8 +361,7 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
     menu.SetItemInfo(ID_EXTLIST_SEARCH_EXTENSION, &mii, CMenu::ItemLookup::Command);
     if (const UINT id = menu.ShowPopup(TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD, point, this))
     {
-        if (id == ID_VIEW_GROUP_TYPES) GetMainWindow()->RouteCommand(id, CommandCode, nullptr);
-        else RouteCommand(id, CommandCode, nullptr);
+        if (!RouteCommand(id, CommandCode, nullptr)) GetMainWindow()->RouteCommand(id, CommandCode, nullptr);
     }
 }
 
@@ -376,7 +377,7 @@ void CExtensionListControl::OnSearchExtension() const
         .includeFolders = false
     };
     if (!criteria.CompilePattern()) return;
-    CFileSearchControl::Get()->ProcessSearch(CWinDirStatModel::Get()->GetRootItem(), std::move(criteria));
+    CFileSearchControl::Get()->ProcessSearch(CWinDirStatModel::Get()->GetExtensionScopeRoot(), std::move(criteria));
 
     CMainFrame::Get()->GetFileTabbedView()->SetActiveTab(FileTab::Search);
 }

@@ -49,26 +49,73 @@ int CExtensionView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
     return 0;
 }
 
+static CExtensionData BuildScopedExtensionData(const CItem* scope, const CExtensionData& base)
+{
+    CExtensionData scoped;
+    CItem::ForEachExtensionFile(scope, [&scoped](const CItem* item)
+    {
+        scoped[item->GetExtension()].AddFile(item->IsTypeOrFlag(IT_FILE) ? item->GetSizeLogical() : item->GetSizePhysicalRaw());
+    });
+    for (auto& [ext, record] : scoped)
+    {
+        if (const auto it = base.find(ext); it != base.end()) record.color = it->second.color;
+    }
+    return scoped;
+}
+
 void CExtensionView::OnUpdate(CWnd* /*sender*/, const MODEL_CHANGE change, CItem* /*item*/)
 {
     switch (change)
     {
+    case MODEL_CHANGE_ZOOM:
+        if (!COptions::FilterFileTypesByZoom) break;
+        [[fallthrough]];
     case MODEL_CHANGE_NEW_ROOT:
     case MODEL_CHANGE_NONE:
-        if (IsShowTypes() && CWinDirStatModel::Get()->IsRootDone())
+    {
+        const bool hadSelection = change != MODEL_CHANGE_NEW_ROOT &&
+            m_extensionListControl.GetFirstSelectedIndex() != -1;
+        const std::wstring prevExt = hadSelection ? m_extensionListControl.GetSelectedExtension() : std::wstring{};
+
+        auto* model = CWinDirStatModel::Get();
+        if (IsShowTypes() && model->IsRootDone())
         {
-            m_extensionListControl.SetRootSize(CWinDirStatModel::Get()->GetRootLogicalSize());
-            m_extensionListControl.SetExtensionData(CWinDirStatModel::Get()->GetExtensionData());
+            const CItem* scope = model->GetExtensionScopeRoot();
+            m_extensionListControl.SetRootSize(scope != nullptr ? scope->GetSizeLogical() : 0);
+            if (scope == nullptr || scope == model->GetRootItem())
+            {
+                m_extensionListControl.SetExtensionData(model->GetExtensionData());
+            }
+            else
+            {
+                const CExtensionData scoped = BuildScopedExtensionData(scope, *model->GetExtensionData());
+                m_extensionListControl.SetExtensionData(&scoped);
+            }
 
             // Refresh the header even when the new rows fit without a vertical scrollbar.
             m_extensionListControl.GetHeader().Invalidate();
+
+            if (m_extensionListControl.HasFocus() && hadSelection)
+            {
+                m_extensionListControl.SelectExtension(prevExt);
+                if (m_extensionListControl.GetFirstSelectedIndex() == -1) SetSelection();
+            }
+            else
+            {
+                SetSelection();
+                if (m_extensionListControl.GetFirstSelectedIndex() == -1 && hadSelection)
+                    m_extensionListControl.SelectExtension(prevExt);
+            }
         }
         else
         {
             m_extensionListControl.SetExtensionData(nullptr);
         }
 
-        [[fallthrough]];
+        if (m_extensionListControl.GetFirstSelectedIndex() == -1) SetHighlightExtension({});
+        break;
+    }
+
     case MODEL_CHANGE_SELECTION_REFRESH:
         if (IsShowTypes()) SetSelection();
         break;
@@ -94,7 +141,11 @@ void CExtensionView::SetSelection()
     {
         if (!item->IsTypeOrFlag(IT_FILE)) continue;
         const auto ext = item->GetExtension();
-        if (m_extensionListControl.GetSelectedExtension() != ext) m_extensionListControl.SelectExtension(ext);
+        if (m_extensionListControl.GetFirstSelectedIndex() == -1 ||
+            m_extensionListControl.GetSelectedExtension() != ext)
+        {
+            m_extensionListControl.SelectExtension(ext);
+        }
         return;
     }
 }

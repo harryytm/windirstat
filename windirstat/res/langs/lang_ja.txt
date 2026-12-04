@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Windowsエクスプローラーメニュー
 IDS_MENU_EXPLORER_SELECT=エクスプローラーで選択(&E)...
 IDS_MENU_FILE_TYPES=ファイルの種類を表示(&I)
 IDS_MENU_FILE=ファイル(&F)
+IDS_MENU_FILTER_TYPES=ズーム範囲でファイルの種類を絞り込む(&G)
 IDS_MENU_FLAMEGRAPH=炎グラフ(&G)
 IDS_MENU_FONT_SIZE=フォント サイズ(&Z)
 IDS_MENU_FREE_SPACE=空き容量を表示(&F)

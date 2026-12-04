@@ -224,6 +224,22 @@ public:
     void ExtensionDataAdd();
     void ExtensionDataRemove();
     void ExtensionDataProcessChildren(bool remove = false);
+    // Only descend into filesystem containers, skipping pseudo-containers like <Hardlinks>.
+    template <typename Self, typename Fn>
+    static void ForEachExtensionFile(Self* root, Fn&& onFile)
+    {
+        if (root == nullptr) return;
+        std::vector<Self*> stack{ root };
+        while (!stack.empty()) [[msvc::forceinline_calls]]
+        {
+            Self* const item = stack.back();
+            stack.pop_back();
+            if (item->IsTypeOrFlag(IT_FILE) || item->UsesArchiveFileIcon())
+                onFile(item);
+            if (item->IsTypeOrFlag(IT_MYCOMPUTER, IT_DIRECTORY, IT_DRIVE))
+                stack.append_range(item->GetChildren());
+        }
+    }
 
     // Attributes & Properties
     FILETIME GetLastChange() const noexcept

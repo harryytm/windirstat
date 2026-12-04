@@ -206,6 +206,7 @@ public:
     inline static Setting<bool> ShowFilesystemMetadata{ OptionsGeneral, L"ShowFilesystemMetadata", true };
     inline static Setting<bool> ShowFileTypes{ OptionsGeneral, L"ShowFileTypes", true };
     inline static Setting<bool> GroupUnregisteredTypes{ OptionsGeneral, L"GroupUnregisteredTypes", false };
+    inline static Setting<bool> FilterFileTypesByZoom{ OptionsGeneral, L"FilterFileTypesByZoom", false };
     inline static Setting<bool> ShowFreeSpace{ OptionsGeneral, L"ShowFreeSpace", false };
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };

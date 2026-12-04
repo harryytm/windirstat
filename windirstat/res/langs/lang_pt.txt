@@ -130,6 +130,7 @@ IDS_MENU_EXPLORER_MENU=Menu do Explorador do Windows
 IDS_MENU_EXPLORER_SELECT=Abrir &Pasta
 IDS_MENU_FILE_TYPES=E&xibir Tipo do Arquivo
 IDS_MENU_FILE=&Arquivo
+IDS_MENU_FILTER_TYPES=Filtrar tipos de ar&quivo por zoom
 IDS_MENU_FLAMEGRAPH=&Gráfico de Chamas
 IDS_MENU_FONT_SIZE=Tamanho &da fonte
 IDS_MENU_FREE_SPACE=Exibir Espaço &Livre
