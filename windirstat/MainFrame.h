@@ -292,6 +292,8 @@ protected:
     void OnViewSearchResults() const { GetFileTabbedView()->SetActiveTab(FileTab::Search); }
     void OnViewToolBarSize(UINT commandId);
     void OnUpdateViewToolBarSize(CCmdUI* pCmdUI) const;
+    void OnScanBackground() const;
+    void OnUpdateScanBackground(CCmdUI* pCmdUI) const;
     void OnViewFontSize(UINT commandId);
     void OnUpdateViewFontSize(CCmdUI* pCmdUI) const;
     void OnAdvancedShadowCopy(UINT nID);
@@ -376,6 +378,8 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
     static constexpr std::array entries
     {
         Route::Command<&OnConfigure>(ID_CONFIGURE),
+        Route::Command<&OnScanBackground>(ID_SCAN_BACKGROUND),
+        Route::Update<&OnUpdateScanBackground>(ID_SCAN_BACKGROUND),
         Route::Command<&OnViewShowFileTypes>(ID_VIEW_SHOWFILETYPES),
         Route::Command<&OnViewGroupUnregisteredTypes>(ID_VIEW_GROUP_TYPES),
         Route::Command<&OnViewZoomedFileTypes>(ID_VIEW_ZOOMED_FILETYPES),

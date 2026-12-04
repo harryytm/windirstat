@@ -229,6 +229,7 @@
 #define IDC_SCAN_WSL_DISKS              1204
 #define IDC_GROUPFILES                  1205
 #define IDC_MULTI_SELECT_CHECKBOX       1206
+#define IDC_PROGRESS_BACKGROUND         1207
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
 #define ID_CLEANUP_CREATE_HARDLINK      32770
@@ -435,6 +436,7 @@
 #define ID_VIEW_ZOOM_ANIMATION          32971
 #define ID_VIEW_ZOOMED_FILETYPES        32972
 #define ID_TREELIST_SELECT              32973
+#define ID_SCAN_BACKGROUND              32974
 #define ID_CLEANUP_OPEN_NEW_INSTANCE    32977
 #define ID_VIEW_SHOWMETADATA            32978
 #define IDS_APP_TITLE                   57344
@@ -452,8 +454,8 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        126
-#define _APS_NEXT_COMMAND_VALUE         32973
-#define _APS_NEXT_CONTROL_VALUE         1207
+#define _APS_NEXT_COMMAND_VALUE         32975
+#define _APS_NEXT_CONTROL_VALUE         1208
 #define _APS_NEXT_SYMED_VALUE           126
 #endif
 #endif
