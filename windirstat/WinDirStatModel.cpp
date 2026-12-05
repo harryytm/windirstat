@@ -166,6 +166,12 @@ bool CWinDirStatModel::StartScan(const std::wstring& pathSpec)
         m_rootItem->UpdateStatsFromDisk();
     }
 
+    // Populate drive capacity and display names before the tree expands and measures columns
+    if (m_rootItem->IsTypeOrFlag(IT_MYCOMPUTER) || m_rootItem->SupportsSpaceItems())
+    {
+        m_rootItem->UpdateFreeSpaceItem();
+    }
+
     // Restore zoom scope to be the root
     m_zoomItem = m_rootItem;
 

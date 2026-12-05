@@ -112,6 +112,7 @@ public:
     bool SelectedItemCanToggle();
     void ToggleSelectedItem();
     void EmulateInteractiveSelection(const CTreeListItem* item);
+    void RefreshColumnWidth();
 
     template <class T = CTreeListItem> std::vector<T*> GetAllSelected(bool visual = false)
     {

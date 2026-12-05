@@ -600,6 +600,27 @@ int CTreeListControl::MeasureExpandedWidth(CTreeListItem* parent)
     return maxwidth;
 }
 
+void CTreeListControl::RefreshColumnWidth()
+{
+    if (!IsWindow(m_hWnd) || !COptions::AutomaticallyResizeColumns || m_expandedWidths.empty()) return;
+
+    int maxWidth = 0;
+    for (auto& [expandedItem, expandedWidth] : m_expandedWidths)
+    {
+        if (const int index = FindTreeItem(expandedItem); index != -1)
+        {
+            expandedWidth = MeasureExpandedWidth(GetItem(index));
+            maxWidth = std::max(maxWidth, expandedWidth);
+        }
+    }
+
+    if (COptions::AutomaticallyResizeColumnsShrink) AutoShrinkColumn();
+    else if (constexpr int padding = 3; maxWidth > 0 && GetColumnWidth(0) < maxWidth + padding)
+    {
+        SetColumnWidth(0, maxWidth + padding);
+    }
+}
+
 void CTreeListControl::AutoShrinkColumn()
 {
     if (!COptions::AutomaticallyResizeColumns || !COptions::AutomaticallyResizeColumnsShrink) return;
