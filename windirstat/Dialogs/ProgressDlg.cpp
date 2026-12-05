@@ -106,6 +106,7 @@ void CProgressDlg::UpdateDisplay()
     if (total == 0)
     {
         if (m_progressCtrl.ModifyStyle(0, PBS_MARQUEE)) m_progressCtrl.SetMarquee(true, 30);
+        if (!m_progressCtrl.GetText().empty()) m_progressCtrl.SetText(L"");
         m_progressCtrl.Invalidate(false);
         progressText = m_message;
     }
@@ -140,10 +141,11 @@ void CProgressDlg::UpdateDisplay()
         }
 
         m_progressCtrl.SetPos(static_cast<int>(std::clamp(percent, 0.0, 100.0)));
+        const std::wstring barText = std::format(L"{}%", FormatDouble(percent));
+        if (m_progressCtrl.GetText() != barText) m_progressCtrl.SetText(barText);
         progressText = HasFlag(Flags::PercentageOnly) ?
-            std::format(L"{}: {}%{}", m_message, FormatDouble(percent), m_speedSuffix) :
-            std::format(L"{}: {}% ({} / {}){}", m_message, FormatDouble(percent), FormatCount(current),
-                FormatCount(total), m_speedSuffix);
+            std::format(L"{}{}", m_message, m_speedSuffix) :
+            std::format(L"{}: {} / {}{}", m_message, FormatCount(current), FormatCount(total), m_speedSuffix);
     }
 
     if (m_messageCtrl.GetText() == progressText) return;

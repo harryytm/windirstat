@@ -14,7 +14,7 @@ void CFileTreeView::InitializeColumns()
     // Columns should be in enumeration order so initial sort will work
     InsertCol(IDS_COL_NAME, LVCFMT_LEFT, 250, COL_NAME);
     InsertCol(IDS_COL_SIZE_PROPORTION, LVCFMT_RIGHT, CItem::GetSizeProportionWidth() + 30, COL_SIZE_PROPORTION);
-    InsertCol(IDS_COL_PERCENTAGE, LVCFMT_RIGHT, 90, COL_PERCENTAGE);
+    InsertCol(IDS_COL_SCAN_TIME, LVCFMT_RIGHT, 90, COL_SCAN_TIME);
     InsertCol(IDS_COL_SIZE_PHYSICAL, LVCFMT_RIGHT, 90, COL_SIZE_PHYSICAL);
     InsertCol(IDS_COL_SIZE_LOGICAL, LVCFMT_RIGHT, 90, COL_SIZE_LOGICAL);
     InsertCol(IDS_COL_ITEMS, LVCFMT_RIGHT, 90, COL_ITEMS);
@@ -26,7 +26,7 @@ void CFileTreeView::InitializeColumns()
     control.SetSorting(COL_SIZE_PROPORTION, control.GetAscendingDefault(COL_SIZE_PROPORTION));
     control.OnColumnsInserted(
         { COL_NAME, COL_SIZE_PROPORTION },
-        { COL_ITEMS, COL_FOLDERS, COL_ATTRIBUTES, COL_OWNER });
+        { COL_SCAN_TIME, COL_ITEMS, COL_FOLDERS, COL_ATTRIBUTES, COL_OWNER });
 }
 
 void CFileTreeView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item)

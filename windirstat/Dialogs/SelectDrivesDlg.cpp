@@ -466,7 +466,6 @@ namespace
         COL_DRIVES_TOTAL,
         COL_DRIVES_FREE,
         COL_DRIVES_GRAPH,
-        COL_DRIVES_PERCENT_USED,
         COL_DRIVES_CHECK
     };
 
@@ -577,8 +576,7 @@ int CDriveItem::Compare(const CWdsListItem* baseOther, const int subitem) const
         case COL_DRIVES_NAME: return signum(_wcsicmp(m_path.c_str(), other->m_path.c_str()));
         case COL_DRIVES_TOTAL: return usignum(m_totalBytes, other->m_totalBytes);
         case COL_DRIVES_FREE: return usignum(m_freeBytes, other->m_freeBytes);
-        case COL_DRIVES_GRAPH:
-        case COL_DRIVES_PERCENT_USED: return signum(m_used - other->m_used);
+        case COL_DRIVES_GRAPH: return signum(m_used - other->m_used);
         case COL_DRIVES_CHECK: return 0;
         default: assert(false);
     }
@@ -626,8 +624,8 @@ bool CDriveItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT s
         }
 
         DrawSelection(m_driveList, pdc, rc, state);
-        rc.Deflate(3, 5);
-        DrawPercentage(pdc, rc, m_used, RGB(80, 80, 170));
+        rc.Deflate(3, 2);
+        DrawPercentage(pdc, rc, m_used, RGB(80, 80, 170), FormatDouble(m_used * 100) + L"%");
 
         return true;
     }
@@ -669,13 +667,6 @@ std::wstring CDriveItem::GetText(const int subitem) const
         else if (!m_success && !m_wsl)
         {
             s = Localization::Lookup(IDS_NOTACCESSIBLE);
-        }
-        break;
-
-    case COL_DRIVES_PERCENT_USED:
-        if (m_success && !IsSUBSTed())
-        {
-            s = FormatDouble(m_used * 100) + L"%";
         }
         break;
 
@@ -1023,7 +1014,6 @@ bool CSelectDrivesDlg::OnInitDialog()
     m_driveList.InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_TOTAL), LVCFMT_RIGHT, ScaleForDpi(65), COL_DRIVES_TOTAL);
     m_driveList.InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_FREE), LVCFMT_RIGHT, ScaleForDpi(65), COL_DRIVES_FREE);
     m_driveList.InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_USED_TOTAL), LVCFMT_LEFT, ScaleForDpi(100), COL_DRIVES_GRAPH);
-    m_driveList.InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_USED_TOTAL), LVCFMT_RIGHT, ScaleForDpi(75), COL_DRIVES_PERCENT_USED);
     m_driveList.InsertColumn(CHAR_MAX, L"", LVCFMT_LEFT | LVCFMT_FIXED_WIDTH, 0, COL_DRIVES_CHECK);
 
     m_driveList.OnColumnsInserted({}, { COL_DRIVES_CHECK });

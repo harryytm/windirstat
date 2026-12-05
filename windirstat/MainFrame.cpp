@@ -395,6 +395,8 @@ void CMainFrame::UpdateProgress()
         m_progress.SetPos(pos);
 
         titlePrefix = std::to_wstring(pos) + L"% " + suspended;
+        TrimString(titlePrefix);
+        if (m_progress.GetText() != titlePrefix) m_progress.SetText(titlePrefix);
         if (m_taskbarList && m_taskbarButtonState != TBPF_PAUSED)
         {
             if (pos == 100)
@@ -424,12 +426,13 @@ void CMainFrame::CreateStatusProgress()
     if (m_progress.m_hWnd == nullptr)
     {
         CRect rc = m_wndStatusBar.GetPaneRect(CStatusBar::PaneId::Idle);
-        rc.Deflate(m_wndStatusBar.ScaleForDpi(3), m_wndStatusBar.ScaleForDpi(4),
-            m_wndStatusBar.ScaleForDpi(5), m_wndStatusBar.ScaleForDpi(4));
+        rc.Deflate(m_wndStatusBar.ScaleForDpi(3), m_wndStatusBar.ScaleForDpi(2),
+            m_wndStatusBar.ScaleForDpi(5), m_wndStatusBar.ScaleForDpi(2));
         rc.right = std::max(rc.left, rc.right);
         rc.bottom = std::max(rc.top, rc.bottom);
         m_progress.Create(WS_CHILD | WS_VISIBLE, rc, &m_wndStatusBar, ID_WDS_CONTROL);
         m_progress.ModifyStyle(WS_BORDER, 0);
+        m_progress.SetTextAlign(DT_LEFT);
 
         OnAppearanceChanged();
     }
