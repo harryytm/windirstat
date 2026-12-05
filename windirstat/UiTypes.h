@@ -87,6 +87,13 @@ HFONT GetAppFont(HWND window = nullptr);
 void ApplyAppFont(HWND window, int oldPercent = 0);
 void ApplyMenuFont(HWND window);
 void InitializeDialogFontAndSize(HWND dialog);
+class CRect;
+void DrawProgressOverlayText(HDC dc, const CRect& barRect,
+    std::span<const std::pair<CRect, COLORREF>> layers, std::wstring_view text,
+    COLORREF trackColor = CLR_INVALID, HFONT font = nullptr, UINT align = DT_CENTER);
+void DrawProgressOverlayText(HDC dc, const CRect& barRect, const CRect& fillRect,
+    std::wstring_view text, COLORREF fillColor, COLORREF trackColor = CLR_INVALID,
+    HFONT font = nullptr, UINT align = DT_CENTER);
 
 // Window property holding the width and height clipped from a scaled dialog.
 inline constexpr auto DialogSizeDeficitProperty = L"WdsDialogSizeDeficit";

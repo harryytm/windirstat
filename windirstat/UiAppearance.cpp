@@ -395,6 +395,84 @@ void ApplyMenuFont(const HWND window)
         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+void DrawProgressOverlayText(const HDC dc, const CRect& barRect,
+    const std::span<const std::pair<CRect, COLORREF>> layers, const std::wstring_view text,
+    const COLORREF trackColor, const HFONT font, const UINT align)
+{
+    if (dc == nullptr || text.empty() || barRect.Width() <= 0 || barRect.Height() <= 0) return;
+
+    const auto contrastText = [](const COLORREF bg) noexcept -> COLORREF
+    {
+        const int luma = (299 * GetRValue(bg) + 587 * GetGValue(bg) + 114 * GetBValue(bg)) / 1000;
+        return luma >= 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+    };
+
+    const GdiObjectSelection selectFont(dc, font);
+    const ScopedBkMode transparent(dc, TRANSPARENT);
+    const UINT flags = (align & (DT_LEFT | DT_CENTER | DT_RIGHT))
+        | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+
+    CRect textBounds = barRect;
+    if (const int padX = ScaleForDpi(4); textBounds.Width() > padX * 2)
+    {
+        textBounds.Deflate(padX, 0);
+    }
+
+    // Draw top-to-bottom so higher layers win where rects overlap, excluding them from lower passes.
+    bool fullCover = false;
+    for (size_t i = layers.size(); i-- > 0;)
+    {
+        CRect clipped;
+        if (!clipped.Intersect(barRect, layers[i].first)) continue;
+
+        const ScopedDcState restore(dc);
+        const ScopedTextColor textColor(dc, contrastText(layers[i].second));
+        IntersectClipRect(dc, clipped.left, clipped.top, clipped.right, clipped.bottom);
+        for (size_t j = layers.size() - 1; j > i; --j)
+        {
+            CRect higher;
+            if (higher.Intersect(barRect, layers[j].first))
+            {
+                ExcludeClipRect(dc, higher.left, higher.top, higher.right, higher.bottom);
+            }
+        }
+        CRect textRect = textBounds;
+        DrawTextW(dc, text.data(), static_cast<int>(text.size()), &textRect, flags);
+        if (clipped == barRect)
+        {
+            fullCover = true;
+            break;
+        }
+    }
+
+    if (!fullCover)
+    {
+        const ScopedDcState restore(dc);
+        const COLORREF trackText = trackColor != CLR_INVALID
+            ? contrastText(trackColor) : DarkMode::SystemColor(COLOR_WINDOWTEXT);
+        const ScopedTextColor textColor(dc, trackText);
+        IntersectClipRect(dc, barRect.left, barRect.top, barRect.right, barRect.bottom);
+        for (const auto& [rect, color] : layers)
+        {
+            CRect clipped;
+            if (clipped.Intersect(barRect, rect))
+            {
+                ExcludeClipRect(dc, clipped.left, clipped.top, clipped.right, clipped.bottom);
+            }
+        }
+        CRect textRect = textBounds;
+        DrawTextW(dc, text.data(), static_cast<int>(text.size()), &textRect, flags);
+    }
+}
+
+void DrawProgressOverlayText(const HDC dc, const CRect& barRect, const CRect& fillRect,
+    const std::wstring_view text, const COLORREF fillColor, const COLORREF trackColor,
+    const HFONT font, const UINT align)
+{
+    const std::pair<CRect, COLORREF> layer{ fillRect, fillColor };
+    DrawProgressOverlayText(dc, barRect, std::span(&layer, 1), text, trackColor, font, align);
+}
+
 static void DrawScaledButton(const HWND window, const HDC dc)
 {
     const ScopedDcState restore(dc);

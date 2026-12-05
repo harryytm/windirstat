@@ -211,7 +211,8 @@ void CWdsListItem::DrawSelection(const CWdsListControl* list, CDC* pdc, CRect rc
     pdc->FillSolidRect(rc, list->GetHighlightColor());
 }
 
-void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fraction, const COLORREF color) const
+void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fraction, const COLORREF color,
+    const std::wstring_view text, const UINT align) const
 {
     COLORREF dark = RGB(118, 118, 118); // Dark edge
     COLORREF light = RGB(198, 198, 198); // Light edge
@@ -247,6 +248,15 @@ void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fractio
     if (rcRight.right > rcRight.left)
     {
         pdc->FillSolidRect(rcRight, bg);
+    }
+
+    if (!text.empty())
+    {
+        CRect inner = rc;
+        inner.Deflate(1, 1);
+        CRect fillRect = inner;
+        fillRect.right = std::clamp(rcLeft.right, inner.left, inner.right);
+        DrawProgressOverlayText(pdc->Handle(), inner, fillRect, text, color, bg, nullptr, align);
     }
 }
 

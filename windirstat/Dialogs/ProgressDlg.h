@@ -11,10 +11,25 @@ class CWdsProgressCtrl final : public MessageTarget<CWdsProgressCtrl, CProgressC
 {
 public:
     CWdsProgressCtrl() = default;
+    void SetTextAlign(const UINT align)
+    {
+        m_textAlign = align;
+        if (Handle() != nullptr) Invalidate(false);
+    }
 
 protected:
     void OnPaint();
     bool OnEraseBkgnd(CDC*) { return true; }
+    LRESULT OnSetText(WPARAM, LPARAM)
+    {
+        const LRESULT result = CallDefaultHandler();
+        Invalidate(false);
+        return result;
+    }
+
+private:
+    UINT m_textAlign = DT_CENTER;
+
 public:
     static std::span<const RouteEntry> Routes();
 
@@ -109,6 +124,7 @@ inline std::span<const RouteEntry> CWdsProgressCtrl::Routes()
     {
         Route::Window<&OnPaint>(WM_PAINT),
         Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
+        Route::Window<&OnSetText>(WM_SETTEXT),
     };
     return entries;
 }

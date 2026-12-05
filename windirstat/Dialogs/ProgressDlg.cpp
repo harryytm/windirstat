@@ -197,15 +197,16 @@ INT_PTR CProgressDlg::ShowModal()
 
 void CWdsProgressCtrl::OnPaint()
 {
-    CPaintDC dc(this);
+    CPaintDC paintDC(this);
+    CBufferedDC dc(paintDC, this);
     const CRect rect = GetClientRect();
 
     // Draw track background and border
+    const COLORREF trackBrushColor = DarkMode::IsDarkModeActive()
+        ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_WINDOW);
     {
         const COLORREF trackPenColor = DarkMode::IsDarkModeActive()
             ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_3DSHADOW);
-        const COLORREF trackBrushColor = DarkMode::IsDarkModeActive()
-            ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_WINDOW);
         const CPen trackPen(PS_SOLID, 1, trackPenColor);
         const CBrush trackBrush(trackBrushColor);
         const GdiObjectSelection soPen(&dc, &trackPen);
@@ -217,6 +218,7 @@ void CWdsProgressCtrl::OnPaint()
     const COLORREF progColor = DarkMode::SystemColor(COLOR_HIGHLIGHT);
     CRect progRect = rect;
     progRect.Deflate(1, 1);
+    CRect fillRect;
 
     CRgn clipRgn(rect.left + 2, rect.top + 2, rect.right - 1, rect.bottom - 1, 2, 2);
     dc.SelectClipRgn(&clipRgn);
@@ -237,6 +239,7 @@ void CWdsProgressCtrl::OnPaint()
         if (progRect.left < progRect.right)
         {
             dc.FillSolidRect(progRect, progColor);
+            fillRect = progRect;
         }
     }
     else
@@ -249,8 +252,20 @@ void CWdsProgressCtrl::OnPaint()
         {
             progRect.right = std::max(progRect.left, progRect.left + static_cast<int>(progRect.Width() * percent));
             dc.FillSolidRect(progRect, progColor);
+            fillRect = progRect;
         }
     }
 
     dc.SelectClipRgn(nullptr);
+
+    if (const int textLength = ::GetWindowTextLengthW(m_hWnd); textLength > 0)
+    {
+        std::wstring text(static_cast<size_t>(textLength) + 1, L'\0');
+        text.resize(::GetWindowTextW(m_hWnd, text.data(), static_cast<int>(text.size())));
+        CRect innerRect = rect;
+        innerRect.Deflate(1, 1);
+        const HFONT font = reinterpret_cast<HFONT>(::SendMessageW(m_hWnd, WM_GETFONT, 0, 0));
+        DrawProgressOverlayText(dc.Handle(), innerRect, fillRect, text, progColor,
+            trackBrushColor, font != nullptr ? font : GetAppFont(m_hWnd), m_textAlign);
+    }
 }
