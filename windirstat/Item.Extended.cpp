@@ -46,13 +46,165 @@ static void FreeXxHashState(XXH3_state_t* state) noexcept { XXH3_freeState(state
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "bcrypt.lib")
 
+static void DrawStyledBar(CDC* pdc, CRect rc, const double primaryFraction, const COLORREF baseColor,
+    const std::wstring_view text, const UINT align = DT_CENTER, const double innerFraction = -1.0)
+{
+    if (rc.Width() <= 0 || rc.Height() <= 0) return;
+
+    // Linearly interpolate each channel between two colors
+    const auto blendColor = [](const COLORREF from, const COLORREF to, const double amount) {
+        const auto ch = [amount](const BYTE a, const BYTE b) {
+            return static_cast<BYTE>(std::lround(a + (b - a) * std::clamp(amount, 0.0, 1.0)));
+        };
+        return RGB(ch(GetRValue(from), GetRValue(to)), ch(GetGValue(from), GetGValue(to)), ch(GetBValue(from), GetBValue(to)));
+    };
+    const bool dark = DarkMode::IsDarkModeActive();
+    // Blend toward white in dark mode, toward black in light mode
+    const auto blendDark = [&](const COLORREF c, const double d, const double l) {
+        return dark ? blendColor(c, RGB(255, 255, 255), d) : blendColor(c, RGB(0, 0, 0), l);
+    };
+
+    const COLORREF neutralBack = dark ? RGB(40, 40, 40) : RGB(225, 225, 225);
+    const COLORREF trackFill   = blendDark(neutralBack, 0.10, 0.06);
+    const COLORREF trackBorder = blendDark(trackFill,   0.18, 0.18);
+    const COLORREF primaryFill = blendColor(trackFill, baseColor, dark ? 0.68 : 0.48);
+    const COLORREF primaryGlow = blendColor(primaryFill, RGB(255, 255, 255), dark ? 0.18 : 0.30);
+
+    const auto drawRoundRect = [&](const CRect& r, const COLORREF fill, const COLORREF border) {
+        pdc->SetDCBrushColor(fill);
+        pdc->SetDCPenColor(border);
+        StockObjectSelection sb(pdc, DC_BRUSH);
+        StockObjectSelection sp(pdc, DC_PEN);
+        pdc->RoundRect(r, CPoint(3, 3));
+    };
+
+    // Draw the track background and border
+    drawRoundRect(rc, trackFill, trackBorder);
+    rc.Deflate(1, 1);
+    if (rc.Width() <= 0 || rc.Height() <= 0) return;
+
+    // Maps a [0,1] fraction to an x-coordinate within rc
+    const auto fractionX = [&rc](const double f) {
+        return rc.left + static_cast<int>(std::lround(rc.Width() * std::clamp(f, 0.0, 1.0)));
+    };
+
+    std::array<std::pair<CRect, COLORREF>, 2> layers{};
+    size_t layerCount = 0;
+
+    // Draw the primary bar with a top highlight and right-edge divider
+    const int primaryRight = fractionX(primaryFraction);
+    if (primaryRight > rc.left)
+    {
+        CRect rcPrimary = rc;
+        rcPrimary.right = primaryRight;
+        drawRoundRect(rcPrimary, primaryFill, primaryFill);
+        if (rcPrimary.Height() >= 3 && rcPrimary.Width() >= 2)
+            pdc->FillSolidRect(rcPrimary.left + 1, rcPrimary.top, rcPrimary.Width() - 2, 1, primaryGlow);
+        if (primaryRight < rc.right)
+            pdc->FillSolidRect(primaryRight, rc.top, 1, rc.Height(), trackBorder);
+        layers[layerCount++] = { rcPrimary, primaryFill };
+    }
+
+    // Optional inner bar inset vertically within the primary bar (used for absolute proportion)
+    if (innerFraction >= 0.0)
+    {
+        const COLORREF innerFill = blendDark(baseColor, 0.12, 0.10);
+        const COLORREF innerGlow = blendColor(innerFill, RGB(255, 255, 255), dark ? 0.16 : 0.26);
+        const COLORREF innerEdge = blendColor(innerFill, RGB(0, 0, 0), dark ? 0.18 : 0.12);
+
+        CRect rcInner = rc;
+        rcInner.right = fractionX(std::min(primaryFraction, innerFraction));
+        rcInner.Deflate(0, 2);
+        if (rcInner.right > rcInner.left && rcInner.Height() > 0)
+        {
+            drawRoundRect(rcInner, innerFill, innerFill);
+            if (rcInner.Height() >= 3 && rcInner.Width() >= 2)
+                pdc->FillSolidRect(rcInner.left + 1, rcInner.top, rcInner.Width() - 2, 1, innerGlow);
+            if (rcInner.Height() >= 2)
+                pdc->FillSolidRect(rcInner.right - 1, rcInner.top + 1, 1, rcInner.Height() - 2, innerEdge);
+            layers[layerCount++] = { rcInner, innerFill };
+        }
+    }
+
+    DrawProgressOverlayText(pdc->Handle(), rc, std::span(layers.data(), layerCount), text, trackFill, nullptr, align);
+}
+
 // --- CTreeListItem Interface ---
 
 bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state, int* width, int* focusLeft)
 {
     if (subitem == COL_NAME)
     {
-        return CTreeListItem::DrawSubItem(subitem, pdc, rc, state, width, focusLeft);
+        const auto* info = !IsLeaf() ? GetFolderInfo()->m_volumeInfo.get() : nullptr;
+        if (info == nullptr || info->totalBytes == 0)
+        {
+            return CTreeListItem::DrawSubItem(subitem, pdc, rc, state, width, focusLeft);
+        }
+
+        auto* viewState = GetViewState();
+        if (viewState == nullptr || viewState->control == nullptr) return false;
+        const auto* list = viewState->control;
+
+        CRect rcNode = rc;
+        CRect rcPlusMinus;
+        list->DrawNode(pdc, rcNode, rcPlusMinus, this, width);
+
+        const CSize sizeImage(list->GetIconSize(), list->GetIconSize());
+        if (width == nullptr)
+        {
+            if (const auto icon = GetIcon(); icon != nullptr)
+            {
+                const CPoint pt(rcNode.right, rc.top + rc.Height() / 2 - sizeImage.cy / 2);
+                GetIconHandler()->DrawIcon(pdc, icon, pt, sizeImage);
+            }
+        }
+
+        const int barLeft = rcNode.right + sizeImage.cx + 3;
+        const std::wstring text = GetText(COL_NAME);
+        const GdiObjectSelection selectFont(pdc, list->GetFont());
+
+        if (width != nullptr)
+        {
+            CRect measured;
+            pdc->DrawTextW(text.data(), static_cast<int>(text.size()), &measured,
+                DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+            if (focusLeft != nullptr) *focusLeft = barLeft - 1;
+            *width = (barLeft - rc.left) + measured.Width() + list->ScaleForDpi(16) + 2;
+            return true;
+        }
+
+        CRect rcBar(barLeft, rc.top + 2, std::max<int>(barLeft, rc.right - 2), rc.bottom - 2);
+        if ((state & ODS_SELECTED) != 0)
+        {
+            CRect selection(barLeft, rc.top + 2, list->IsFullRowSelection() ? rc.right : rcBar.right, rc.bottom - 2);
+            pdc->FillSolidRect(selection, list->GetHighlightColor());
+        }
+
+        if (rcBar.Width() > 0 && rcBar.Height() > 0)
+        {
+            const ULONGLONG freeBytes = std::min(info->freeBytes, info->totalBytes);
+            const double usedFraction = std::clamp(
+                static_cast<double>(info->totalBytes - freeBytes) / static_cast<double>(info->totalBytes), 0.0, 1.0);
+            const double freePercent = 100.0 * static_cast<double>(info->freeBytes) / static_cast<double>(info->totalBytes);
+            // Blue normally (matching FileTreeColors[0]), red when free space drops below 10% (matching Windows Explorer)
+            const COLORREF barColor = freePercent < 10.0 ? RGB(218, 38, 38) : static_cast<COLORREF>(COptions::FileTreeColors[0]);
+            DrawStyledBar(pdc, rcBar, usedFraction, barColor, text, DT_LEFT);
+        }
+
+        CRect rcFocus = rcBar;
+        rcFocus.Inflate(1, 1);
+        if (focusLeft != nullptr) *focusLeft = rcFocus.left;
+
+        if ((state & ODS_FOCUS) != 0 && list->HasFocus() && !list->IsFullRowSelection())
+        {
+            DarkMode::DrawFocusRect(pdc, rcFocus);
+        }
+
+        DrawAdditionalState(pdc, rcFocus);
+
+        SetPlusMinusRect(rcPlusMinus - rc.TopLeft());
+        SetTitleRect(CRect(rcNode.right, rcFocus.top, rcFocus.right, rcFocus.bottom) - rc.TopLeft());
+        return true;
     }
 
     if (subitem != COL_SIZE_PROPORTION)
@@ -92,87 +244,10 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
     {
         rc.Deflate(2, 2);
         rc.left += indentWidth;
-        if (rc.Width() <= 0 || rc.Height() <= 0) return true;
-
-        // Linearly interpolate each channel between two colors
-        const auto blendColor = [](const COLORREF from, const COLORREF to, double amount) {
-            const auto ch = [amount](const BYTE a, const BYTE b) {
-                return static_cast<BYTE>(std::lround(a + (b - a) * std::clamp(amount, 0.0, 1.0)));
-            };
-            return RGB(ch(GetRValue(from), GetRValue(to)), ch(GetGValue(from), GetGValue(to)), ch(GetBValue(from), GetBValue(to)));
-        };
-        // Blend toward white in dark mode, toward black in light mode
-        const auto blendDark = [&](const COLORREF c, const double d, const double l) {
-            return DarkMode::IsDarkModeActive() ? blendColor(c, RGB(255, 255, 255), d) : blendColor(c, RGB(0, 0, 0), l);
-        };
-
-        // Derive palette for track, subtree bar, and absolute bar
-        const COLORREF neutralBack  = DarkMode::IsDarkModeActive() ? RGB(40, 40, 40) : RGB(225, 225, 225);
         const double subtreeFraction = GetFraction();
         const double absoluteFraction = GetAbsoluteFraction();
-        const COLORREF color         = GetPercentageColor();
-        const COLORREF trackFill     = blendDark(neutralBack,  0.10, 0.06);
-        const COLORREF trackBorder   = blendDark(trackFill,   0.18, 0.18);
-        const COLORREF subtreeFill   = DarkMode::IsDarkModeActive()
-            ? blendColor(trackFill, color, 0.68) : blendColor(trackFill, color, 0.48);
-        const COLORREF subtreeGlow   = blendColor(subtreeFill,  RGB(255, 255, 255),
-            DarkMode::IsDarkModeActive() ? 0.18 : 0.30);
-        const COLORREF absoluteFill  = blendDark(color,        0.12, 0.10);
-        const COLORREF absoluteGlow  = blendColor(absoluteFill, RGB(255, 255, 255),
-            DarkMode::IsDarkModeActive() ? 0.16 : 0.26);
-        const COLORREF absoluteEdge  = blendColor(absoluteFill, RGB(0, 0, 0),
-            DarkMode::IsDarkModeActive() ? 0.18 : 0.12);
-
-        const auto drawRoundRect = [&](CRect r, const COLORREF fill, const COLORREF border) {
-            pdc->SetDCBrushColor(fill);
-            pdc->SetDCPenColor(border);
-            StockObjectSelection sb(pdc, DC_BRUSH);
-            StockObjectSelection sp(pdc, DC_PEN);
-            pdc->RoundRect(r, CPoint(3, 3));
-        };
-
-        // Draw the track background and border
-        drawRoundRect(rc, trackFill, trackBorder);
-        rc.Deflate(1, 1);
-        if (rc.Width() <= 0 || rc.Height() <= 0) return true;
-
-        // Maps a [0,1] fraction to an x-coordinate within rc
-        const auto fractionX = [&rc](const double f) {
-            return rc.left + static_cast<int>(std::lround(rc.Width() * std::clamp(f, 0.0, 1.0)));
-        };
-
-        // Draw the subtree bar with a top highlight and right-edge divider
-        std::array<std::pair<CRect, COLORREF>, 2> layers{};
-        size_t layerCount = 0;
-        const int subtreeRight = fractionX(subtreeFraction);
-        if (subtreeRight > rc.left)
-        {
-            CRect rcSubtree = rc;
-            rcSubtree.right = subtreeRight;
-            drawRoundRect(rcSubtree, subtreeFill, subtreeFill);
-            if (rcSubtree.Height() >= 3 && rcSubtree.Width() >= 2)
-                pdc->FillSolidRect(rcSubtree.left + 1, rcSubtree.top, rcSubtree.Width() - 2, 1, subtreeGlow);
-            if (subtreeRight < rc.right)
-                pdc->FillSolidRect(subtreeRight, rc.top, 1, rc.Height(), trackBorder);
-            layers[layerCount++] = { rcSubtree, subtreeFill };
-        }
-
-        // Draw the absolute bar inset vertically within the subtree bar
-        CRect rcAbsolute = rc;
-        rcAbsolute.right = fractionX(std::min(subtreeFraction, absoluteFraction));
-        rcAbsolute.Deflate(0, 2);
-        if (rcAbsolute.right > rcAbsolute.left && rcAbsolute.Height() > 0)
-        {
-            drawRoundRect(rcAbsolute, absoluteFill, absoluteFill);
-            if (rcAbsolute.Height() >= 3 && rcAbsolute.Width() >= 2)
-                pdc->FillSolidRect(rcAbsolute.left + 1, rcAbsolute.top, rcAbsolute.Width() - 2, 1, absoluteGlow);
-            if (rcAbsolute.Height() >= 2)
-                pdc->FillSolidRect(rcAbsolute.right - 1, rcAbsolute.top + 1, 1, rcAbsolute.Height() - 2, absoluteEdge);
-            layers[layerCount++] = { rcAbsolute, absoluteFill };
-        }
-
         const std::wstring text = FormatDouble((COptions::UseAbsolutePercentages ? absoluteFraction : subtreeFraction) * 100.0) + L"%";
-        DrawProgressOverlayText(pdc->Handle(), rc, std::span(layers.data(), layerCount), text, trackFill);
+        DrawStyledBar(pdc, rc, subtreeFraction, GetPercentageColor(), text, DT_CENTER, absoluteFraction);
     }
     return true;
 }
@@ -697,6 +772,11 @@ void CItem::UpdateFreeSpaceItem()
         const auto [total, free] = CDirStatApp::GetFreeDiskSpace(GetPath());
         const std::wstring usage = Localization::Format(IDS_DRIVE_ITEM_FREEsTOTALs, FormatBytes(free), FormatBytes(total));
         const std::wstring percentage = FormatDouble(total == 0 ? 0.0 : 100.0 * free / total);
+
+        auto& info = GetFolderInfo()->m_volumeInfo;
+        if (!info) info = std::make_unique<CHILDINFO::VolumeInfo>();
+        info->totalBytes = total;
+        info->freeBytes = free;
 
         // Recreate name based on updated free space and percentage
         if (IsTypeOrFlag(IT_DRIVE))
