@@ -784,7 +784,12 @@ void CItem::SetName(const std::wstring_view name)
     wchar_t* buffer = driveName != nullptr ? driveName.get() : GetNameBuffer();
     if (nameLen) std::wmemcpy(buffer, name.data(), nameLen);
     buffer[nameLen] = L'\0';
-    if (driveName != nullptr) GetFolderInfo()->m_driveName = std::move(driveName);
+    if (driveName != nullptr)
+    {
+        auto& info = GetFolderInfo()->m_volumeInfo;
+        if (!info) info = std::make_unique<CHILDINFO::VolumeInfo>();
+        info->name = std::move(driveName);
+    }
     m_nameLen = nameLen;
 }
 
