@@ -197,7 +197,8 @@ void CWdsListItem::DrawSelection(const CWdsListControl* list, CDC* pdc, CRect rc
     pdc->FillSolidRect(rc, list->GetHighlightColor());
 }
 
-void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fraction, const COLORREF color) const
+void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fraction, const COLORREF color,
+    const std::wstring_view text, const UINT align) const
 {
     const bool darkMode = DarkMode::IsDarkModeActive();
     const COLORREF dark = darkMode ? RGB(60, 60, 60) : RGB(118, 118, 118);
@@ -215,6 +216,15 @@ void CWdsListItem::DrawPercentage(CDC* pdc, const CRect rc, const double fractio
     const int split = static_cast<int>(rc.left + rc.Width() * fraction);
     drawSegment(CRect(rc.left, rc.top, split, rc.bottom), dark, color);
     drawSegment(CRect(split, rc.top, rc.right, rc.bottom), light, bg);
+
+    if (!text.empty())
+    {
+        CRect inner = rc;
+        inner.Deflate(1, 1);
+        CRect fillRect = inner;
+        fillRect.right = std::clamp<LONG>(split, inner.left, inner.right);
+        DrawProgressOverlayText(pdc->Handle(), inner, fillRect, text, color, bg, nullptr, align);
+    }
 }
 
 /////////////////////////////////////////////////////////////////////////////

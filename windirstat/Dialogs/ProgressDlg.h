@@ -13,12 +13,24 @@ public:
     CWdsProgressCtrl() = default;
     void AdvanceMarquee();
     void SetPercentage(int percent);
+    void SetTextAlign(const UINT align)
+    {
+        m_textAlign = align;
+        if (Handle() != nullptr) Invalidate(false);
+    }
     static std::span<const RouteEntry> Routes();
 
 private:
     float m_marqueePhase = 0;
+    UINT m_textAlign = DT_CENTER;
     void OnPaint();
     bool OnEraseBkgnd(CDC*) { return true; }
+    LRESULT OnSetText(WPARAM, LPARAM)
+    {
+        const LRESULT result = CallDefaultHandler();
+        Invalidate(false);
+        return result;
+    }
 };
 
 // Run a task with progress feedback in a modal dialog or an owner-accessible modeless window.
@@ -125,6 +137,7 @@ inline std::span<const RouteEntry> CWdsProgressCtrl::Routes()
     {
         Route::Window<&OnPaint>(WM_PAINT),
         Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
+        Route::Window<&OnSetText>(WM_SETTEXT),
     };
     return entries;
 }
