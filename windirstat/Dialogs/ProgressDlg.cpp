@@ -254,14 +254,15 @@ void CWdsProgressCtrl::SetPercentage(const int percent)
 
 void CWdsProgressCtrl::OnPaint()
 {
-    CPaintDC dc(this);
+    CPaintDC paintDC(this);
+    CBufferedDC dc(paintDC, this);
     const CRect rect = GetClientRect();
 
     // Draw track background and border
+    const bool dark = DarkMode::IsDarkModeActive();
+    const COLORREF trackBrushColor = dark ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_WINDOW);
     {
-        const bool dark = DarkMode::IsDarkModeActive();
         const COLORREF trackPenColor = dark ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_3DSHADOW);
-        const COLORREF trackBrushColor = dark ? trackPenColor : GetSysColor(COLOR_WINDOW);
         const CPen trackPen(PS_SOLID, 1, trackPenColor);
         const CBrush trackBrush(trackBrushColor);
         const GdiObjectSelection soPen(&dc, &trackPen);
@@ -270,28 +271,51 @@ void CWdsProgressCtrl::OnPaint()
     }
 
     // Measure the fill inside the clip region so even the first percent is visible on narrow bars.
+    const COLORREF progColor = DarkMode::SystemColor(COLOR_HIGHLIGHT);
     CRect progRect = rect;
     progRect.Deflate(2, 2, 1, 1);
-    if (progRect.IsEmpty()) return;
+    CRect fillRect;
 
-    CRgn clipRgn(progRect, 2, 2);
-    const int width = progRect.Width();
-    if (GetStyle() & PBS_MARQUEE)
+    if (!progRect.IsEmpty())
     {
-        const int blockWidth = std::max(10, width / 5);
-        progRect.left += static_cast<int>(m_marqueePhase * (width + blockWidth)) - blockWidth;
-        progRect.right = progRect.left + blockWidth;
-    }
-    else
-    {
-        const auto [lower, upper] = GetRange();
-        const int pos = GetPos();
-        if (pos <= lower || upper <= lower) return;
-        const int filled = static_cast<int>(static_cast<int64_t>(width) * (pos - lower) / (upper - lower));
-        progRect.right = progRect.left + std::max(1, filled);
+        const CRect clipRect = progRect;
+        const int width = progRect.Width();
+        bool hasFill = false;
+        if (GetStyle() & PBS_MARQUEE)
+        {
+            const int blockWidth = std::max(10, width / 5);
+            progRect.left += static_cast<int>(m_marqueePhase * (width + blockWidth)) - blockWidth;
+            progRect.right = progRect.left + blockWidth;
+            hasFill = true;
+        }
+        else if (const auto [lower, upper] = GetRange(); upper > lower)
+        {
+            if (const int pos = GetPos(); pos > lower)
+            {
+                const int filled = static_cast<int>(static_cast<int64_t>(width) * (pos - lower) / (upper - lower));
+                progRect.right = progRect.left + std::max(1, filled);
+                hasFill = true;
+            }
+        }
+
+        if (hasFill)
+        {
+            CRgn clipRgn(clipRect, 2, 2);
+            dc.SelectClipRgn(&clipRgn);
+            dc.FillSolidRect(progRect, progColor);
+            dc.SelectClipRgn(nullptr);
+            fillRect.Intersect(clipRect, progRect);
+        }
     }
 
-    dc.SelectClipRgn(&clipRgn);
-    dc.FillSolidRect(progRect, DarkMode::SystemColor(COLOR_HIGHLIGHT));
-    dc.SelectClipRgn(nullptr);
+    if (const int textLength = ::GetWindowTextLengthW(m_hWnd); textLength > 0)
+    {
+        std::wstring text(static_cast<size_t>(textLength) + 1, L'\0');
+        text.resize(::GetWindowTextW(m_hWnd, text.data(), static_cast<int>(text.size())));
+        CRect innerRect = rect;
+        innerRect.Deflate(1, 1);
+        const HFONT font = reinterpret_cast<HFONT>(::SendMessageW(m_hWnd, WM_GETFONT, 0, 0));
+        DrawProgressOverlayText(dc.Handle(), innerRect, fillRect, text, progColor,
+            trackBrushColor, font != nullptr ? font : GetAppFont(m_hWnd), m_textAlign);
+    }
 }
