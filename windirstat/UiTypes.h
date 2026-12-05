@@ -94,6 +94,9 @@ void DrawProgressOverlayText(HDC dc, const CRect& barRect,
 void DrawProgressOverlayText(HDC dc, const CRect& barRect, const CRect& fillRect,
     std::wstring_view text, COLORREF fillColor, COLORREF trackColor = CLR_INVALID,
     HFONT font = nullptr, UINT align = DT_CENTER);
+SIZE GetCheckGlyphSize(HWND window, HDC dc, bool radio = false);
+void DrawCheckGlyph(HWND window, HDC dc, const CRect& rect, int check,
+    bool enabled = true, bool hot = false, bool pressed = false, bool radio = false);
 
 // Window property holding the width and height clipped from a scaled dialog.
 inline constexpr auto DialogSizeDeficitProperty = L"WdsDialogSizeDeficit";

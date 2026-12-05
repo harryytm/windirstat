@@ -473,6 +473,111 @@ void DrawProgressOverlayText(const HDC dc, const CRect& barRect, const CRect& fi
     DrawProgressOverlayText(dc, barRect, std::span(&layer, 1), text, trackColor, font, align);
 }
 
+SIZE GetCheckGlyphSize(const HWND window, const HDC dc, const bool radio)
+{
+    const SmartPointer theme(CloseThemeData, OpenThemeData(window, VSCLASS_BUTTON));
+    SIZE nativeSize{ ScaleForScreenDpi(13, window), ScaleForScreenDpi(13, window) };
+    if (theme.IsValid())
+        GetThemePartSize(theme, dc, radio ? BP_RADIOBUTTON : BP_CHECKBOX, 1, nullptr, TS_TRUE, &nativeSize);
+    return { MulDiv(nativeSize.cx, GetFontSizePercent(), 100), MulDiv(nativeSize.cy, GetFontSizePercent(), 100) };
+}
+
+void DrawCheckGlyph(const HWND window, const HDC dc, const CRect& rect, const int check,
+    const bool enabled, const bool hot, const bool pressed, const bool radio)
+{
+    const int glyphWidth = rect.Width();
+    const int glyphHeight = rect.Height();
+    if (glyphWidth <= 0 || glyphHeight <= 0) return;
+
+    auto target = CDC::Borrow(dc);
+    CDC memory(&target);
+    CBitmap bitmap(&target, glyphWidth, glyphHeight);
+    if (!memory || !bitmap) return;
+
+    const GdiObjectSelection selectBitmap(&memory, &bitmap);
+    CRect nativeRect(0, 0, glyphWidth, glyphHeight);
+    // Preserve the destination background so antialiased corners blend over any surface.
+    BitBlt(memory, 0, 0, glyphWidth, glyphHeight, dc, rect.left, rect.top, SRCCOPY);
+
+    // Use geometry to avoid stretching theme bitmaps; keep native high-contrast rendering.
+    HIGHCONTRASTW contrast{ .cbSize = sizeof(contrast) };
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0);
+    if ((contrast.dwFlags & HCF_HIGHCONTRASTON) == 0)
+    {
+        const bool activeHot = enabled && hot;
+        const bool activePressed = enabled && pressed;
+        const auto color = [](const int index, const BYTE alpha = 255)
+        {
+            const COLORREF value = DarkMode::SystemColor(index);
+            return Gdiplus::Color(alpha, GetRValue(value), GetGValue(value), GetBValue(value));
+        };
+        Gdiplus::Graphics graphics(memory);
+
+        // Keep antialiased outlines inside the bitmap and centered on its pixels.
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+        const float stroke = std::max(1.0f, glyphWidth / 15.0f), inset = (stroke + 1.0f) / 2.0f;
+        const float width = glyphWidth - 2.0f * inset, height = glyphHeight - 2.0f * inset;
+        Gdiplus::SolidBrush fill(color(COLOR_HIGHLIGHT, activePressed ? 208 : activeHot ? 232 : 255));
+        Gdiplus::SolidBrush mark(color(enabled ? COLOR_HIGHLIGHTTEXT : COLOR_GRAYTEXT));
+        Gdiplus::Pen border(color(!enabled ? COLOR_GRAYTEXT :
+            check != BST_UNCHECKED || activeHot || activePressed ? COLOR_HIGHLIGHT : COLOR_WINDOWTEXT), stroke);
+        Gdiplus::Pen tick(color(enabled ? COLOR_HIGHLIGHTTEXT : COLOR_GRAYTEXT),
+            std::max(1.5f, glyphWidth / 11.0f));
+        tick.SetStartCap(Gdiplus::LineCapRound);
+        tick.SetEndCap(Gdiplus::LineCapRound);
+        tick.SetLineJoin(Gdiplus::LineJoinRound);
+        if (radio)
+        {
+            if (enabled && (check != BST_UNCHECKED || activePressed))
+                graphics.FillEllipse(&fill, inset, inset, width, height);
+            graphics.DrawEllipse(&border, inset, inset, width, height);
+            if (check != BST_UNCHECKED) graphics.FillEllipse(&mark,
+                glyphWidth * .3f, glyphHeight * .3f, glyphWidth * .4f, glyphHeight * .4f);
+        }
+        else
+        {
+            const float diameter = glyphWidth / 4.0f;
+            Gdiplus::GraphicsPath outline;
+            outline.AddArc(inset, inset, diameter, diameter, 180, 90);
+            outline.AddArc(inset + width - diameter, inset, diameter, diameter, 270, 90);
+            outline.AddArc(inset + width - diameter, inset + height - diameter, diameter, diameter, 0, 90);
+            outline.AddArc(inset, inset + height - diameter, diameter, diameter, 90, 90);
+            outline.CloseFigure();
+            if (enabled && (check != BST_UNCHECKED || activePressed)) graphics.FillPath(&fill, &outline);
+            graphics.DrawPath(&border, &outline);
+            if (check == BST_CHECKED)
+            {
+                const Gdiplus::PointF points[] = { {glyphWidth * .23f, glyphHeight * .52f},
+                    {glyphWidth * .43f, glyphHeight * .72f}, {glyphWidth * .78f, glyphHeight * .28f} };
+                graphics.DrawLines(&tick, points, _countof(points));
+            }
+            else if (check == BST_INDETERMINATE)
+            {
+                graphics.DrawLine(&tick, glyphWidth * .25f, glyphHeight * .5f,
+                    glyphWidth * .75f, glyphHeight * .5f);
+            }
+        }
+    }
+    else
+    {
+        const int part = radio ? BP_RADIOBUTTON : BP_CHECKBOX;
+        const int themeState = (!radio && check == BST_INDETERMINATE ? 8 : check != BST_UNCHECKED ? 4 : 0) +
+            (!enabled ? 4 : pressed ? 3 : hot ? 2 : 1);
+        const SmartPointer theme(CloseThemeData, OpenThemeData(window, VSCLASS_BUTTON));
+        if (!theme.IsValid() ||
+            FAILED(DrawThemeBackground(theme, memory, part, themeState, &nativeRect, nullptr)))
+        {
+            const UINT flags = (!radio && check == BST_INDETERMINATE ? DFCS_BUTTON3STATE :
+                radio ? DFCS_BUTTONRADIO : DFCS_BUTTONCHECK) |
+                (check != BST_UNCHECKED ? DFCS_CHECKED : 0) | (!enabled ? DFCS_INACTIVE : 0) |
+                (pressed ? DFCS_PUSHED : 0);
+            DrawFrameControl(memory, &nativeRect, DFC_BUTTON, flags);
+        }
+    }
+    BitBlt(dc, rect.left, rect.top, glyphWidth, glyphHeight, memory, 0, 0, SRCCOPY);
+}
+
 static void DrawScaledButton(const HWND window, const HDC dc)
 {
     const ScopedDcState restore(dc);
@@ -483,102 +588,21 @@ static void DrawScaledButton(const HWND window, const HDC dc)
     const bool enabled = IsWindowEnabled(window);
     const UINT state = static_cast<UINT>(SendMessageW(window, BM_GETSTATE, 0, 0));
     const int check = static_cast<int>(SendMessageW(window, BM_GETCHECK, 0, 0));
-    const int part = radio ? BP_RADIOBUTTON : BP_CHECKBOX;
-    const int themeState = (check == BST_CHECKED ? 4 : 0) +
-        (!enabled ? 4 : (state & BST_PUSHED) != 0 ? 3 : (state & BST_HOT) != 0 ? 2 : 1);
-    const SmartPointer theme(CloseThemeData, OpenThemeData(window, VSCLASS_BUTTON));
-    SIZE nativeSize{ ScaleForScreenDpi(13, window), ScaleForScreenDpi(13, window) };
-    if (theme.IsValid()) GetThemePartSize(theme, dc, part, themeState, nullptr, TS_TRUE, &nativeSize);
-    const int glyphWidth = MulDiv(nativeSize.cx, GetFontSizePercent(), 100);
-    const int glyphHeight = MulDiv(nativeSize.cy, GetFontSizePercent(), 100);
+    const SIZE glyphSize = GetCheckGlyphSize(window, dc, radio);
     CRect client;
     GetClientRect(window, &client);
-    const bool rtl = (exStyle & WS_EX_LAYOUTRTL) != 0;
-    CRect glyph(rtl ? client.right - glyphWidth : client.left, client.top, 0, 0);
-    glyph.top += (client.Height() - glyphHeight) / 2;
-    glyph.right = glyph.left + glyphWidth;
-    glyph.bottom = glyph.top + glyphHeight;
+    const bool rightAligned = ((exStyle & WS_EX_RIGHT) != 0) != ((exStyle & WS_EX_LAYOUTRTL) != 0);
+    CRect glyph(rightAligned ? client.right - glyphSize.cx : client.left, client.top, 0, 0);
+    glyph.top += (client.Height() - glyphSize.cy) / 2;
+    glyph.right = glyph.left + glyphSize.cx;
+    glyph.bottom = glyph.top + glyphSize.cy;
 
     HBRUSH background = reinterpret_cast<HBRUSH>(SendMessageW(GetParent(window), WM_CTLCOLORSTATIC,
         reinterpret_cast<WPARAM>(dc), reinterpret_cast<LPARAM>(window)));
     if (background == nullptr) background = GetSysColorBrush(COLOR_BTNFACE);
     FillRect(dc, &client, background);
-    auto target = CDC::Borrow(dc);
-    CDC memory(&target);
-    CBitmap bitmap(&target, glyphWidth, glyphHeight);
-    if (memory && bitmap)
-    {
-        const GdiObjectSelection selectBitmap(&memory, &bitmap);
-        CRect nativeRect(0, 0, glyphWidth, glyphHeight);
-
-        // Preserve the parent's background color when it supplies the per-DC stock brush.
-        memory.SetDCBrushColor(GetDCBrushColor(dc));
-        FillRect(memory, &nativeRect, background);
-        // Use geometry to avoid stretching theme bitmaps; keep native high-contrast rendering.
-        HIGHCONTRASTW contrast{ .cbSize = sizeof(contrast) };
-        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0);
-        if ((contrast.dwFlags & HCF_HIGHCONTRASTON) == 0)
-        {
-            const bool pressed = enabled && (state & BST_PUSHED) != 0;
-            const bool hot = enabled && (state & BST_HOT) != 0;
-            const auto color = [](const int index, const BYTE alpha = 255)
-            {
-                const COLORREF value = DarkMode::SystemColor(index);
-                return Gdiplus::Color(alpha, GetRValue(value), GetGValue(value), GetBValue(value));
-            };
-            Gdiplus::Graphics graphics(memory);
-
-            // Keep antialiased outlines inside the bitmap and centered on its pixels.
-            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-            const float stroke = std::max(1.0f, glyphWidth / 15.0f), inset = (stroke + 1.0f) / 2.0f;
-            const float width = glyphWidth - 2.0f * inset, height = glyphHeight - 2.0f * inset;
-            Gdiplus::SolidBrush fill(color(COLOR_HIGHLIGHT, pressed ? 208 : hot ? 232 : 255));
-            Gdiplus::SolidBrush mark(color(enabled ? COLOR_HIGHLIGHTTEXT : COLOR_GRAYTEXT));
-            Gdiplus::Pen border(color(!enabled ? COLOR_GRAYTEXT :
-                check != BST_UNCHECKED || hot || pressed ? COLOR_HIGHLIGHT : COLOR_WINDOWTEXT), stroke);
-            Gdiplus::Pen tick(color(enabled ? COLOR_HIGHLIGHTTEXT : COLOR_GRAYTEXT),
-                std::max(1.5f, glyphWidth / 11.0f));
-            tick.SetStartCap(Gdiplus::LineCapRound);
-            tick.SetEndCap(Gdiplus::LineCapRound);
-            tick.SetLineJoin(Gdiplus::LineJoinRound);
-            if (radio)
-            {
-                if (enabled && (check != BST_UNCHECKED || pressed))
-                    graphics.FillEllipse(&fill, inset, inset, width, height);
-                graphics.DrawEllipse(&border, inset, inset, width, height);
-                if (check != BST_UNCHECKED) graphics.FillEllipse(&mark,
-                    glyphWidth * .3f, glyphHeight * .3f, glyphWidth * .4f, glyphHeight * .4f);
-            }
-            else
-            {
-                const float diameter = glyphWidth / 4.0f;
-                Gdiplus::GraphicsPath outline;
-                outline.AddArc(inset, inset, diameter, diameter, 180, 90);
-                outline.AddArc(inset + width - diameter, inset, diameter, diameter, 270, 90);
-                outline.AddArc(inset + width - diameter, inset + height - diameter, diameter, diameter, 0, 90);
-                outline.AddArc(inset, inset + height - diameter, diameter, diameter, 90, 90);
-                outline.CloseFigure();
-                if (enabled && (check != BST_UNCHECKED || pressed)) graphics.FillPath(&fill, &outline);
-                graphics.DrawPath(&border, &outline);
-                if (check == BST_CHECKED)
-                {
-                    const Gdiplus::PointF points[] = { {glyphWidth * .23f, glyphHeight * .52f},
-                        {glyphWidth * .43f, glyphHeight * .72f}, {glyphWidth * .78f, glyphHeight * .28f} };
-                    graphics.DrawLines(&tick, points, _countof(points));
-                }
-            }
-        }
-        else if (!theme.IsValid() ||
-            FAILED(DrawThemeBackground(theme, memory, part, themeState, &nativeRect, nullptr)))
-        {
-            const UINT flags = (radio ? DFCS_BUTTONRADIO : DFCS_BUTTONCHECK) |
-                (check != BST_UNCHECKED ? DFCS_CHECKED : 0) | (!enabled ? DFCS_INACTIVE : 0) |
-                ((state & BST_PUSHED) != 0 ? DFCS_PUSHED : 0);
-            DrawFrameControl(memory, &nativeRect, DFC_BUTTON, flags);
-        }
-        BitBlt(dc, glyph.left, glyph.top, glyphWidth, glyphHeight, memory, 0, 0, SRCCOPY);
-    }
+    DrawCheckGlyph(window, dc, glyph, check, enabled,
+        (state & BST_HOT) != 0, (state & BST_PUSHED) != 0, radio);
 
     const GdiObjectSelection selectFont(dc, reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0)));
     SetBkMode(dc, TRANSPARENT);
@@ -586,10 +610,10 @@ static void DrawScaledButton(const HWND window, const HDC dc)
     std::wstring text(static_cast<size_t>(GetWindowTextLengthW(window)) + 1, L'\0');
     text.resize(GetWindowTextW(window, text.data(), static_cast<int>(text.size())));
     CRect textRect = client;
-    if (rtl) textRect.right = glyph.left - ScaleForDpi(3, window);
+    if (rightAligned) textRect.right = glyph.left - ScaleForDpi(3, window);
     else textRect.left = glyph.right + ScaleForDpi(3, window);
     const UINT uiState = static_cast<UINT>(SendMessageW(window, WM_QUERYUISTATE, 0, 0));
-    const UINT flags = (rtl ? DT_RIGHT : DT_LEFT) | DT_SINGLELINE |
+    const UINT flags = (rightAligned ? DT_RIGHT : DT_LEFT) | DT_SINGLELINE |
         ((uiState & UISF_HIDEACCEL) != 0 ? DT_HIDEPREFIX : 0) |
         ((exStyle & (WS_EX_RTLREADING | WS_EX_LAYOUTRTL)) != 0 ? DT_RTLREADING : 0);
     CRect measured = textRect;
@@ -600,7 +624,7 @@ static void DrawScaledButton(const HWND window, const HDC dc)
     if ((state & BST_FOCUS) != 0 && (uiState & UISF_HIDEFOCUS) == 0)
     {
         const int width = std::min(measured.Width(), textRect.Width());
-        if (rtl) textRect.left = textRect.right - width;
+        if (rightAligned) textRect.left = textRect.right - width;
         textRect.right = textRect.left + width;
         textRect.Inflate(1, 1);
         DrawFocusRect(dc, &textRect);
@@ -611,9 +635,6 @@ static LRESULT CALLBACK ScaledButtonSubclass(const HWND window, const UINT messa
     const WPARAM wParam, const LPARAM lParam, const UINT_PTR id, DWORD_PTR)
 {
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, ScaledButtonSubclass, id);
-    if (GetFontSizePercent() == 100)
-        return DefSubclassProc(window, message, wParam, lParam);
-
     if (message == WM_ERASEBKGND) return 1;
     if (message == WM_PAINT)
     {
