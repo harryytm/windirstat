@@ -628,6 +628,31 @@ void CTreeListControl::OnFontSizeChanged(const int oldPercent, const int newPerc
     for (auto& expandedWidth : m_expandedWidths | std::views::values) expandedWidth = 0;
 }
 
+void CTreeListControl::RefreshColumnWidth()
+{
+    if (!IsWindow(m_hWnd) || !COptions::AutomaticallyResizeColumns || GetItemCount() == 0) return;
+
+    int maxWidth = 0;
+    for (auto& [expandedItem, expandedWidth] : m_expandedWidths)
+    {
+        if (const int index = FindTreeItem(expandedItem); index != -1)
+        {
+            expandedWidth = MeasureExpandedWidth(GetItem(index));
+            maxWidth = std::max(maxWidth, expandedWidth);
+        }
+    }
+    if (auto* root = GetItem(0); root != nullptr)
+    {
+        maxWidth = std::max(maxWidth, GetSubItemWidth(root, 0));
+    }
+
+    if (COptions::AutomaticallyResizeColumnsShrink) AutoShrinkColumn();
+    else if (maxWidth > 0 && GetColumnWidth(0) < maxWidth + AutoResizeColumnPadding)
+    {
+        SetColumnWidth(0, maxWidth + AutoResizeColumnPadding);
+    }
+}
+
 void CTreeListControl::AutoShrinkColumn()
 {
     if (!COptions::AutomaticallyResizeColumns || !COptions::AutomaticallyResizeColumnsShrink) return;

@@ -111,6 +111,7 @@ public:
     bool SelectedItemCanToggle();
     void ToggleSelectedItem();
     void EmulateInteractiveSelection(const CTreeListItem* item);
+    void RefreshColumnWidth();
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
 
     template <class T = CTreeListItem> std::vector<T*> GetAllSelected(bool visual = false)

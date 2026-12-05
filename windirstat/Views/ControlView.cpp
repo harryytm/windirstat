@@ -34,12 +34,14 @@ void CControlView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item
             break;
         case MODEL_CHANGE_LIST_STYLE:
             control.ApplyListOptions();
+            control.RefreshColumnWidth();
             return;
         case MODEL_CHANGE_SIZE_MODE:
             control.SortItems();
             break;
         case MODEL_CHANGE_NONE:
             CWinDirStatPane::OnUpdate(sender, change, item);
+            control.RefreshColumnWidth();
             break;
         default:
             return;
