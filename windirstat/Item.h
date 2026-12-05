@@ -409,8 +409,8 @@ private:
     void SetName(std::wstring_view name);
     [[msvc::forceinline]] const wchar_t* GetNameBuffer() const noexcept
     {
-        return (IsTypeOrFlag(IT_DRIVE, ITRP_MOUNT) && GetFolderInfo()->m_driveName) ?
-            GetFolderInfo()->m_driveName.get() : reinterpret_cast<const wchar_t*>(IsLeaf() ?
+        return (!IsLeaf() && GetFolderInfo()->m_volumeInfo && GetFolderInfo()->m_volumeInfo->name) ?
+            GetFolderInfo()->m_volumeInfo->name.get() : reinterpret_cast<const wchar_t*>(IsLeaf() ?
                 static_cast<const void*>(this + 1) : (GetFolderInfo() + 1));
     }
     wchar_t* GetNameBuffer() noexcept
@@ -454,9 +454,11 @@ private:
     struct CHILDINFO
     {
         std::vector<CItem*> m_children;
-        std::unique_ptr<wchar_t[]> m_driveName;
         struct VolumeInfo
         {
+            std::unique_ptr<wchar_t[]> name;
+            ULONGLONG totalBytes = 0;
+            ULONGLONG freeBytes = 0;
             std::vector<std::unique_ptr<CItem>> hiddenMetadata;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;
