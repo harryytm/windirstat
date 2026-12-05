@@ -142,7 +142,12 @@ protected:
     std::wstring m_folderName;    // out. Valid if m_radio = RADIO_TARGET_FOLDER
     std::vector<std::wstring> m_drives;    // out. Valid if m_radio != RADIO_TARGET_FOLDER
     CDrivesList m_driveList;
-    CComboBox m_browseList;
+    class CBrowseComboBox final : public CComboBox
+    {
+    public:
+        void DrawItem(LPDRAWITEMSTRUCT item) override;
+    };
+    CBrowseComboBox m_browseList;
     CButton m_okButton;
     CStatic m_browseButton;
     CStatic m_addFolderButton;
@@ -160,7 +165,13 @@ public:
 
 protected:
     bool SaveSelection();
+    static LRESULT CALLBACK BrowseFolderListSubclass(HWND window, UINT message,
+        WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR refData);
     bool IsBrowseFolderMultiSelect() const;
+    UINT BrowseFolderMatchMark(const std::wstring& itemText) const;
+    void ApplyBrowseFolderText(const std::wstring& text);
+    void ToggleBrowseFolderSelection(int selection, bool deferApply,
+        std::optional<std::wstring_view> baseText = std::nullopt);
     void OnBnClickedMultiSelectCheckbox();
     void OnBnClickedUpdateButtons();
     void OnBnClickedFastScanCheckbox();
