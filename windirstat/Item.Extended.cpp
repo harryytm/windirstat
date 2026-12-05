@@ -90,7 +90,7 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
     }
     else
     {
-        rc.Deflate(2, 4);
+        rc.Deflate(2, 2);
         rc.left += indentWidth;
         if (rc.Width() <= 0 || rc.Height() <= 0) return true;
 
@@ -142,6 +142,8 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
         };
 
         // Draw the subtree bar with a top highlight and right-edge divider
+        std::array<std::pair<CRect, COLORREF>, 2> layers{};
+        size_t layerCount = 0;
         const int subtreeRight = fractionX(subtreeFraction);
         if (subtreeRight > rc.left)
         {
@@ -152,6 +154,7 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
                 pdc->FillSolidRect(rcSubtree.left + 1, rcSubtree.top, rcSubtree.Width() - 2, 1, subtreeGlow);
             if (subtreeRight < rc.right)
                 pdc->FillSolidRect(subtreeRight, rc.top, 1, rc.Height(), trackBorder);
+            layers[layerCount++] = { rcSubtree, subtreeFill };
         }
 
         // Draw the absolute bar inset vertically within the subtree bar
@@ -165,7 +168,11 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
                 pdc->FillSolidRect(rcAbsolute.left + 1, rcAbsolute.top, rcAbsolute.Width() - 2, 1, absoluteGlow);
             if (rcAbsolute.Height() >= 2)
                 pdc->FillSolidRect(rcAbsolute.right - 1, rcAbsolute.top + 1, 1, rcAbsolute.Height() - 2, absoluteEdge);
+            layers[layerCount++] = { rcAbsolute, absoluteFill };
         }
+
+        const std::wstring text = FormatDouble((COptions::UseAbsolutePercentages ? absoluteFraction : subtreeFraction) * 100.0) + L"%";
+        DrawProgressOverlayText(pdc->Handle(), rc, std::span(layers.data(), layerCount), text, trackFill);
     }
     return true;
 }
@@ -218,13 +225,12 @@ std::wstring CItem::GetText(const int subitem) const
         }
         break;
 
-    case COL_PERCENTAGE:
-        if ((COptions::ShowTimeSpent && MustShowReadJobs()) ||
-            (!COptions::UseAbsolutePercentages && IsRootItem()))
+    case COL_SCAN_TIME:
+        if (const auto* info = GetFolderInfo(); info != nullptr && info->m_tstart != 0)
         {
-            return L"[" + FormatMilliseconds(GetTicksWorked() * 1000) + L"]";
+            return FormatMilliseconds(GetTicksWorked() * 1000);
         }
-        return FormatDouble((COptions::UseAbsolutePercentages ? GetAbsoluteFraction() : GetFraction()) * 100) + L"%";
+        break;
 
     case COL_ITEMS:
         if (!IsTypeOrFlag(IT_FILE, IT_FREESPACE, IT_UNKNOWN, IT_HLINKS, IT_HLINKS_SET, IT_HLINKS_IDX))
@@ -337,10 +343,9 @@ int CItem::CompareSibling(const CTreeListItem* tlib, const int subitem) const
         return usignum(TmiGetSize(), other->TmiGetSize());
     }
 
-    case COL_PERCENTAGE:
+    case COL_SCAN_TIME:
     {
-        // Siblings have the same parent and root, so both percentage modes sort as their sizes do.
-        return usignum(TmiGetSize(), other->TmiGetSize());
+        return usignum(GetTicksWorked(), other->GetTicksWorked());
     }
 
     case COL_SIZE_PHYSICAL:

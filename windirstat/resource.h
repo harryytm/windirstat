@@ -169,7 +169,6 @@
 #define IDC_SEARCH_WHOLE_PHRASE         1136
 #define IDC_SEQUOIAVIEW                 1137
 #define IDC_SHOWCONSOLEWINDOW           1138
-#define IDC_SHOWTIMESPENT               1139
 #define IDC_SHOW_GRID                   1140
 #define IDC_SHOW_MICROSOFT_PROGRESS     1141
 #define IDC_SHOW_STRIPES                1142
@@ -191,7 +190,7 @@
 #define IDC_TREECOL_ITEMS               1158
 #define IDC_TREECOL_LAST_CHANGE         1159
 #define IDC_TREECOL_OWNER               1160
-#define IDC_TREECOL_PERCENTAGE          1161
+#define IDC_TREECOL_SCAN_TIME           1161
 #define IDC_TREECOL_SIZE_LOGICAL        1162
 #define IDC_TREECOL_SIZE_PHYSICAL       1163
 #define IDC_TREEMAPGRID                 1164

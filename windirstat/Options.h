@@ -228,7 +228,6 @@ public:
     inline static Setting<bool> GroupUnregisteredTypes{ OptionsGeneral, L"GroupUnregisteredTypes", false };
     inline static Setting<bool> ShowFreeSpace{ OptionsGeneral, L"ShowFreeSpace", false };
     inline static Setting<bool> ShowStatusBar{ OptionsGeneral, L"ShowStatusBar", true };
-    inline static Setting<bool> ShowTimeSpent{ OptionsFileTree, L"ShowTimeSpent", true };
     inline static Setting<bool> ShowToolBar{ OptionsGeneral, L"ShowToolBar", true };
     inline static Setting<bool> GraphViewZoomAnimation{ OptionsGeneral, L"GraphViewZoomAnimation", true };
     inline static Setting<int> GraphViewZoomAnimationLength{ OptionsGeneral,

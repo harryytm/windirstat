@@ -399,8 +399,8 @@ void CMainFrame::LayoutProgress()
     if (m_progress != nullptr)
     {
         CRect progRc = rc;
-        progRc.Deflate(m_wndStatusBar.ScaleForDpi(3), m_wndStatusBar.ScaleForDpi(4),
-            m_wndStatusBar.ScaleForDpi(5), m_wndStatusBar.ScaleForDpi(4));
+        progRc.Deflate(m_wndStatusBar.ScaleForDpi(3), m_wndStatusBar.ScaleForDpi(2),
+            m_wndStatusBar.ScaleForDpi(5), m_wndStatusBar.ScaleForDpi(2));
         progRc.right = std::max(progRc.left, progRc.right);
         progRc.bottom = std::max(progRc.top, progRc.bottom);
         if (m_wndStatusBar.GetChildWindowRect(m_progress.m_hWnd) != progRc) m_progress.MoveWindow(progRc);

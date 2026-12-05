@@ -33,7 +33,7 @@ protected:
         { IDC_TREECOL_ATTRIBUTES, COL_ATTRIBUTES },
         { IDC_TREECOL_LAST_CHANGE, COL_LAST_CHANGE },
         { IDC_TREECOL_OWNER, COL_OWNER },
-        { IDC_TREECOL_PERCENTAGE, COL_PERCENTAGE },
+        { IDC_TREECOL_SCAN_TIME, COL_SCAN_TIME },
         { IDC_TREECOL_SIZE_PHYSICAL, COL_SIZE_PHYSICAL },
         { IDC_TREECOL_SIZE_LOGICAL, COL_SIZE_LOGICAL },
     }};
@@ -58,7 +58,6 @@ inline std::span<const RouteEntry> CPageFileTree::Routes()
         Route::Notify<&OnSettingChanged>(COLBN_CHANGED, IDC_COLORBUTTON0, IDC_COLORBUTTON7),
         Route::Window<&OnVScroll>(WM_VSCROLL),
         Route::Control<&OnSettingChanged>(BN_CLICKED, IDC_PACMANANIMATION),
-        Route::Control<&OnSettingChanged>(BN_CLICKED, IDC_SHOWTIMESPENT),
         Route::Control<&OnSettingChanged>(BN_CLICKED, IDC_GROUPFILES),
         Route::Control<&OnSettingChanged>(BN_CLICKED, IDC_TREECOL_ATTRIBUTES, IDC_TREECOL_SIZE_PHYSICAL),
     };
