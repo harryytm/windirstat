@@ -18,24 +18,29 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
     static constexpr auto buttonTypes = []
     {
         std::array<ButtonContext, MB_RETRYCANCEL + 1> buttons{};
-        buttons[MB_OK] = { { 0, 0, IDOK }, { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_OK }, 2 };
-        buttons[MB_OKCANCEL] = { { 0, IDOK, IDCANCEL },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_OK, IDS_GENERIC_CANCEL }, 1 };
-        buttons[MB_YESNO] = { { 0, IDYES, IDNO },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_YES, IDS_GENERIC_NO }, 1 };
-        buttons[MB_YESNOCANCEL] = { { IDYES, IDNO, IDCANCEL },
-            { IDS_GENERIC_YES, IDS_GENERIC_NO, IDS_GENERIC_CANCEL }, 0 };
+        buttons[MB_OK] = { { { 0, IDS_GENERIC_BLANK }, { 0, IDS_GENERIC_BLANK }, { IDOK, IDS_GENERIC_OK } }, 2 };
+        buttons[MB_OKCANCEL] = { { { 0, IDS_GENERIC_BLANK }, { IDOK, IDS_GENERIC_OK },
+            { IDCANCEL, IDS_GENERIC_CANCEL } }, 1 };
+        buttons[MB_YESNO] = { { { 0, IDS_GENERIC_BLANK }, { IDYES, IDS_GENERIC_YES },
+            { IDNO, IDS_GENERIC_NO } }, 1 };
+        buttons[MB_YESNOCANCEL] = { { { IDYES, IDS_GENERIC_YES }, { IDNO, IDS_GENERIC_NO },
+            { IDCANCEL, IDS_GENERIC_CANCEL } }, 0 };
 
         // Unused retry and abort actions have placeholder labels.
-        buttons[MB_RETRYCANCEL] = { { 0, IDRETRY, IDCANCEL },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_CANCEL }, 1 };
-        buttons[MB_ABORTRETRYIGNORE] = { { IDABORT, IDRETRY, IDIGNORE },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_BLANK }, 0 };
+        buttons[MB_RETRYCANCEL] = { { { 0, IDS_GENERIC_BLANK }, { IDRETRY, IDS_GENERIC_BLANK },
+            { IDCANCEL, IDS_GENERIC_CANCEL } }, 1 };
+        buttons[MB_ABORTRETRYIGNORE] = { { { IDABORT, IDS_GENERIC_BLANK }, { IDRETRY, IDS_GENERIC_BLANK },
+            { IDIGNORE, IDS_GENERIC_BLANK } }, 0 };
         return buttons;
     }();
     const auto buttonType = type & MB_TYPEMASK;
     assert(buttonType < buttonTypes.size());
     m_buttonContext = buttonTypes.at(buttonType);
+
+    // Offset default focus from the first visible button for MB_DEFBUTTON flags.
+    if (const size_t defButton = m_buttonContext.focus + ((type & MB_DEFMASK) >> 8);
+        defButton < std::size(m_buttonContext.buttons) && m_buttonContext.buttons[defButton].id != 0)
+        m_buttonContext.focus = defButton;
 
     // Set icon based on message box type
     switch (type & MB_ICONMASK)
@@ -125,9 +130,10 @@ bool CMessageBoxDlg::OnInitDialog()
         IDC_MESSAGE_BUTTONLEFT + 2 == IDC_MESSAGE_BUTTONRIGHT);
     for (auto [i, button] : std::views::enumerate(m_buttons))
     {
+        const auto& [id, label] = m_buttonContext.buttons[i];
         button.SubclassDlgItem(IDC_MESSAGE_BUTTONLEFT + static_cast<UINT>(i), this);
-        button.ShowWindow(m_buttonContext.ids[i] != 0 ? SW_SHOW : SW_HIDE);
-        button.SetText(Localization::Lookup(m_buttonContext.labels[i]));
+        button.ShowWindow(id != 0 ? SW_SHOW : SW_HIDE);
+        button.SetText(Localization::Lookup(label));
     }
 
     // Set display icon
@@ -291,7 +297,7 @@ void CMessageBoxDlg::OnListViewItemChanging(NMHDR* pNMHDR, LRESULT* pResult)
 void CMessageBoxDlg::OnButton(const UINT controlId)
 {
     m_checkboxChecked = IsChecked(IDC_MESSAGE_CHECKBOX);
-    CloseModal(m_buttonContext.ids[controlId - IDC_MESSAGE_BUTTONLEFT]);
+    CloseModal(m_buttonContext.buttons[controlId - IDC_MESSAGE_BUTTONLEFT].id);
 }
 
 HBRUSH CMessageBoxDlg::OnCtlColor(CDC* pDC, WindowRef pWnd, const UINT nCtlColor)
