@@ -27,8 +27,8 @@ void CSettingsPage::InitializeLayout()
     // Size every page and the surrounding sheet at the same scale, including pages created on first use.
     const HWND sheet = ::GetParent(m_hWnd);
     const CRect page = GetWindowRect();
-    constexpr int extraHeight = 2 * sheetMargin + sheetTabHeight + sheetTabGap + sheetButtonGap + sheetButtonHeight;
-    FitDialogFont(sheet, page.Width() + ScaleForScreenDpi(2 * sheetMargin, sheet),
+    constexpr int extraHeight = sheetTabGap + sheetTabHeight + sheetButtonGap + sheetButtonHeight + sheetButtonGap;
+    FitDialogFont(sheet, page.Width(),
         page.Height() + ScaleForScreenDpi(extraHeight, sheet));
     CDialog::InitializeLayout();
 }
@@ -56,9 +56,19 @@ void CSettingsPage::SetModified()
 
 bool CSettingsPage::OnEraseBkgnd(CDC* pDC)
 {
-    const int color = DarkMode::IsDarkModeActive() ? COLOR_WINDOW : COLOR_BTNFACE;
-    pDC->FillSolidRect(GetClientRect(), DarkMode::SystemColor(color));
+    pDC->FillSolidRect(GetClientRect(), DarkMode::SystemColor(COLOR_WINDOW));
     return true;
+}
+
+HBRUSH CSettingsPage::OnCtlColor(CDC* pDC, WindowRef, const UINT nCtlColor)
+{
+    if (!DarkMode::IsDarkModeActive() &&
+        (nCtlColor == CTLCOLOR_DLG || nCtlColor == CTLCOLOR_STATIC || nCtlColor == CTLCOLOR_BTN))
+    {
+        pDC->SetBkColor(GetSysColor(COLOR_WINDOW));
+        return GetSysColorBrush(COLOR_WINDOW);
+    }
+    return nullptr;
 }
 
 std::optional<CSettingsPage::ValidationError> CSettingsPage::PrepareApply()
@@ -275,8 +285,27 @@ void CSettingsSheet::ApplyPages(const UINT command)
 
 bool CSettingsSheet::OnEraseBkgnd(CDC* pDC) const
 {
-    const int color = DarkMode::IsDarkModeActive() ? COLOR_WINDOW : COLOR_BTNFACE;
-    pDC->FillSolidRect(GetClientRect(), DarkMode::SystemColor(color));
+    const CRect rc = GetClientRect();
+    const bool dark = DarkMode::IsDarkModeActive();
+    const COLORREF pageColor = DarkMode::SystemColor(COLOR_WINDOW);
+    const COLORREF footerColor = DarkMode::SystemColor(COLOR_BTNFACE);
+
+    if (m_pageRect.bottom > 0 && m_pageRect.bottom < rc.bottom)
+    {
+        const COLORREF lineColor = dark
+            ? DarkMode::SystemColor(COLOR_BTNHIGHLIGHT) : GetSysColor(COLOR_3DSHADOW);
+        pDC->FillSolidRect(CRect(rc.left, rc.top, rc.right, m_pageRect.top), dark ? pageColor : footerColor);
+        pDC->FillSolidRect(CRect(rc.left, m_pageRect.top, rc.right, m_pageRect.bottom), pageColor);
+        pDC->FillSolidRect(CRect(rc.left, m_pageRect.bottom, rc.right, rc.bottom), footerColor);
+        const CPen pen(PS_SOLID, 1, lineColor);
+        const GdiObjectSelection soPen(pDC, &pen);
+        pDC->MoveTo(0, m_pageRect.bottom);
+        pDC->LineTo(rc.right, m_pageRect.bottom);
+    }
+    else
+    {
+        pDC->FillSolidRect(rc, footerColor);
+    }
     return true;
 }
 
@@ -301,8 +330,10 @@ bool CSettingsSheet::OnInitDialog()
     const int btnW = ScaleForDpi(86);
     const int btnH = ScaleForDpi(sheetButtonHeight);
     const int btnGap = ScaleForDpi(sheetButtonGap);
-    const int clientW = margin + maxW + margin;
-    const int clientH = margin + tabH + tabGap + maxH + btnGap + btnH + margin;
+    // The .rc page templates already include 7 DLU outer padding, so place m_pageRect flush
+    const int pageY = tabGap + tabH;
+    const int clientW = maxW;
+    const int clientH = pageY + maxH + btnGap + btnH + btnGap;
 
     // Resize the sheet to fit
     RECT rcWin{ 0, 0, clientW, clientH };
@@ -312,7 +343,7 @@ bool CSettingsSheet::OnInitDialog()
         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 
     // Tab strip (label-only)
-    const CRect tabRect(margin, margin, margin + maxW, margin + tabH);
+    const CRect tabRect(0, tabGap, clientW, pageY);
     if (!m_tab.Create(tabRect, this, 0xCAFE, CTabControl::Style::Strip))
     {
         CloseModal(-1);
@@ -321,12 +352,11 @@ bool CSettingsSheet::OnInitDialog()
     for (const auto& page : m_pages) m_tab.AddTab(nullptr, page.title);
 
     // Position pages
-    const int pageY = margin + tabH + tabGap;
-    m_pageRect = CRect(margin, pageY, margin + maxW, pageY + maxH);
+    m_pageRect = CRect(0, pageY, maxW, pageY + maxH);
 
-    // Buttons (bottom-right: OK, Cancel, Apply)
-    const int btnY = pageY + maxH + btnGap;
-    int bx = margin + maxW - 3 * btnW - 2 * btnGap;
+    // Buttons in the bottom commands area (bottom-right: OK, Cancel, Apply)
+    const int btnY = m_pageRect.bottom + btnGap;
+    int bx = maxW - margin - 3 * btnW - 2 * btnGap;
     for (const auto& [id, text] : { std::pair{ IDOK, L"IDS_GENERIC_OK" },
         { IDCANCEL, L"IDS_GENERIC_CANCEL" }, { ID_APPLY_NOW, L"IDS_GENERIC_APPLY" } })
     {

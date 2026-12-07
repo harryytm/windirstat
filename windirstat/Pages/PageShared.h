@@ -114,6 +114,7 @@ private:
     void OnOK() final {} // The sheet owns confirmation and cancellation.
     void OnCancel() final {}
     bool OnEraseBkgnd(CDC* pDC);
+    HBRUSH OnCtlColor(CDC* pDC, WindowRef pWnd, UINT nCtlColor);
     std::optional<ValidationError> PrepareApply();
     void CommitApply();
     void AfterApply();
@@ -128,6 +129,7 @@ inline std::span<const RouteEntry> CSettingsPage::Routes()
     static constexpr std::array entries
     {
         Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
+        Route::Window<&OnCtlColor>(WM_CTLCOLOR),
     };
     return entries;
 }
