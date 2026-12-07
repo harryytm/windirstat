@@ -162,6 +162,71 @@ std::vector<std::wstring> GetDriveList(const std::vector<UINT>& driveTypes, cons
     return drives;
 }
 
+std::vector<std::wstring> GetVBoxShares()
+{
+    const auto extractVBoxShare = [](std::wstring_view path) -> std::wstring
+    {
+        while (path.ends_with(L'\\')) path.remove_suffix(1);
+        for (const std::wstring_view prefix : { L"\\\\vboxsvr\\", L"\\\\vboxsrv\\" })
+        {
+            if (path.size() > prefix.size() &&
+                _wcsnicmp(path.data(), prefix.data(), prefix.size()) == 0)
+                return MakeLower(std::wstring(path.substr(prefix.size())));
+        }
+        return {};
+    };
+
+    // Skip shares already mapped to a remote drive letter so Select Drives shows each once.
+    std::unordered_set<std::wstring> mapped;
+    for (const auto& drive : GetDriveList({ DRIVE_REMOTE }, false, false))
+    {
+        std::array<WCHAR, MAX_PATH> remote{};
+        DWORD size = static_cast<DWORD>(remote.size());
+        if (WNetGetConnectionW(drive.c_str(), remote.data(), &size) == NO_ERROR)
+        {
+            if (auto share = extractVBoxShare(remote.data()); !share.empty())
+                mapped.insert(std::move(share));
+        }
+    }
+
+    std::vector<std::wstring> shares;
+    for (const auto* root : { L"\\\\VBOXSVR", L"\\\\vboxsrv" })
+    {
+        NETRESOURCEW scope
+        {
+            .dwScope = RESOURCE_GLOBALNET,
+            .dwType = RESOURCETYPE_DISK,
+            .lpRemoteName = const_cast<LPWSTR>(root),
+            .lpProvider = const_cast<LPWSTR>(L"VirtualBox Shared Folders")
+        };
+
+        SmartPointer hEnum(WNetCloseEnum, HANDLE{});
+        if (WNetOpenEnumW(RESOURCE_GLOBALNET, RESOURCETYPE_DISK, 0, &scope, &hEnum) != NO_ERROR) continue;
+
+        alignas(NETRESOURCEW) std::array<BYTE, 16 * 1024> buffer;
+        for (;;)
+        {
+            DWORD count = static_cast<DWORD>(-1);
+            DWORD size = static_cast<DWORD>(buffer.size());
+            const DWORD res = WNetEnumResourceW(hEnum, &count, buffer.data(), &size);
+            if (res != NO_ERROR && res != ERROR_MORE_DATA) break;
+
+            for (const auto& entry : std::span(reinterpret_cast<const NETRESOURCEW*>(buffer.data()), count))
+            {
+                if (entry.lpRemoteName == nullptr) continue;
+                std::wstring_view remote(entry.lpRemoteName);
+                while (remote.ends_with(L'\\')) remote.remove_suffix(1);
+                if (const auto key = extractVBoxShare(remote); !key.empty() && !mapped.contains(key))
+                    shares.emplace_back(remote);
+            }
+        }
+
+        if (!shares.empty()) break;
+    }
+
+    return shares;
+}
+
 // File system helpers
 bool FolderExists(const std::wstring& path) noexcept
 {

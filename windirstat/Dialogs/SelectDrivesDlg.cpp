@@ -502,7 +502,7 @@ namespace
                 return false;
             }
         }
-        else name = FormatVolumeNameOfRootPath(path);
+        else if (!path.starts_with(L"\\\\")) name = FormatVolumeNameOfRootPath(path);
 
         std::tie(total, freeBytes) = CDirStatApp::GetFreeDiskSpace(path);
         return total != 0;
@@ -520,7 +520,7 @@ CDriveItem::CDriveItem(CDrivesList* list, std::wstring path, std::wstring name)
         GetIconHandler()->FetchShellIcon(m_path))
     , m_isRemote(!m_mtp && !m_wsl && DRIVE_REMOTE == ::GetDriveType(m_path.c_str()))
     , m_subst(!m_mtp && !m_wsl && IsSUBSTedDrive(m_path))
-    , m_name((m_mtp || m_wsl) && !name.empty() ? std::move(name) : m_path) {}
+    , m_name(!name.empty() ? std::move(name) : m_path) {}
 
 void CDriveItem::StartQuery()
 {
@@ -651,7 +651,7 @@ std::wstring CDriveItem::GetText(const int subitem) const
 
 std::wstring CDriveItem::GetDrive() const
 {
-    return m_mtp || m_wsl ? m_path : ::GetDrive(m_path);
+    return m_mtp || m_wsl || m_path.starts_with(L"\\\\") ? m_path : ::GetDrive(m_path);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -923,6 +923,14 @@ bool CSelectDrivesDlg::OnInitDialog()
         for (const auto& device : FinderMtp::GetDevices())
         {
             addDrive(new CDriveItem(&m_driveList, device.path, device.name), device.path);
+        }
+
+        // Add VirtualBox shared folders exposed via Guest Additions
+        for (const auto& share : GetVBoxShares())
+        {
+            const std::wstring path = share.ends_with(L'\\') ? share : share + L'\\';
+            const std::wstring name = GetBaseNameFromPath(share) + L" (VBox)";
+            addDrive(new CDriveItem(&m_driveList, path, name), path);
         }
         m_driveList.SortItems();
     }
