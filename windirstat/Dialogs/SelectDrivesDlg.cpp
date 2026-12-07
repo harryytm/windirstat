@@ -484,7 +484,7 @@ namespace
             return total != 0;
         }
 
-        name = FormatVolumeNameOfRootPath(path);
+        if (!path.starts_with(L"\\\\")) name = FormatVolumeNameOfRootPath(path);
         std::tie(total, freeBytes) = CDirStatApp::GetFreeDiskSpace(path);
         return total != 0;
     }
@@ -501,7 +501,7 @@ CDriveItem::CDriveItem(CDrivesList* list, const std::wstring& pszPath, std::wstr
         GetIconHandler()->FetchShellIcon(m_path))
     , m_isRemote(!m_mtp && !m_wsl && DRIVE_REMOTE == ::GetDriveType(m_path.c_str()))
     , m_subst(!m_mtp && !m_wsl && IsSUBSTedDrive(m_path))
-    , m_name((m_mtp || m_wsl) && !name.empty() ? std::move(name) : m_path) {}
+    , m_name(!name.empty() ? std::move(name) : m_path) {}
 
 void CDriveItem::StartQuery()
 {
@@ -668,7 +668,7 @@ std::wstring CDriveItem::GetText(const int subitem) const
 
 std::wstring CDriveItem::GetDrive() const
 {
-    return m_mtp || m_wsl ? m_path : ::GetDrive(m_path);
+    return m_mtp || m_wsl || m_path.starts_with(L"\\\\") ? m_path : ::GetDrive(m_path);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -855,6 +855,21 @@ bool CSelectDrivesDlg::OnInitDialog()
             m_driveList.InsertListItem(m_driveList.GetItemCount(), { item });
 
             if (std::ranges::contains(m_selectedDrives, device.path))
+            {
+                m_driveList.SelectItem(item);
+            }
+        }
+
+        // Add VirtualBox shared folders exposed via Guest Additions
+        for (const auto& share : GetVBoxShares())
+        {
+            const std::wstring path = share.ends_with(L'\\') ? share : share + L'\\';
+            const std::wstring name = GetBaseNameFromPath(share) + L" (VBox)";
+            const auto item = new CDriveItem(&m_driveList, path, name);
+            item->StartQuery();
+            m_driveList.InsertListItem(m_driveList.GetItemCount(), { item });
+
+            if (std::ranges::contains(m_selectedDrives, path))
             {
                 m_driveList.SelectItem(item);
             }

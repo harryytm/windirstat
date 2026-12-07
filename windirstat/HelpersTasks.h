@@ -72,6 +72,7 @@ bool CreateShadowCopy(const std::wstring& volumePath);
 std::vector<std::wstring> GetDriveList(
     const std::vector<UINT> & driveTypes = {DRIVE_FIXED, DRIVE_REMOTE,
     DRIVE_REMOVABLE, DRIVE_RAMDISK }, bool checkLocal = true, bool checkRemote = false);
+std::vector<std::wstring> GetVBoxShares();
 
 // File system helpers
 bool FolderExists(const std::wstring& path) noexcept;
