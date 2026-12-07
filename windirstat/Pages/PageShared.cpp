@@ -35,8 +35,7 @@ void CSettingsPage::SetModified(const bool changed)
 
 bool CSettingsPage::OnEraseBkgnd(CDC* pDC)
 {
-    const int color = DarkMode::IsDarkModeActive() ? COLOR_WINDOW : COLOR_BTNFACE;
-    pDC->FillSolidRect(GetClientRect(), DarkMode::SystemColor(color));
+    pDC->FillSolidRect(GetClientRect(), DarkMode::SystemColor(COLOR_WINDOW));
     return true;
 }
 

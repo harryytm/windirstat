@@ -36,7 +36,7 @@ enum LOGICAL_FOCUS : uint8_t
 //
 // CSettingsSheet.
 //
-class CSettingsSheet final : public MessageTarget<CSettingsSheet, CPropertySheet>
+class CSettingsSheet final : public CPropertySheet
 {
 public:
     CSettingsSheet();
@@ -52,7 +52,6 @@ public:
 
 protected:
     bool OnCommand(WPARAM wParam, LPARAM lParam) override;
-    bool OnEraseBkgnd(CDC* pDC) const;
     bool ConfirmApply(UINT command) override;
     void OnApplied(UINT command) override;
 
@@ -61,10 +60,6 @@ protected:
     bool m_restartAfterApply = false;
     bool m_restartRequest = false;
     bool m_alreadyAsked = false;
-
-public:
-    static std::span<const RouteEntry> Routes();
-
 };
 
 //
@@ -334,15 +329,6 @@ private:
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     void BuildSplitterLayout();
 };
-
-inline std::span<const RouteEntry> CSettingsSheet::Routes()
-{
-    static constexpr std::array entries
-    {
-        Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
-    };
-    return entries;
-}
 
 inline std::span<const RouteEntry> CWdsSplitterWnd::Routes()
 {
