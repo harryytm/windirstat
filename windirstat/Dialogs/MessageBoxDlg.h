@@ -58,8 +58,13 @@ private:
 
     struct ButtonContext
     {
-        std::array<BYTE, 3> ids{};
-        std::array<std::wstring_view, 3> labels;
+        struct Button
+        {
+            BYTE id = 0;
+            std::wstring_view label = IDS_GENERIC_BLANK;
+        };
+
+        Button buttons[3]{};
         size_t focus = 0;
     };
 
