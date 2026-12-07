@@ -38,7 +38,6 @@ bool FinderBasic::FindNext()
             // Larger buffers fail on older network redirectors (issue #631).
             m_context->IsRemoteVolume = m_isUncPath || (m_base.size() >= 3 && m_base[1] == L':' && m_base[2] == L'\\' &&
                 GetDriveType(m_base.substr(0, 3).c_str()) == DRIVE_REMOTE);
-            const ULONG bufferSize = m_context->IsRemoteVolume ? REMOTE_BUFFER_SIZE : LOCAL_BUFFER_SIZE;
 
             FILE_REMOTE_PROTOCOL_INFO protocolInfo = {};
             if (m_context->IsRemoteVolume &&
@@ -53,11 +52,7 @@ bool FinderBasic::FindNext()
 
             if (!m_isUncPath)
             {
-                const NTSTATUS status = NtQueryDirectoryFile(m_handle, nullptr, nullptr, nullptr, &IoStatusBlock,
-                    m_directoryInfo.data(), bufferSize,
-                    static_cast<FILE_INFORMATION_CLASS>(FileIdFullDirectoryInformation), false,
-                    (uSearch.Length > 0) ? &uSearch : nullptr, true);
-                m_context->SupportsFileId = (status == 0);
+                m_context->SupportsFileId = true;
 
                 DWORD sectorsPerCluster, bytesPerSector, numberOfFreeClusters, totalNumberOfClusters;
                 if (GetDiskFreeSpace(m_base.c_str(), &sectorsPerCluster, &bytesPerSector,
@@ -76,6 +71,7 @@ bool FinderBasic::FindNext()
                 (uSearch.Length > 0) ? &uSearch : nullptr, firstRun);
         };
 
+        constexpr NTSTATUS STATUS_NOT_IMPLEMENTED = static_cast<NTSTATUS>(0xC0000002L);
         constexpr NTSTATUS STATUS_INVALID_INFO_CLASS = static_cast<NTSTATUS>(0xC0000003L);
         constexpr NTSTATUS STATUS_NOT_SUPPORTED = static_cast<NTSTATUS>(0xC00000BBL);
 
@@ -84,10 +80,14 @@ bool FinderBasic::FindNext()
         NTSTATUS status = QueryDirectory(static_cast<FILE_INFORMATION_CLASS>(
             m_bufferHasFileId ? FileIdFullDirectoryInformation : FileFullDirectoryInformation));
 
-        if (status == STATUS_INVALID_PARAMETER || status == STATUS_INVALID_INFO_CLASS || status == STATUS_NOT_SUPPORTED)
+        if (firstRun && m_bufferHasFileId && (status == STATUS_INVALID_PARAMETER || status == STATUS_INVALID_INFO_CLASS ||
+            status == STATUS_NOT_SUPPORTED || status == STATUS_NOT_IMPLEMENTED))
         {
             m_context->SupportsFileId = false;
             m_bufferHasFileId = false;
+            // Some redirectors (e.g. VBoxSF) consume the directory cursor before rejecting
+            // FileIdFullDirectoryInformation and do not rewind on retry, so reopen the handle.
+            if (!OpenDirectory()) return false;
             status = QueryDirectory(static_cast<FILE_INFORMATION_CLASS>(FileFullDirectoryInformation));
         }
 
@@ -269,6 +269,7 @@ bool FinderBasic::FindFile(const std::wstring & strFolder, const std::wstring& s
     m_reparseTag = 0;
     m_baseCapacity.reset();
     m_baseCapacityQueried = false;
+    m_bufferHasFileId = false;
     m_published = false;
     m_result = {};
     m_base = strFolder;
@@ -297,6 +298,14 @@ bool FinderBasic::FindFile(const std::wstring & strFolder, const std::wstring& s
         m_base.starts_with(L"Volume{")) m_baseNt = s_dosPath.data() + m_base;
     else m_baseNt = m_base;
 
+    if (!OpenDirectory()) return false;
+
+    // do initial search
+    return FindNext();
+}
+
+bool FinderBasic::OpenDirectory()
+{
     UNICODE_STRING path
     {
         .Length = static_cast<USHORT>(m_baseNt.size() * sizeof(WCHAR)),
@@ -323,8 +332,7 @@ bool FinderBasic::FindFile(const std::wstring & strFolder, const std::wstring& s
         return false;
     }
 
-    // do initial search
-    return FindNext();
+    return true;
 }
 
 ULONGLONG FinderBasic::GetIndex() const
