@@ -82,6 +82,7 @@ class FinderBasic final : public Finder
     bool m_published = false;
     ScanResult m_result;
 
+    bool OpenDirectory();
     void SetError(DWORD error);
 
 public:
