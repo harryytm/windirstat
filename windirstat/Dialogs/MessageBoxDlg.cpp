@@ -15,22 +15,27 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
     , m_listViewItems(listViewItems)
     , m_checkboxChecked(checkBoxValue)
 {
+    enum : size_t { Left = 0, Middle = 1, Right = 2 };
     static const std::unordered_map<UINT, ButtonContext> buttonTypeContexts
     {
-        { MB_OK, { { 0, 0, IDOK }, { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_OK }, 2 } },
-        { MB_OKCANCEL, { { 0, IDOK, IDCANCEL }, { IDS_GENERIC_BLANK, IDS_GENERIC_OK, IDS_GENERIC_CANCEL }, 1 } },
-        { MB_YESNO, { { 0, IDYES, IDNO }, { IDS_GENERIC_BLANK, IDS_GENERIC_YES, IDS_GENERIC_NO }, 1 } },
-        { MB_YESNOCANCEL, { { IDYES, IDNO, IDCANCEL }, { IDS_GENERIC_YES, IDS_GENERIC_NO, IDS_GENERIC_CANCEL }, 0 } },
-        { MB_RETRYCANCEL, { { 0, IDRETRY, IDCANCEL },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_CANCEL }, 1 } },
+        // Button Type             Left                           Middle                         Right                              Focus
+        { MB_OK,               { { {},                            {},                            { IDOK,     IDS_GENERIC_OK     } }, Right  } },
+        { MB_OKCANCEL,         { { {},                            { IDOK,    IDS_GENERIC_OK  },  { IDCANCEL, IDS_GENERIC_CANCEL } }, Middle } },
+        { MB_YESNO,            { { {},                            { IDYES,   IDS_GENERIC_YES },  { IDNO,     IDS_GENERIC_NO     } }, Middle } },
+        { MB_YESNOCANCEL,      { { { IDYES,   IDS_GENERIC_YES },  { IDNO,    IDS_GENERIC_NO  },  { IDCANCEL, IDS_GENERIC_CANCEL } }, Left   } },
+        { MB_RETRYCANCEL,      { { {},                            { IDRETRY                  },  { IDCANCEL, IDS_GENERIC_CANCEL } }, Middle } },
         // These button labels are placeholders until WinDirStat uses this message-box type.
-        { MB_ABORTRETRYIGNORE, { { IDABORT, IDRETRY, IDIGNORE },
-            { IDS_GENERIC_BLANK, IDS_GENERIC_BLANK, IDS_GENERIC_BLANK }, 0 } },
+        { MB_ABORTRETRYIGNORE, { { { IDABORT                  },  { IDRETRY                  },  { IDIGNORE                     } }, Left   } },
     };
 
     const auto buttonType = type & MB_TYPEMASK;
     assert(buttonTypeContexts.contains(buttonType));
     m_buttonContext = buttonTypeContexts.at(buttonType);
+
+    // Offset default focus from the first visible button for MB_DEFBUTTON flags.
+    if (const size_t defButton = m_buttonContext.focus + ((type & MB_DEFMASK) >> 8);
+        defButton < std::size(m_buttonContext.buttons) && m_buttonContext.buttons[defButton].id != 0)
+        m_buttonContext.focus = defButton;
 
     // Set icon based on message box type
     static const std::array<std::pair<UINT, LPCWSTR>, 4> iconMap
@@ -130,9 +135,10 @@ bool CMessageBoxDlg::OnInitDialog()
         IDC_MESSAGE_BUTTONLEFT + 2 == IDC_MESSAGE_BUTTONRIGHT);
     for (auto [i, button] : std::views::enumerate(m_buttons))
     {
+        const auto& [id, label] = m_buttonContext.buttons[i];
         button.SubclassDlgItem(IDC_MESSAGE_BUTTONLEFT + static_cast<UINT>(i), this);
-        button.ShowWindow(m_buttonContext.ids[i] != 0 ? SW_SHOW : SW_HIDE);
-        button.SetText(Localization::Lookup(m_buttonContext.labels[i]));
+        button.ShowWindow(id != 0 ? SW_SHOW : SW_HIDE);
+        button.SetText(Localization::Lookup(label));
     }
 
     // Set display icon
@@ -334,7 +340,7 @@ void CMessageBoxDlg::OnListViewItemChanging(NMHDR* pNMHDR, LRESULT* pResult)
 void CMessageBoxDlg::OnButton(const UINT controlId)
 {
     m_checkboxChecked = IsChecked(IDC_MESSAGE_CHECKBOX);
-    CloseModal(m_buttonContext.ids[controlId - IDC_MESSAGE_BUTTONLEFT]);
+    CloseModal(m_buttonContext.buttons[controlId - IDC_MESSAGE_BUTTONLEFT].id);
 }
 
 HBRUSH CMessageBoxDlg::OnCtlColor(CDC* pDC, WindowRef pWnd, const UINT nCtlColor)

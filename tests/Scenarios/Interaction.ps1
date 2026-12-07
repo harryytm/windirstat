@@ -250,6 +250,24 @@ function Test-SettingsRoundTrip {
     Close-AppDialog $settings
 }
 
+function Test-ResetPreferencesCancel {
+    param($Context, $Case)
+    $root = New-TestTree
+    $app = Start-TestApp @($root) -Settings @{ Options = @{ FileHashAlgorithm = 5 } }
+    $settings = Open-AppDialog $app 'ID_CONFIGURE'
+    Select-SettingsPage $settings 'Advanced'
+    [void][TestDesktop]::PostMessage((Get-DialogControl $settings 'IDC_RESET_PREFERENCES'), 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+    $confirm = Get-ValidationDialog $app $settings
+    Assert-Equal ([TestDesktop]::ControlText([TestDesktop]::Focus($confirm)).Replace('&', '').Trim()) 'No' `
+        'Reset Preferences confirmation defaults to No'
+    Close-AppDialog $confirm -ButtonName 'No'
+    Assert-True (-not $app.Process.HasExited -and [TestDesktop]::IsWindow($settings)) `
+        'Cancelling Reset Preferences keeps the settings dialog open and the app running'
+    Assert-Equal ([TestDesktop]::ControlText((Get-DialogControl $settings 'IDC_HASH_ALGORITHM'))) 'xxHash' `
+        'Cancelling Reset Preferences preserves existing settings'
+    Close-AppDialog $settings
+}
+
 function Test-SettingsTransaction {
     param($Context, $Case)
     $root = $Context.Fixture
@@ -1745,6 +1763,9 @@ Register-Scenario interaction.removed-root Interaction `
 Register-Scenario interaction.settings-roundtrip Interaction `
     'Height factors and blank lines survive settings persistence' `
     Test-SettingsRoundTrip -Tags Desktop,Persistence -Requires Windows,Desktop
+Register-Scenario interaction.settings-reset-cancel Interaction `
+    'Reset All Preferences asks for confirmation defaulting to No and keeps settings when cancelled' `
+    Test-ResetPreferencesCancel -Tags Desktop,Persistence -Requires Windows,Desktop
 Register-Scenario interaction.settings-transaction Interaction `
     'Cross-page validation applies display settings atomically and persists them' `
     Test-SettingsTransaction -Tags Desktop,Persistence -Requires Windows,Desktop
