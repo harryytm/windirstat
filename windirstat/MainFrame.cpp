@@ -22,22 +22,8 @@
 /////////////////////////////////////////////////////////////////////////////
 
 CSettingsSheet::CSettingsSheet()
-    : MessageTarget(Localization::Lookup(IDS_WINDIRSTAT_SETTINGS))
+    : CPropertySheet(Localization::Lookup(IDS_WINDIRSTAT_SETTINGS))
 {
-}
-
-bool CSettingsSheet::OnEraseBkgnd(CDC* pDC) const
-{
-    if (!DarkMode::IsDarkModeActive())
-    {
-        return CPropertySheet::OnEraseBkgnd(pDC);
-    }
-
-    // Paint the background with dark mode color
-    const CRect rect = GetClientRect();
-    pDC->FillSolidRect(rect, DarkMode::SystemColor(COLOR_WINDOW));
-
-    return true;
 }
 
 bool CSettingsSheet::OnInitDialog()

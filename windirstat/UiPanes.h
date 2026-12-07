@@ -605,12 +605,12 @@ private:
 // -----------------------------------------------------------------------------
 class CPropertySheet;
 
-class CPropertyPage : public CDialog
+class CPropertyPage : public MessageTarget<CPropertyPage, CDialog>
 {
 public:
     // The title is a localization key shown on the sheet's tab.
     explicit CPropertyPage(const UINT templateId, const std::wstring_view title = {}) :
-        CDialog(templateId), m_title(title) {}
+        MessageTarget(templateId), m_title(title) {}
 
     bool Create(WindowRef parent);
 
@@ -622,6 +622,10 @@ public:
     void SetModified(bool bChanged = true);
     void OnOK() override {}        // a page does not end its own dialog
     void OnCancel() override {}
+    static std::span<const RouteEntry> Routes();
+
+protected:
+    HBRUSH OnCtlColor(CDC* pDC, WindowRef pWnd, UINT nCtlColor);
 
 private:
     friend class CPropertySheet;

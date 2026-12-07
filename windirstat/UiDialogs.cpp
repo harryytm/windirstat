@@ -90,6 +90,27 @@ void CPropertyPage::SetModified(const bool bChanged)
     if (auto* sheet = GetParent<CPropertySheet>()) sheet->UpdateApplyButton();
 }
 
+std::span<const RouteEntry> CPropertyPage::Routes()
+{
+    static constexpr std::array entries
+    {
+        Route::Window<&OnCtlColor>(WM_CTLCOLOR),
+    };
+    return entries;
+}
+
+HBRUSH CPropertyPage::OnCtlColor(CDC* pDC, WindowRef pWnd, const UINT nCtlColor)
+{
+    if (!DarkMode::IsDarkModeActive() &&
+        (nCtlColor == CTLCOLOR_DLG || nCtlColor == CTLCOLOR_STATIC || nCtlColor == CTLCOLOR_BTN))
+    {
+        pDC->SetBkColor(GetSysColor(COLOR_WINDOW));
+        pDC->SetBkMode(nCtlColor == CTLCOLOR_STATIC ? TRANSPARENT : OPAQUE);
+        return GetSysColorBrush(COLOR_WINDOW);
+    }
+    return CDialog::OnCtlColor(pDC, pWnd, nCtlColor);
+}
+
 bool CPropertySheet::SelectPage(const int i)
 {
     if (i < 0 || i >= GetPageCount()) return false;
@@ -156,6 +177,7 @@ std::span<const RouteEntry> CPropertySheet::Routes()
     static constexpr std::array entries
     {
         Route::Window<&OnRequestedPageChanged>(WM_WDS_TAB_CHANGED),
+        Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
         Route::Window<&OnClose>(WM_CLOSE),
     };
     return entries;
@@ -188,14 +210,14 @@ bool CPropertySheet::EnsurePageCreated(const int i)
     if (page->Handle() != nullptr) return true;
 
     if (!page->Create(this)) return false;
+    // Capture the template's client size before stripping WS_CAPTION turns the title bar into dead padding
+    const CRect rcClient = page->GetClientRect();
     page->ModifyStyle(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_DISABLED, WS_CHILD, SWP_FRAMECHANGED);
     page->ModifyStyleEx(0, WS_EX_CONTROLPARENT);
 
-    if (!m_pageRect.IsEmpty())
-    {
-        page->SetWindowPos(nullptr, m_pageRect.left, m_pageRect.top,
-            m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
-    }
+    const CRect target = m_pageRect.IsEmpty() ? rcClient : m_pageRect;
+    page->SetWindowPos(nullptr, target.left, target.top,
+        target.Width(), target.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
 
     page->ShowWindow(SW_HIDE);
     return true;
@@ -256,7 +278,26 @@ bool CPropertySheet::ApplyPages(const UINT command)
 bool CPropertySheet::OnEraseBkgnd(CDC* pDC) const
 {
     const CRect rc = GetClientRect();
-    pDC->FillSolidRect(rc, DarkMode::SystemColor(COLOR_BTNFACE));
+    const bool dark = DarkMode::IsDarkModeActive();
+    const COLORREF pageColor = DarkMode::SystemColor(COLOR_WINDOW);
+    const COLORREF footerColor = DarkMode::SystemColor(COLOR_BTNFACE);
+
+    if (m_pageRect.bottom > 0 && m_pageRect.bottom < rc.bottom)
+    {
+        const COLORREF lineColor = dark
+            ? DarkMode::SystemColor(COLOR_BTNHIGHLIGHT) : GetSysColor(COLOR_3DSHADOW);
+        pDC->FillSolidRect(CRect(rc.left, rc.top, rc.right, m_pageRect.top), dark ? pageColor : footerColor);
+        pDC->FillSolidRect(CRect(rc.left, m_pageRect.top, rc.right, m_pageRect.bottom), pageColor);
+        pDC->FillSolidRect(CRect(rc.left, m_pageRect.bottom, rc.right, rc.bottom), footerColor);
+        const CPen pen(PS_SOLID, 1, lineColor);
+        const GdiObjectSelection soPen(pDC, &pen);
+        pDC->MoveTo(0, m_pageRect.bottom);
+        pDC->LineTo(rc.right, m_pageRect.bottom);
+    }
+    else
+    {
+        pDC->FillSolidRect(rc, footerColor);
+    }
     return true;
 }
 
@@ -284,8 +325,10 @@ bool CPropertySheet::OnInitDialog()
         break;
     }
 
-    const int clientW = margin + maxW + margin;
-    const int clientH = margin + tabH + tabGap + maxH + gap + btnH + margin;
+    // The .rc page templates already include 7 DLU outer padding, so place m_pageRect flush
+    const int pageY = tabGap + tabH;
+    const int clientW = maxW;
+    const int clientH = pageY + maxH + gap + btnH + gap;
 
     // Resize the sheet to fit
     RECT rcWin{ 0, 0, clientW, clientH };
@@ -295,19 +338,18 @@ bool CPropertySheet::OnInitDialog()
 
     // Tab strip (label-only)
     m_tab.SetLocation(CTabControl::Location::Top);
-    m_tab.Create(CRect(margin, margin, margin + maxW, margin + tabH), this, 0xCAFE, true);
+    m_tab.Create(CRect(0, tabGap, clientW, pageY), this, 0xCAFE, true);
     for (const auto& page : m_pages) m_tab.AddTab(nullptr, page->m_title);
 
     // Position pages
-    const int pageY = margin + tabH + tabGap;
-    m_pageRect = CRect(margin, pageY, margin + maxW, pageY + maxH);
+    m_pageRect = CRect(0, pageY, maxW, pageY + maxH);
     for (const auto& page : m_pages)
         if (page->Handle()) page->SetWindowPos(nullptr, m_pageRect.left, m_pageRect.top,
             m_pageRect.Width(), m_pageRect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
 
-    // Buttons (bottom-right: OK, Cancel, Apply)
-    const int btnY = pageY + maxH + gap;
-    int bx = margin + maxW - 3 * btnW - 2 * btnGap;
+    // Buttons in the bottom commands area (bottom-right: OK, Cancel, Apply)
+    const int btnY = m_pageRect.bottom + gap;
+    int bx = maxW - margin - 3 * btnW - 2 * btnGap;
     for (const auto& [id, text] : { std::pair{ IDOK, L"IDS_GENERIC_OK" },
         { IDCANCEL, L"IDS_GENERIC_CANCEL" }, { ID_APPLY_NOW, L"IDS_GENERIC_APPLY" } })
     {

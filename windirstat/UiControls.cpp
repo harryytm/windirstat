@@ -559,7 +559,7 @@ void CTabControl::OnPaint()
                                   : (labelOnlyTabs ? buttonFace : tabStrip);
     const COLORREF stripBorder = dark ? RGB(95, 95, 95) : tabBorder;
     const COLORREF activeTabBg = dark ? RGB(190, 190, 190)
-                                      : (labelOnlyTabs ? buttonFace : RGB(255, 255, 255));
+                                      : (labelOnlyTabs ? GetSysColor(COLOR_WINDOW) : RGB(255, 255, 255));
     const COLORREF inactiveTabBg = dark ? RGB(31, 31, 31)
                                         : BlendColor(tabStrip, RGB(0, 0, 0), 0.05);
     const COLORREF activeText = dark ? RGB(0, 0, 0) : DarkMode::SystemColor(COLOR_WINDOWTEXT);
@@ -634,6 +634,8 @@ void CTabControl::OnPaint()
                     dc.LineTo(points[1]);
                     dc.LineTo(points[2]);
                     dc.LineTo(points[3]);
+                    if (labelOnlyTabs && !dark && !bottomTabs)
+                        dc.FillSolidRect(rcTab.left + 1, paneEdge, rcTab.Width() - 1, 1, activeTabBg);
                 }
                 else
                 {
