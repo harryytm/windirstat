@@ -67,5 +67,9 @@ std::optional<CSettingsPage::ValidationError> CPageAdvanced::PrepareSettings()
 
 void CPageAdvanced::OnBnClickedResetPreferences()
 {
+    if (CMessageBoxDlg::Show(Localization::Lookup(IDS_OPERATION_CONFIRMATION),
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, GetParent(), {}, wds::strWinDirStat,
+        Localization::Lookup(IDS_RESET_ALL_PREFERENCES)) != IDYES) return;
+
     CDirStatApp::Get()->RestartApplication(true);
 }
