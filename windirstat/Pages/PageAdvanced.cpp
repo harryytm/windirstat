@@ -19,8 +19,8 @@ void CPageAdvanced::InitializePage()
     for (int threads = 1; threads <= MAX_SCANNING_THREADS; ++threads)
         threadList.SendMessage(CB_ADDSTRING, 0, std::to_wstring(threads).c_str());
     const auto hashList = GetDlgItem(IDC_HASH_ALGORITHM);
-    for (const auto algorithm : { L"MD5", L"SHA1", L"SHA256", L"SHA384", L"SHA512", L"xxHash" })
-        hashList.SendMessage(CB_ADDSTRING, 0, algorithm);
+    for (const auto algorithm : COptions::FileHashAlgorithms)
+        hashList.SendMessage(CB_ADDSTRING, 0, algorithm.data());
 
     if (m_priorityCombo.SubclassDlgItem(IDC_PROCESS_PRIORITY, this))
         for (const auto& priority : SplitString(Localization::Lookup(IDS_PRIORITY_LEVELS), L','))

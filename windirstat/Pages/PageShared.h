@@ -163,7 +163,7 @@ private:
         std::move_only_function<std::unique_ptr<CSettingsPage>()> create;
         std::unique_ptr<CSettingsPage> dialog;
     };
-    static constexpr int PageCount = 8;
+    static constexpr int PageCount = 9;
     std::array<Page, PageCount> m_pages;
     CTabControl m_tab;
     CRect m_pageRect;
