@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "ItemDupe.h"
 #include "FileTreeView.h"
+#include "HashCache.h"
 
 CFileDupeControl::CFileDupeControl() : CTreeListControl(COptions::DupeViewColumnOrder.Ptr(), COptions::DupeViewColumnWidths.Ptr(), COptions::DupeViewColumnVisibility.Ptr(), LF_DUPELIST, false)
 {
@@ -543,6 +544,7 @@ void CFileDupeControl::AfterDeleteAllItems()
     m_sampleLargeFileCount = static_cast<uint32_t>(std::clamp(
         COptions::SampleLargeFilesCount.Obj(),
         COptions::SampleLargeFilesCount.Min(), COptions::SampleLargeFilesCount.Max()));
+    CHashCache::AdvanceScanEpoch();
     m_showCloudWarningOnThisScan = !CDirStatApp::Get()->GetReportCommand().IsExport() &&
         COptions::ShowDupeDetectionCloudLinksWarning;
 
