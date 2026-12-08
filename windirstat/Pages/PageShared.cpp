@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "PageShared.h"
 #include "PageAdvanced.h"
+#include "PageAdvancedPrototype.h"
 #include "PageFiltering.h"
 #include "PageCleanups.h"
 #include "PageFileTree.h"
@@ -139,7 +140,8 @@ CSettingsSheet::CSettingsSheet(const int initialPage, const bool refreshOnFilter
         { IDS_PAGE_PERMS_TITLE, [] { return std::make_unique<CPagePermissions>(); } },
         { IDS_PAGE_CLEANUPS_TITLE, [] { return std::make_unique<CPageCleanups>(); } },
         { IDS_PAGE_PROMPTS_TITLE, [] { return std::make_unique<CPagePrompts>(); } },
-        { IDS_PAGE_ADVANCED_TITLE, [] { return std::make_unique<CPageAdvanced>(); } }
+        { IDS_PAGE_ADVANCED_TITLE, [] { return std::make_unique<CPageAdvanced>(); } },
+        { L" Advanced Prototype ", [] { return std::make_unique<CPageAdvancedPrototype>(); } }
     }}
     , m_initialPage(initialPage >= 0 ? initialPage : COptions::ConfigPage.Obj())
 {

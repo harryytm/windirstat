@@ -127,6 +127,9 @@
     <ClInclude Include="Pages\PageAdvanced.h">
       <Filter>Header Files\User Interface\Pages</Filter>
     </ClInclude>
+    <ClInclude Include="Pages\PageAdvancedPrototype.h">
+      <Filter>Header Files\User Interface\Pages</Filter>
+    </ClInclude>
     <ClInclude Include="Pages\PageCleanups.h">
       <Filter>Header Files\User Interface\Pages</Filter>
     </ClInclude>
@@ -418,6 +421,9 @@
       <Filter>Source Files\User Interface\Dialogs</Filter>
     </ClCompile>
     <ClCompile Include="Pages\PageAdvanced.cpp">
+      <Filter>Source Files\User Interface\Pages</Filter>
+    </ClCompile>
+    <ClCompile Include="Pages\PageAdvancedPrototype.cpp">
       <Filter>Source Files\User Interface\Pages</Filter>
     </ClCompile>
     <ClCompile Include="Pages\PageCleanups.cpp">

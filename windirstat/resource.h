@@ -28,6 +28,7 @@
 #define IDD_CLOUD_CONNECTION            123
 #define IDR_WSLSCAN_X64                 124
 #define IDR_WSLSCAN_ARM64               125
+#define IDD_PAGE_ADVANCED_PROTOTYPE     126
 #define IDD_FIRST_RUN                   127
 #define IDC_ADD_CLEANUP                 1000
 #define IDC_ADD_FOLDER                  1001
@@ -230,6 +231,9 @@
 #define IDC_MULTI_SELECT_CHECKBOX       1206
 #define IDC_SCAN_ARCHIVES               1207
 #define IDC_PROGRESS_BACKGROUND         1208
+#define IDC_ADVPROTO_FILTER             1209
+#define IDC_ADVPROTO_LIST               1210
+#define IDC_ADVPROTO_STATUS             1211
 #define IDC_DARK_MODE                   1212
 #define IDC_FONT_SIZE                   1213
 #define IDC_TOOLBAR_SIZE                1214
