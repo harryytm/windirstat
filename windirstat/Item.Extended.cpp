@@ -9,6 +9,7 @@
 #include "FinderBasic.h"
 #include "FinderNtfs.h"
 #include "FinderWsl.h"
+#include "HashCache.h"
 #include "FileDupeControl.h"
 #include "FileSearchControl.h"
 #include "FileTopControl.h"
@@ -1351,6 +1352,11 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
 
     if (IsTypeOrFlag(ITF_REMOTE)) { creditRemaining(); return {}; }
     if (sampled && (sampleCount < 2 || GetSizeLogical() < wds::Mi)) { creditRemaining(); return {}; }
+    if (auto cached = CHashCache::Lookup(this, hashSizeLimit, sampleCount); !cached.empty())
+    {
+        creditRemaining();
+        return cached;
+    }
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
     const bool useXxHash = hashAlgorithm == HASH_XXHASH;
@@ -1450,26 +1456,44 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     if (sampled && totalBytesHashed != bytesToHash) iReadResult = HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
 
     // Complete the hashing process and check on errors.
+    std::vector<BYTE> result;
     if (useXxHash)
     {
         if (FAILED(iReadResult)) { creditRemaining(); return {}; }
         XXH64_canonical_t canonical;
         XXH64_canonicalFromHash(&canonical, XXH3_64bits_digest(xxHasher));
-        return { canonical.digest, canonical.digest + sizeof(canonical.digest) };
+        result.assign(canonical.digest, canonical.digest + sizeof(canonical.digest));
     }
-
-    // Always finish the hash even after a read failure to reset the reusable handle.
-    if (const NTSTATUS iFinishResult = BCryptFinishHash(hashHandle,
-        hashBuffer.data(), static_cast<ULONG>(hashBuffer.size()), 0);
-        iFinishResult != 0 || FAILED(iReadResult) || iHashResult != 0)
+    else
     {
-        creditRemaining();
-        return {};
+        // Always finish the hash even after a read failure to reset the reusable handle.
+        if (const NTSTATUS iFinishResult = BCryptFinishHash(hashHandle,
+            hashBuffer.data(), static_cast<ULONG>(hashBuffer.size()), 0);
+            iFinishResult != 0 || FAILED(iReadResult) || iHashResult != 0)
+        {
+            creditRemaining();
+            return {};
+        }
+
+        // Truncate the digest (up to 16 bytes) to the width needed for duplicate checks.
+        const auto ReducedHashInBytes = std::min<size_t>(16, hashBuffer.size());
+        result.assign(hashBuffer.begin(), hashBuffer.begin() + ReducedHashInBytes);
     }
 
-    // Truncate the digest (up to 16 bytes) to the width needed for duplicate checks.
-    const auto ReducedHashInBytes = std::min<size_t>(16, hashBuffer.size());
-    return { hashBuffer.begin(), hashBuffer.begin() + ReducedHashInBytes };
+    if (!result.empty() && !IsTypeOrFlag(ITF_MTP))
+    {
+        BY_HANDLE_FILE_INFORMATION afterInfo{};
+        if (GetFileInformationByHandle(hFile, &afterInfo))
+        {
+            const ULONGLONG afterSize = (static_cast<ULONGLONG>(afterInfo.nFileSizeHigh) << 32) | afterInfo.nFileSizeLow;
+            if (afterSize == GetSizeLogical() &&
+                std::bit_cast<ULONGLONG>(afterInfo.ftLastWriteTime) == std::bit_cast<ULONGLONG>(GetLastChange()))
+            {
+                CHashCache::Store(this, hashSizeLimit, sampleCount, result);
+            }
+        }
+    }
+    return result;
 }
 
 // -----------------------------------------------------------------------------
