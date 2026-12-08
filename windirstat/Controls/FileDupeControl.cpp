@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "ItemDupe.h"
 #include "FileTreeView.h"
+#include "HashCache.h"
 
 CFileDupeControl::CFileDupeControl() : CTreeListControl(COptions::DupeViewColumnOrder.Ptr(), COptions::DupeViewColumnWidths.Ptr(), COptions::DupeViewColumnVisibility.Ptr(), LF_DUPELIST, false)
 {
@@ -211,6 +212,7 @@ void CFileDupeControl::AfterDeleteAllItems()
 {
     // Snapshot the mode before new scan workers start.
     m_sampleLargeFiles = COptions::SampleLargeFiles;
+    CHashCache::AdvanceScanEpoch();
 
     // Reset duplicate warning
     m_showCloudWarningOnThisScan = COptions::ShowDupeDetectionCloudLinksWarning;

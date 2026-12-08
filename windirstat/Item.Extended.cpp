@@ -8,6 +8,7 @@
 #include "Item.h"
 #include "FinderBasic.h"
 #include "FinderWsl.h"
+#include "HashCache.h"
 #include "FileDupeControl.h"
 
 static constexpr wchar_t AsciiLower(const wchar_t value) noexcept
@@ -1179,6 +1180,7 @@ void CItem::DoHardlinkAdjustment()
 std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const bool sampled)
 {
     if (IsTypeOrFlag(ITF_REMOTE)) return {};
+    if (auto cached = CHashCache::Lookup(this, hashSizeLimit, sampled); !cached.empty()) return cached;
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
     const bool useXxHash = hashAlgorithm == HASH_XXHASH;
@@ -1289,28 +1291,46 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     if (sampled && totalBytesHashed != bytesToHash) iReadResult = HRESULT_FROM_WIN32(ERROR_HANDLE_EOF);
 
     // Complete the hashing process and check on errors.
+    std::vector<BYTE> result;
     if (useXxHash)
     {
         if (FAILED(iReadResult)) return {};
         XXH64_canonical_t canonical;
         XXH64_canonicalFromHash(&canonical, XXH3_64bits_digest(xxHasher));
-        return { canonical.digest, canonical.digest + sizeof(canonical.digest) };
+        result.assign(canonical.digest, canonical.digest + sizeof(canonical.digest));
     }
-
-    // BCryptFinishHash must run even after a read failure
-    // so the reusable hash handle is reset for the next call.
-    if (const NTSTATUS iFinishResult = BCryptFinishHash(hashHandle,
-        hashBuffer.data(), static_cast<ULONG>(hashBuffer.size()), 0);
-        iFinishResult != 0 || FAILED(iReadResult) || iHashResult != 0)
+    else
     {
-        return {};
+        // BCryptFinishHash must run even after a read failure
+        // so the reusable hash handle is reset for the next call.
+        if (const NTSTATUS iFinishResult = BCryptFinishHash(hashHandle,
+            hashBuffer.data(), static_cast<ULONG>(hashBuffer.size()), 0);
+            iFinishResult != 0 || FAILED(iReadResult) || iHashResult != 0)
+        {
+            return {};
+        }
+
+        // We reduce the size of the stored hash since the level of uniqueness required
+        // is unnecessary for simple dupe checking. This is preferred to just using a simpler
+        // hash alg since SHA512 is FIPS compliant on Windows and more performant than SHA256.
+        const auto ReducedHashInBytes = std::min<size_t>(16, hashBuffer.size());
+        result.assign(hashBuffer.begin(), hashBuffer.begin() + ReducedHashInBytes);
     }
 
-    // We reduce the size of the stored hash since the level of uniqueness required
-    // is unnecessary for simple dupe checking. This is preferred to just using a simpler
-    // hash alg since SHA512 is FIPS compliant on Windows and more performant than SHA256.
-    const auto ReducedHashInBytes = std::min<size_t>(16, hashBuffer.size());
-    return { hashBuffer.begin(), hashBuffer.begin() + ReducedHashInBytes };
+    if (!result.empty() && !IsTypeOrFlag(ITF_MTP))
+    {
+        BY_HANDLE_FILE_INFORMATION afterInfo{};
+        if (GetFileInformationByHandle(hFile, &afterInfo))
+        {
+            const ULONGLONG afterSize = (static_cast<ULONGLONG>(afterInfo.nFileSizeHigh) << 32) | afterInfo.nFileSizeLow;
+            if (afterSize == GetSizeLogical() &&
+                std::bit_cast<ULONGLONG>(afterInfo.ftLastWriteTime) == std::bit_cast<ULONGLONG>(GetLastChange()))
+            {
+                CHashCache::Store(this, hashSizeLimit, sampled, result);
+            }
+        }
+    }
+    return result;
 }
 
 // --- Private Helpers ---

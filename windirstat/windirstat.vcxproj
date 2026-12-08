@@ -181,6 +181,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="Dialogs\MessageBoxDlg.h" />
     <ClInclude Include="Dialogs\ProgressDlg.h" />
     <ClInclude Include="Filtering.h" />
+    <ClInclude Include="HashCache.h" />
     <ClInclude Include="HelpersInterface.h" />
     <ClInclude Include="HelpersTasks.h" />
     <ClInclude Include="..\contrib\xxhash\xxhash.h" />
@@ -294,6 +295,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="RecoveryFat.cpp" />
     <ClCompile Include="RecoveryNtfs.cpp" />
     <ClCompile Include="RecoveryShared.cpp" />
+    <ClCompile Include="HashCache.cpp" />
     <ClCompile Include="HelpersTasks.cpp">
     </ClCompile>
     <ClCompile Include="..\contrib\xxhash\xxhash.c">

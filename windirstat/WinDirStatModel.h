@@ -118,7 +118,7 @@ public:
     void UnlinkRoot();
     bool UserDefinedCleanupWorksForItem(USERDEFINEDCLEANUP* udc, const CItem* item) const;
     void RunUserDefinedCleanup(size_t index);
-    void StartScanningEngine(std::vector<CItem*> items);
+    void StartScanningEngine(std::vector<CItem*> items, bool bypassHashCache = false);
     enum StopReason : uint8_t { Default, Stop, Abort };
     void StopScanningEngine(StopReason stopReason = Stop);
     void RefreshItem(const std::vector<CItem*>& item) const;

@@ -312,6 +312,8 @@ protected:
     void OnUpdateToolsRecovery(CCmdUI* pCmdUI) const;
     void OnToolsTab(UINT commandId) const;
     void OnUpdateToolsTab(CCmdUI* pCmdUI) const;
+    void OnToolsHashCache(UINT commandId);
+    void OnUpdateToolsHashCache(CCmdUI* pCmdUI) const;
     void UpdateToolsMenu(MenuRef menu) const;
     void OnViewWindowLayout();
     void OnConfigure();
@@ -454,6 +456,8 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Update<&OnUpdateToolsTab>(ID_TOOLS_PERMISSIONS),
         Route::Command<&OnToolsTab>(ID_TOOLS_STORAGE_ANALYTICS),
         Route::Update<&OnUpdateToolsTab>(ID_TOOLS_STORAGE_ANALYTICS),
+        Route::Command<&OnToolsHashCache>(ID_TOOLS_HASH_CACHE_ENABLE, ID_TOOLS_HASH_CACHE_CLEAR),
+        Route::Update<&OnUpdateToolsHashCache>(ID_TOOLS_HASH_CACHE_ENABLE, ID_TOOLS_HASH_CACHE_CLEAR),
         Route::Command<&OnViewWindowLayout>(ID_VIEW_WINDOW_LAYOUT),
     };
     return entries;

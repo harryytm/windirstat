@@ -15,6 +15,7 @@
 #include "ExtensionView.h"
 #include "ProgressDlg.h"
 #include "RecoveryDlg.h"
+#include "HashCache.h"
 
 static const int UdcMenuTag = 0;
 
@@ -1093,6 +1094,60 @@ void CMainFrame::OnUpdateToolsTab(CCmdUI* pCmdUI) const
     const bool visible = m_fileTabbedView->IsTabVisible(ToolTabForCommand(pCmdUI->m_nID));
     pCmdUI->SetCheck(visible);
     pCmdUI->Enable(visible || CWinDirStatModel::Get()->IsScanSettled());
+}
+
+void CMainFrame::OnToolsHashCache(const UINT commandId)
+{
+    static_assert(ID_TOOLS_HASH_CACHE_ENABLE + 1 == ID_TOOLS_HASH_CACHE_OPTIMIZE &&
+        ID_TOOLS_HASH_CACHE_OPTIMIZE + 1 == ID_TOOLS_HASH_CACHE_CLEAR);
+
+    if (commandId == ID_TOOLS_HASH_CACHE_ENABLE)
+    {
+        COptions::CacheFileHashes = !COptions::CacheFileHashes;
+        return;
+    }
+
+    if (commandId == ID_TOOLS_HASH_CACHE_CLEAR)
+    {
+        const bool cleared = CHashCache::Clear();
+        ShowMessageBox(*this,
+            Localization::Lookup(cleared ? IDS_HASH_CACHE_CLEARED : IDS_HASH_CACHE_CLEAR_FAILED),
+            wds::strWinDirStat, cleared ? (MB_ICONINFORMATION | MB_OK) : (MB_ICONERROR | MB_OK));
+        return;
+    }
+
+    const CHashCache::OptimizeResult result = CHashCache::Optimize();
+    if (!result.succeeded)
+    {
+        ShowMessageBox(*this, Localization::Lookup(IDS_HASH_CACHE_OPTIMIZE_FAILED), wds::strWinDirStat, MB_ICONERROR | MB_OK);
+        return;
+    }
+
+    const double usagePct = result.capacity > 0
+        ? (static_cast<double>(result.kept) * 100.0 / static_cast<double>(result.capacity))
+        : 0.0;
+    const std::wstring summary = Localization::Format(
+        IDS_HASH_CACHE_OPTIMIZE_SUMMARY,
+        FormatCount(result.kept),
+        std::format(L"{:.1f}", usagePct),
+        FormatCount(result.droppedCorrupt),
+        FormatCount(result.droppedStale),
+        FormatBytes(result.oldBytes),
+        FormatBytes(result.newBytes),
+        FormatBytes(result.allocatedBytes));
+    ShowMessageBox(*this, summary, wds::strWinDirStat, MB_ICONINFORMATION | MB_OK);
+}
+
+void CMainFrame::OnUpdateToolsHashCache(CCmdUI* pCmdUI) const
+{
+    if (pCmdUI->m_nID == ID_TOOLS_HASH_CACHE_ENABLE)
+    {
+        pCmdUI->SetCheck(COptions::CacheFileHashes);
+        pCmdUI->Enable(true);
+        return;
+    }
+
+    pCmdUI->Enable(!CWinDirStatModel::Get()->IsScanRunning());
 }
 
 void CMainFrame::OnViewWindowLayout()

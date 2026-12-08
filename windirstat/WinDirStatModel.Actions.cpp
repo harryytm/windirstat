@@ -18,6 +18,7 @@
 #include "SearchDlg.h"
 #include "ProgressDlg.h"
 #include "Filtering.h"
+#include "HashCache.h"
 
 static std::optional<std::wstring> ChooseReportPath(const CDialog::FilePickerMode mode)
 {
@@ -301,7 +302,7 @@ void CWinDirStatModel::OnRefreshSelected()
     // Optimize refresh selected when done on root item
     const auto& selected = GetAllSelected();
     if (selected.size() == 1 && selected.front() == GetRootItem() && !SearchListHasFocus()) OnRefreshAll();
-    else RefreshItem(selected);
+    else StartScanningEngine(selected, true);
 }
 
 void CWinDirStatModel::OnRefreshAll()
@@ -1070,11 +1071,12 @@ void CWinDirStatModel::OnContextMenuExplore(const UINT nID)
     contextMenu->InvokeCommand(reinterpret_cast<LPCMINVOKECOMMANDINFO>(&info));
 }
 
-void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
+void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool bypassHashCache)
 {
     // Stop any previous executions; a request to open virtual disks belongs to this scan alone
     CWaitCursor wc;
     StopScanningEngine();
+    CHashCache::SetBypassLookup(bypassHashCache);
     auto requestedWslDisks = std::exchange(m_requestedWslDisks, {});
 
     // Watcher entries are detached snapshots; refresh the matching scan item or its nearest scanned ancestor.

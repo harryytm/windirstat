@@ -161,6 +161,8 @@ public:
         L"AutomaticallyResizeColumns", true, CheckboxBind(IDC_COLUMN_AUTOSIZE) };
     inline static Setting<bool> AutomaticallyResizeColumnsShrink{ OptionsGeneral,
         L"AutomaticallyResizeColumnsShrink", false };
+    inline static Setting<bool> CacheFileHashes{ OptionsGeneral, L"CacheFileHashes", true };
+    inline static Setting<bool> CacheFileHashesAlwaysStore{ OptionsGeneral, L"CacheFileHashesAlwaysStore", false };
     inline static Setting<bool> ExcludeJunctions{ OptionsGeneral,
         L"ExcludeJunctions", true, CheckboxBind(IDC_EXCLUDE_JUNCTIONS) };
     inline static Setting<bool> ExcludeSymbolicLinksDirectory{ OptionsGeneral,
