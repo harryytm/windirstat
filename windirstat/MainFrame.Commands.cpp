@@ -1133,8 +1133,7 @@ void CMainFrame::OnToolsHashCache(const UINT commandId)
         FormatCount(result.droppedCorrupt),
         FormatCount(result.droppedStale),
         FormatBytes(result.oldBytes),
-        FormatBytes(result.newBytes),
-        FormatBytes(result.allocatedBytes));
+        FormatBytes(result.newBytes));
     ShowMessageBox(*this, summary, wds::strWinDirStat, MB_ICONINFORMATION | MB_OK);
 }
 

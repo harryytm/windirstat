@@ -249,9 +249,6 @@ namespace
             FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE || !handle.IsValid()) return false;
 
-        DWORD returned = 0;
-        DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
-
         CacheHeader h = initialHeader;
         StampHeader(h);
         if (!SetFileLength(handle, (1ull + h.bucketCount) * PageSize) ||
@@ -731,11 +728,6 @@ CHashCache::OptimizeResult CHashCache::Optimize()
     EnsureOpenLocked(s);
     result.capacity = static_cast<uint64_t>(targetBuckets) * SlotsPerBucket;
     result.newBytes = (1ull + targetBuckets) * PageSize;
-    DWORD high = 0;
-    const DWORD low = GetCompressedFileSizeW(path.c_str(), &high);
-    result.allocatedBytes = (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
-        ? (static_cast<uint64_t>(high) << 32) | low
-        : result.newBytes;
     result.succeeded = true;
     return result;
 }

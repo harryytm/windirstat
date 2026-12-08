@@ -21,7 +21,6 @@ public:
         uint64_t droppedStale = 0;
         uint64_t oldBytes = 0;
         uint64_t newBytes = 0;
-        uint64_t allocatedBytes = 0;
         bool succeeded = false;
     };
 
