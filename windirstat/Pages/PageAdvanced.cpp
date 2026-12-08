@@ -17,8 +17,8 @@ void CPageAdvanced::InitializePage()
     // Populate fixed choices in their persisted selection order.
     for (int threads = 1; threads <= MAX_SCANNING_THREADS; ++threads)
         GetDlgItem(IDC_COMBO_THREADS).SendMessage(CB_ADDSTRING, 0, std::to_wstring(threads).c_str());
-    for (const auto algorithm : { L"MD5", L"SHA1", L"SHA256", L"SHA384", L"SHA512", L"xxHash" })
-        GetDlgItem(IDC_HASH_ALGORITHM).SendMessage(CB_ADDSTRING, 0, algorithm);
+    for (const auto algorithm : COptions::FileHashAlgorithms)
+        GetDlgItem(IDC_HASH_ALGORITHM).SendMessage(CB_ADDSTRING, 0, algorithm.data());
 
     if (m_priorityCombo.SubclassDlgItem(IDC_PROCESS_PRIORITY, this))
         for (const auto& priority : SplitString(Localization::Lookup(IDS_PRIORITY_LEVELS), L','))

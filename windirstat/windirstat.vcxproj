@@ -225,6 +225,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="Options.h" />
     <ClInclude Include="Pages\PageAdvanced.h" />
+    <ClInclude Include="Pages\PageAdvancedPrototype.h" />
     <ClInclude Include="Pages\PageCleanups.h" />
     <ClInclude Include="Pages\PageGeneral.h" />
     <ClInclude Include="Pages\PageFileTree.h" />
@@ -323,6 +324,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Options.cpp">
     </ClCompile>
     <ClCompile Include="Pages\PageAdvanced.cpp" />
+    <ClCompile Include="Pages\PageAdvancedPrototype.cpp" />
     <ClCompile Include="Pages\PageCleanups.cpp">
     </ClCompile>
     <ClCompile Include="Pages\PageFiltering.cpp" />
