@@ -304,7 +304,26 @@ bool CItem::MutateHiddenChildren(const std::function<void()>& mutation) const
     if (IsTypeOrFlag(IT_DRIVE, IT_MYCOMPUTER) && CMainFrame::Get() != nullptr) return false;
     std::shared_lock lock(CTreeListControl::s_viewStateMutex);
     if (CTreeListControl::s_viewStates.contains(this)) return false;
-    mutation();
+
+    // Serialize concurrent worker mutations (e.g., Flush + SetDone) on the same hidden folder.
+    struct LockPool
+    {
+        std::array<SRWLOCK, 64> locks{};
+        LockPool() { for (SRWLOCK& l : locks) InitializeSRWLock(&l); }
+    };
+    static LockPool pool;
+    SRWLOCK& itemLock = pool.locks[(reinterpret_cast<std::uintptr_t>(this) >> 6) & (pool.locks.size() - 1)];
+    AcquireSRWLockExclusive(&itemLock);
+    try
+    {
+        mutation();
+    }
+    catch (...)
+    {
+        ReleaseSRWLockExclusive(&itemLock);
+        throw;
+    }
+    ReleaseSRWLockExclusive(&itemLock);
     return true;
 }
 
