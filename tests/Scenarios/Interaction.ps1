@@ -1776,6 +1776,58 @@ function Test-CloudSelectionKeyboard {
     Wait-Until { -not [TestDesktop]::IsWindow($picker) } 'Escape closes the connection list' | Out-Null
 }
 
+function Test-ListStretchAndScrollReset {
+    param($Context, $Case)
+    foreach ($index in 0..39) {
+        [void](New-TestFile (Join-Path $Context.Fixture ("dir-{0:D2}\item.bin" -f $index)) 4096)
+    }
+    $app = Start-TestApp @($Context.Fixture) -Hidden -Settings @{ Options = @{ ShowFileTypes = 0 } }
+    [TestDesktop]::Position($app.Window, 20, 20, 1200, 480)
+    $list = Get-AppListWithRow $app 'dir-00' 'The hidden tree exposes its scanned folders'
+    $header = [TestDesktop]::Message($list, 0x101F) # LVM_GETHEADER
+    $measure = {
+        $cols = [TestDesktop]::Message($header, 0x1200).ToInt32() # HDM_GETITEMCOUNT
+        $total = 0
+        for ($col = 0; $col -lt $cols; ++$col) {
+            $total += [TestDesktop]::Message($list, 0x101D, $col).ToInt32() # LVM_GETCOLUMNWIDTH
+        }
+        $client = [TestDesktop]::ClientRectangle($list)
+        [pscustomobject]@{
+            Col0   = [TestDesktop]::Message($list, 0x101D, 0).ToInt32()
+            Total  = $total
+            Client = $client[2] - $client[0]
+        }
+    }
+
+    $initial = Wait-Until {
+        $m = & $measure
+        if ($m.Client -gt 0 -and $m.Total -eq $m.Client) { $m }
+    } 'Stretch column fills the initial list client width'
+
+    [TestDesktop]::Position($app.Window, 20, 20, 1380, 480)
+    $widened = Wait-Until {
+        $m = & $measure
+        if ($m.Col0 -gt $initial.Col0 -and $m.Total -eq $m.Client) { $m }
+    } 'Stretch column expands to match the widened window'
+
+    $count = [TestDesktop]::Message($list, 0x1004).ToInt32() # LVM_GETITEMCOUNT
+    Assert-True ($count -ge 40) 'The tree contains enough rows to scroll past row 0'
+    [void][TestDesktop]::Message($list, 0x1013, $count - 1, 0) # LVM_ENSUREVISIBLE
+    Wait-Until { [TestDesktop]::Message($list, 0x1027).ToInt32() -gt 0 } 'Row 0 scrolls out of view' | Out-Null
+
+    Invoke-AppCommand $app 'ID_REFRESH_ALL' -Wait
+    $topAfterRefresh = [TestDesktop]::Message($list, 0x1027).ToInt32() # LVM_GETTOPINDEX
+    Assert-Equal $topAfterRefresh 0 'Full refresh while scrolled down resets row 0 to the top'
+    Assert-True ([TestDesktop]::Message($list, 0x1004).ToInt32() -ge 40) 'Full refresh repopulates the tree'
+
+    $unsnappedWidth = $widened.Col0 + 120
+    [void][TestDesktop]::Message($list, 0x101E, 0, $unsnappedWidth) # LVM_SETCOLUMNWIDTH
+    [TestDesktop]::Position($app.Window, 20, 20, 1240, 480)
+    Wait-Until { (& $measure).Client -lt $widened.Client } 'Narrowing the window updates list client width' -StableMilliseconds 150 | Out-Null
+    Assert-Equal ([TestDesktop]::Message($list, 0x101D, 0).ToInt32()) $unsnappedWidth `
+        'Manually widening column 0 past the viewport unsnaps it across window resizes'
+}
+
 Register-Scenario interaction.target-history Interaction 'The local picker restores the last folder and its scan options' `
     Test-LocalTargetHistory -Tags Desktop,Persistence -Requires Windows,Desktop
 Register-Scenario interaction.cloud-selection.100 Interaction 'Local and cloud pickers preserve separate choices and sizes' `
@@ -1810,6 +1862,9 @@ Register-Scenario interaction.settings-roundtrip Interaction `
 Register-Scenario interaction.settings-reset-cancel Interaction `
     'Reset All Preferences asks for confirmation defaulting to No and keeps settings when cancelled' `
     Test-ResetPreferencesCancel -Tags Desktop,Persistence -Requires Windows,Desktop
+Register-Scenario interaction.list-stretch-scroll Interaction `
+    'Stretch columns follow pane resizes, unsnap when widened, and keep row 0 at top across full refresh' `
+    Test-ListStretchAndScrollReset -Tags External -Requires Windows,NativeLists
 Register-Scenario interaction.settings-transaction Interaction `
     'Cross-page validation applies display settings atomically and persists them' `
     Test-SettingsTransaction -Tags Desktop,Persistence -Requires Windows,Desktop

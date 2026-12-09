@@ -334,12 +334,14 @@ void CWdsListControl::OnColumnsInserted(
     // Force the list control to register a new row height
     // This is necessary for controls embedded in a dialog resource.
     SetRowHeight(m_rowHeight);
+    SetStretchColumn(0, ScaleForDpi(120), ScaleForDpi(16));
 }
 
 void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPercent)
 {
     if (oldPercent == newPercent) return;
 
+    const ScopedRedrawPause listPause(this);
     for (int& width : m_defaultColumnWidths) width = MulDiv(width, newPercent, oldPercent);
     for (const int column : std::views::iota(0, m_columnCount))
     {
@@ -347,9 +349,10 @@ void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPerce
         if (width <= 0) continue;
 
         const int scaledWidth = MulDiv(width, newPercent, oldPercent);
-        SetColumnWidth(column, scaledWidth);
+        SetColumnWidthKeepSnap(column, scaledWidth, false);
         if (std::cmp_less(column, m_columnWidths->size())) (*m_columnWidths)[column] = scaledWidth;
     }
+    FitStretchColumn();
 }
 
 void CWdsListControl::SysColorChanged()
@@ -761,13 +764,15 @@ void CWdsListControl::ApplyColumnVisibility(const int column)
 
     const int persistedWidth = column < static_cast<int>(m_columnWidths->size()) ? (*m_columnWidths)[column] : 0;
     const int width = visible ? (persistedWidth > 0 ? persistedWidth : m_defaultColumnWidths[column]) : 0;
-    SetColumnWidth(column, width);
+    SetColumnWidthKeepSnap(column, width, false);
 
     if (!visible && hasColumnInfo)
     {
         columnInfo.fmt |= LVCFMT_FIXED_WIDTH;
         SetColumn(column, &columnInfo);
     }
+
+    FitStretchColumn();
 }
 
 void CWdsListControl::SetColumnVisible(const int subitem, const bool visible, const bool force)

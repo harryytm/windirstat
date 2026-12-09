@@ -1866,6 +1866,12 @@ bool CSelectCloudDlg::OnInitDialog()
         m_recent.InsertColumn(static_cast<int>(index), label);
     }
 
+    const int available = m_recent.GetClientRect().Width();
+    m_recent.SetColumnWidth(0, available * 42 / 100);
+    m_recent.SetColumnWidth(1, available * 20 / 100);
+    m_recent.SetColumnWidth(2, available - available * 42 / 100 - available * 20 / 100);
+    m_recent.SetStretchColumn(0, ScaleForDpi(100), ScaleForDpi(16));
+
     // Size the picker actions to their translated captions.
     CClientDC dc(this);
     const GdiObjectSelection font(&dc, GetDlgItem(IDC_REMOTE_NEW).GetFont());
@@ -2030,10 +2036,6 @@ void CSelectCloudDlg::OnSize(const UINT type, const int width, const int height)
 {
     if (!m_initialized) return;
     CLayoutDialog::OnSize(type, width, height);
-    const int available = m_recent.GetClientRect().Width() - ScaleForDpi(4);
-    m_recent.SetColumnWidth(0, available * 42 / 100);
-    m_recent.SetColumnWidth(1, available * 20 / 100);
-    m_recent.SetColumnWidth(2, available - available * 42 / 100 - available * 20 / 100);
 }
 
 void CSelectCloudDlg::SavePersistentAttributes() const
