@@ -210,6 +210,10 @@ public:
 class CListCtrl : public MessageTarget<CListCtrl, CWnd>
 {
 public:
+    void SetStretchColumn(int column, int minWidth = 0, int snapThreshold = 0);
+    void FitStretchColumn(int clientWidthOverride = 0);
+    void SetColumnWidthKeepSnap(int column, int width, bool refit = true);
+    bool IsStretchSnapped() const { return m_stretchColumn >= 0 && m_snapped; }
     bool IsDragSelecting() const { return m_dragAnchor >= 0; }
     bool BeginDragSelect(int row, UINT nFlags, bool toggleMode = false);
     void EndDragSelect();
@@ -302,6 +306,10 @@ public:
 
 protected:
     void ExcludeFromSelection(int row);
+    MessageResult OnNotify(WPARAM wParam, LPARAM lParam) override;
+    LRESULT OnWindowPosChanging(WPARAM wParam, LPARAM lParam);
+    LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
+    void OnFitStretch();
     void OnLButtonDown(UINT nFlags, CPoint point);
     void OnMouseMove(UINT nFlags, CPoint point);
     void OnLButtonUp(UINT, CPoint);
@@ -311,24 +319,36 @@ protected:
     void OnDestroy();
 
 private:
+    void ScheduleFitStretch(bool force = false);
     struct DragMetrics { int top; int bottom; int rowHeight; };
     DragMetrics GetDragMetrics() const;
     void UpdateDragSelect(CPoint point);
     void SyncDragScrollTimer(int delta);
     static int DragAutoScrollDelta(int y, int top, int bottom, int rowHeight);
 
+    static constexpr UINT WmFitStretch = WM_APP + 0x73;
     static constexpr UINT_PTR DragScrollTimerId = 0x74;
     int m_dragAnchor = -1;
     int m_dragCurrent = -1;
     bool m_dragAdditive = false;
     bool m_dragInvert = false;
     bool m_dragScrollTimer = false;
+    int m_stretchColumn = -1;
+    int m_minStretchWidth = 0;
+    int m_snapThreshold = 0;
+    int m_lastFitClientWidth = 0;
+    int m_pendingSnapColumn = -1;
+    int m_pendingSnapWidth = 0;
+    bool m_snapped = true;
+    bool m_fittingColumns = false;
+    bool m_fitPending = false;
     std::unordered_map<int, bool> m_dragSavedState;
     std::vector<int> m_dragExcludedRows;
 };
 
-class CDarkHeaderListCtrl final : public CListCtrl
+class CDarkHeaderListCtrl : public CListCtrl
 {
+protected:
     MessageResult OnNotify(WPARAM wParam, LPARAM lParam) override;
 };
 
