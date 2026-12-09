@@ -238,7 +238,8 @@ CWdsListControl::CWdsListControl(std::vector<int>* columnOrder, std::vector<int>
 // This method MUST be called before the Control is shown.
 void CWdsListControl::OnColumnsInserted(
     const std::initializer_list<int> requiredColumns,
-    const std::initializer_list<int> defaultHiddenColumns)
+    const std::initializer_list<int> defaultHiddenColumns,
+    const int stretchColumn)
 {
     // Cache the column count
     m_columnCount = GetHeader().GetItemCount();
@@ -289,6 +290,9 @@ void CWdsListControl::OnColumnsInserted(
 
     // Force the list control to register a new row height for dialog-resource controls.
     SetRowHeight(m_rowHeight);
+    m_preferredStretchColumn = stretchColumn;
+    const int activeStretch = stretchColumn > 0 && IsColumnVisible(ColumnToSubItem(stretchColumn)) ? stretchColumn : 0;
+    SetStretchColumn(activeStretch, ScaleForDpi(120), ScaleForDpi(8));
     if (!IsWindow(m_toolTip.Handle()) && m_toolTip.Create(this))
     {
         m_toolTip.AddTool(this, HoverToolTipId, CRect(), LPSTR_TEXTCALLBACKW, TTF_SUBCLASS | TTF_TRANSPARENT);
@@ -301,6 +305,7 @@ void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPerce
 {
     if (oldPercent == newPercent) return;
 
+    const ScopedRedrawPause listPause(this);
     for (int& width : m_defaultColumnWidths) width = MulDiv(width, newPercent, oldPercent);
     for (const int column : std::views::iota(0, m_columnCount))
     {
@@ -308,9 +313,10 @@ void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPerce
         if (width <= 0) continue;
 
         const int scaledWidth = MulDiv(width, newPercent, oldPercent);
-        SetColumnWidth(column, scaledWidth);
+        SetColumnWidthKeepSnap(column, scaledWidth, false);
         if (std::cmp_less(column, m_columnWidths->size())) (*m_columnWidths)[column] = scaledWidth;
     }
+    FitStretchColumn();
     ClearHoverToolTip();
 }
 
@@ -723,13 +729,21 @@ void CWdsListControl::ApplyColumnVisibility(const int column)
 
     const int persistedWidth = column < static_cast<int>(m_columnWidths->size()) ? (*m_columnWidths)[column] : 0;
     const int width = visible ? (persistedWidth > 0 ? persistedWidth : m_defaultColumnWidths[column]) : 0;
-    SetColumnWidth(column, width);
+    SetColumnWidthKeepSnap(column, width, false);
 
     if (!visible && hasColumnInfo)
     {
         columnInfo.fmt |= LVCFMT_FIXED_WIDTH;
         SetColumn(column, &columnInfo);
     }
+
+    if (m_preferredStretchColumn > 0 && column == m_preferredStretchColumn)
+    {
+        SetStretchColumn(visible ? m_preferredStretchColumn : 0, ScaleForDpi(120), ScaleForDpi(8));
+        return;
+    }
+
+    FitStretchColumn();
 }
 
 void CWdsListControl::SetColumnVisible(const int subitem, const bool visible, const bool force)
