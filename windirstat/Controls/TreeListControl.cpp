@@ -302,8 +302,10 @@ void CTreeListControl::ExpandPathToItem(const CTreeListItem* item)
         parent = index;
     }
 
+    AutoResizeProportionColumn(nullptr, {}, true);
     const int targetIndex = FindTreeItem(paths[0]);
-    if (targetIndex == -1 || !COptions::AutomaticallyResizeColumns) return;
+    if (targetIndex != -1) EnsureItemVisible(GetItem(targetIndex));
+    if (targetIndex == -1 || !COptions::AutomaticallyResizeColumns || IsStretchSnapped()) return;
 
     auto* targetItem = GetItem(targetIndex);
     const int w = GetSubItemWidth(targetItem, 0);
@@ -313,7 +315,7 @@ void CTreeListControl::ExpandPathToItem(const CTreeListItem* item)
     }
     if (GetColumnWidth(0) < w + 5)
     {
-        SetColumnWidth(0, w + 5);
+        SetColumnWidthKeepSnap(0, w + 5, false);
     }
 }
 
@@ -370,7 +372,7 @@ bool CTreeListControl::DeleteItem(const int i)
     }
 
     auto* parent = item->GetTreeListParent();
-    m_expandedWidths.erase(item);
+    bool shrink = m_expandedWidths.erase(item) > 0;
     item->SetExpanded(false);
     item->SetVisible(this, false);
     const bool deleted = CWdsListControl::DeleteItem(i);
@@ -381,11 +383,12 @@ bool CTreeListControl::DeleteItem(const int i)
         SetSelectionMark(target);
     }
     if (COptions::AutomaticallyResizeColumns && COptions::AutomaticallyResizeColumnsShrink &&
-        parent != nullptr && m_expandedWidths.contains(parent))
+        !IsStretchSnapped() && parent != nullptr && m_expandedWidths.contains(parent))
     {
         m_expandedWidths[parent] = MeasureExpandedWidth(parent);
+        shrink = true;
     }
-    AutoShrinkColumn();
+    if (shrink) AutoShrinkColumn();
     return deleted;
 }
 
@@ -573,7 +576,14 @@ int CTreeListControl::MeasureExpandedWidth(CTreeListItem* parent)
 
 void CTreeListControl::RefreshColumnWidth()
 {
-    if (!IsWindow(m_hWnd) || !COptions::AutomaticallyResizeColumns || m_expandedWidths.empty()) return;
+    if (!IsWindow(m_hWnd)) return;
+    AutoResizeProportionColumn(nullptr, {}, true);
+    if (IsStretchSnapped())
+    {
+        FitStretchColumn();
+        return;
+    }
+    if (!COptions::AutomaticallyResizeColumns || m_expandedWidths.empty()) return;
 
     int maxWidth = 0;
     for (auto& [expandedItem, expandedWidth] : m_expandedWidths)
@@ -588,13 +598,13 @@ void CTreeListControl::RefreshColumnWidth()
     if (COptions::AutomaticallyResizeColumnsShrink) AutoShrinkColumn();
     else if (constexpr int padding = 3; maxWidth > 0 && GetColumnWidth(0) < maxWidth + padding)
     {
-        SetColumnWidth(0, maxWidth + padding);
+        SetColumnWidthKeepSnap(0, maxWidth + padding, false);
     }
 }
 
 void CTreeListControl::AutoShrinkColumn()
 {
-    if (!COptions::AutomaticallyResizeColumns || !COptions::AutomaticallyResizeColumnsShrink) return;
+    if (!COptions::AutomaticallyResizeColumns || !COptions::AutomaticallyResizeColumnsShrink || IsStretchSnapped()) return;
 
     int width = m_defaultColumnWidths.empty() ? ScaleForDpi(100) : m_defaultColumnWidths[0];
     for (const auto& [expandedItem, expandedWidth] : m_expandedWidths)
@@ -603,7 +613,7 @@ void CTreeListControl::AutoShrinkColumn()
     }
 
     constexpr int padding = 3;
-    if (GetColumnWidth(0) != width + padding) SetColumnWidth(0, width + padding);
+    if (GetColumnWidth(0) != width + padding) SetColumnWidthKeepSnap(0, width + padding, false);
 }
 
 void CTreeListControl::AutoResizeProportionColumn(const CTreeListItem* contextItem, const std::vector<CWdsListItem*>& children, const bool checkShrink)
@@ -631,9 +641,9 @@ void CTreeListControl::AutoResizeProportionColumn(const CTreeListItem* contextIt
     }
 
     const int targetWidth = CItem::GetSizeProportionWidth() + 30 + maxIndent * ScaleForDpi(COptions::SizeProportionIndent);
-    if (checkShrink ? GetColumnWidth(colIndex) != targetWidth : GetColumnWidth(colIndex) < targetWidth)
+    if ((checkShrink && COptions::AutomaticallyResizeColumnsShrink) ? GetColumnWidth(colIndex) != targetWidth : GetColumnWidth(colIndex) < targetWidth)
     {
-        SetColumnWidth(colIndex, targetWidth);
+        SetColumnWidthKeepSnap(colIndex, targetWidth);
     }
 }
 
@@ -645,15 +655,16 @@ void CTreeListControl::CollapseItem(const int i)
     CWaitCursor wc;
     const int parentIndent = item->GetIndent();
     int descendants = 0;
+    bool hadWidth = false;
     for (int k = i + 1, count = GetItemCount(); k < count; ++k)
     {
         CTreeListItem* child = GetItem(k);
         if (child->GetIndent() <= parentIndent) break;
-        m_expandedWidths.erase(child);
+        hadWidth |= m_expandedWidths.erase(child) > 0;
         child->SetVisible(this, false);
         descendants++;
     }
-    m_expandedWidths.erase(item);
+    hadWidth |= m_expandedWidths.erase(item) > 0;
 
     // Move focus to the parent before removing a focused descendant.
     if (descendants > 0)
@@ -664,7 +675,7 @@ void CTreeListControl::CollapseItem(const int i)
     }
     item->SetExpanded(false);
     RedrawItems(i, i);
-    AutoShrinkColumn();
+    if (hadWidth) AutoShrinkColumn();
     AutoResizeProportionColumn(nullptr, {}, true);
 }
 
@@ -696,31 +707,29 @@ void CTreeListControl::ExpandItem(const int i, const bool scroll)
 
     CWaitCursor wc;
 
-    CClientDC dc(this);
-    GdiObjectSelection sofont(&dc, GetFont());
-
-    // Bound the cost of measuring wide directories by sampling the first few children.
-    constexpr int sampleLimit = 50;
-    const bool resize = scroll && COptions::AutomaticallyResizeColumns;
-    int maxwidth = resize ? GetSubItemWidth(item, 0, &dc) : 0;
     std::vector<CWdsListItem*> children = GetTreeChildren(item);
-    for (const auto [c, child] : std::views::enumerate(children))
+    for (auto* child : children)
     {
         static_cast<CTreeListItem*>(child)->SetVisible(this, true);
-
-        if (resize && c < sampleLimit)
-        {
-            maxwidth = std::max(maxwidth, GetSubItemWidth(child, 0, &dc));
-        }
     }
 
-    if (resize)
+    if (COptions::AutomaticallyResizeColumns && scroll && !IsStretchSnapped())
     {
+        CClientDC dc(this);
+        GdiObjectSelection sofont(&dc, GetFont());
+        int maxwidth = GetSubItemWidth(item, 0, &dc);
+        for (const auto [c, child] : std::views::enumerate(children))
+        {
+            // Limit text measurement to the first 50 rows for large folders.
+            if (c >= 50) break;
+            maxwidth = std::max(maxwidth, GetSubItemWidth(child, 0, &dc));
+        }
+
         m_expandedWidths[item] = maxwidth;
         if (GetColumnWidth(0) < maxwidth)
         {
             constexpr int padding = 3;
-            SetColumnWidth(0, maxwidth + padding);
+            SetColumnWidthKeepSnap(0, maxwidth + padding, false);
         }
     }
 
@@ -915,6 +924,7 @@ void CTreeListControl::OnItemsRemoved(const std::unordered_set<const CTreeListIt
     const CTreeListItem* focusParent = nullptr;
     const CTreeListItem* focusAfterDelete = nullptr;
     std::unordered_set<CTreeListItem*> affectedParents;
+    bool hadWidth = false;
     int removedIndent = -1;
 
     // Visible descendants follow their parent, so whole branches can be detached in one pass.
@@ -940,7 +950,7 @@ void CTreeListControl::OnItemsRemoved(const std::unordered_set<const CTreeListIt
         {
             affectedParents.insert(parent);
         }
-        m_expandedWidths.erase(item);
+        hadWidth |= m_expandedWidths.erase(item) > 0;
         item->SetVisible(this, false);
         return true;
     });
@@ -951,14 +961,14 @@ void CTreeListControl::OnItemsRemoved(const std::unordered_set<const CTreeListIt
         SetItemState(target, LVIS_FOCUSED, LVIS_FOCUSED);
         SetSelectionMark(target);
     }
-    if (COptions::AutomaticallyResizeColumns && COptions::AutomaticallyResizeColumnsShrink)
+    if (COptions::AutomaticallyResizeColumns && COptions::AutomaticallyResizeColumnsShrink && !IsStretchSnapped())
     {
         for (auto* parent : affectedParents)
         {
             if (m_expandedWidths.contains(parent)) m_expandedWidths[parent] = MeasureExpandedWidth(parent);
         }
     }
-    AutoShrinkColumn();
+    if (hadWidth || !affectedParents.empty()) AutoShrinkColumn();
 }
 
 void CTreeListControl::OnRemovingAllChildren(const CTreeListItem* parent)

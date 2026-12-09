@@ -159,7 +159,7 @@ void CExtensionListControl::Initialize()
 
     SetSorting(COL_EXT_BYTES, GetAscendingDefault(COL_EXT_BYTES));
 
-    OnColumnsInserted();
+    OnColumnsInserted({}, {}, COL_EXT_DESCRIPTION);
 }
 
 void CExtensionListControl::SetExtensionData(const CExtensionData* ed)
