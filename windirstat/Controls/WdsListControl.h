@@ -68,7 +68,7 @@ class CWdsListControl : public MessageTarget<CWdsListControl, CListCtrl>
 public:
     CWdsListControl(std::vector<int>* columnOrder, std::vector<int>* columnWidths, std::vector<int>* columnVisibility);
     ~CWdsListControl() override = default;
-    void OnColumnsInserted(std::initializer_list<int> requiredColumns = {}, std::initializer_list<int> defaultHiddenColumns = {});
+    void OnColumnsInserted(std::initializer_list<int> requiredColumns = {}, std::initializer_list<int> defaultHiddenColumns = {}, int stretchColumn = 0);
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     virtual void SysColorChanged();
     void OnAppearanceChanged() override { SysColorChanged(); }
@@ -163,6 +163,7 @@ protected:
     std::vector<int> m_requiredColumns;
     SSorting m_sorting;
     int m_indicatedColumn = -1;
+    int m_preferredStretchColumn = 0;
 
     // Selection change batching
     static constexpr DWORD WM_SELECTION_CHANGED = WM_APP + 1;
