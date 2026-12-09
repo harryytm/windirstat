@@ -9,7 +9,7 @@
 #include "pch.h"
 #include "WinDirStatPane.h"
 
-enum class FileTab { Tree, Largest, Duplicates, Search, Watcher, Permissions, StorageAnalytics };
+enum class FileTab { Tree, Largest, Duplicates, Search, Watcher, Permissions, StorageAnalytics, HashMonitor };
 
 class CFileTabbedView final : public MessageTarget<CFileTabbedView, CWinDirStatPane>
 {
