@@ -11,8 +11,11 @@
 // -----------------------------------------------------------------------------
 std::span<const RouteEntry> CListCtrl::Routes()
 {
-    static constexpr RouteEntry routes[] =
+    static constexpr std::array routes
     {
+        Route::Window<&OnSize>(WM_SIZE),
+        Route::Window<&OnWindowPosChanged>(WM_WINDOWPOSCHANGED),
+        Route::Window<&OnFitStretch>(WmFitStretch),
         Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
         Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
         Route::Window<&OnLButtonUp>(WM_LBUTTONUP),
@@ -222,15 +225,262 @@ void CListCtrl::OnDestroy()
     CallDefaultHandler();
 }
 
+void CListCtrl::SetStretchColumn(const int column, const int minWidth, const int snapThreshold)
+{
+    m_stretchColumn = column;
+    m_minStretchWidth = std::max(0, minWidth);
+    m_snapThreshold = std::max(0, snapThreshold);
+    m_snapped = true;
+    m_pendingSnapColumn = -1;
+    if (m_stretchColumn >= 0) FitStretchColumn();
+}
+
+void CListCtrl::SetColumnWidthKeepSnap(const int column, const int width, const bool refit)
+{
+    if (Handle() == nullptr) return;
+    const int oldWidth = GetColumnWidth(column);
+    if (oldWidth == width) return;
+
+    if (!refit || !m_snapped || m_stretchColumn < 0 || column == m_stretchColumn)
+    {
+        const ScopedValue guard(m_fittingColumns, true);
+        SetColumnWidth(column, width);
+        return;
+    }
+
+    const ScopedRedrawPause listPause(this);
+    const auto header = GetHeader();
+    if (header.Handle() != nullptr) header.SetRedraw(false);
+    {
+        const ScopedValue guard(m_fittingColumns, true);
+        // Shrink the stretch column before widening another column so SB_HORZ never flashes.
+        if (width > oldWidth && m_stretchColumn < header.GetItemCount())
+        {
+            SetColumnWidth(m_stretchColumn, std::max(m_minStretchWidth, GetColumnWidth(m_stretchColumn) - (width - oldWidth)));
+        }
+        SetColumnWidth(column, width);
+    }
+    FitStretchColumn();
+    if (header.Handle() != nullptr)
+    {
+        header.SetRedraw(true);
+        header.Invalidate(false);
+    }
+}
+
+void CListCtrl::FitStretchColumn()
+{
+    if (!m_snapped || m_stretchColumn < 0 || m_fittingColumns || Handle() == nullptr) return;
+    const int count = GetHeader().GetItemCount();
+    const int clientWidth = GetClientRect().Width();
+    if (m_stretchColumn >= count || clientWidth <= 0) return;
+
+    m_lastFitClientWidth = clientWidth;
+    const ScopedValue guard(m_fittingColumns, true);
+
+    auto sumOtherWidth = [&]
+    {
+        int total = 0;
+        for (int col = 0; col < count; ++col)
+        {
+            if (col != m_stretchColumn) total += GetColumnWidth(col);
+        }
+        return total;
+    };
+
+    int otherWidth = sumOtherWidth();
+    if (m_snapThreshold == 0)
+    {
+        const int maxOtherWidth = std::max(0, clientWidth - m_minStretchWidth);
+        if (otherWidth > maxOtherWidth)
+        {
+            const int clampCol = m_stretchColumn > 0 ? m_stretchColumn - 1 : 1;
+            if (clampCol < count)
+            {
+                const int adjusted = std::max(0, GetColumnWidth(clampCol) - (otherWidth - maxOtherWidth));
+                if (GetColumnWidth(clampCol) != adjusted) SetColumnWidth(clampCol, adjusted);
+                otherWidth = sumOtherWidth();
+            }
+        }
+    }
+
+    const int target = std::max(m_minStretchWidth, clientWidth - otherWidth);
+    if (GetColumnWidth(m_stretchColumn) != target) SetColumnWidth(m_stretchColumn, target);
+}
+
+void CListCtrl::ScheduleFitStretch(const bool force)
+{
+    // Defer column resize out of WM_SIZE so LVM_SETCOLUMNWIDTH never re-enters LVM_SETITEMCOUNT.
+    if ((!force && !m_snapped) || m_stretchColumn < 0 || m_fittingColumns || m_fitPending || Handle() == nullptr) return;
+    m_fitPending = true;
+    ::PostMessageW(Handle(), WmFitStretch, 0, 0);
+}
+
+void CListCtrl::OnFitStretch()
+{
+    m_fitPending = false;
+    const int col = std::exchange(m_pendingSnapColumn, -1);
+    if (col >= 0 && Handle() != nullptr && !m_fittingColumns && col < GetHeader().GetItemCount())
+    {
+        const ScopedValue guard(m_fittingColumns, true);
+        SetColumnWidth(col, m_pendingSnapWidth);
+        m_snapped = true;
+        m_lastFitClientWidth = GetClientRect().Width();
+        return;
+    }
+    FitStretchColumn();
+}
+
+void CListCtrl::OnSize(UINT, int, int)
+{
+    CallDefaultHandler();
+    ScheduleFitStretch();
+}
+
+LRESULT CListCtrl::OnWindowPosChanged(WPARAM, LPARAM)
+{
+    const LRESULT result = CallDefaultHandler();
+    if (Handle() != nullptr && GetClientRect().Width() != m_lastFitClientWidth) ScheduleFitStretch();
+    return result;
+}
+
+MessageResult CListCtrl::OnNotify(const WPARAM wParam, const LPARAM lParam)
+{
+    const auto header = reinterpret_cast<NMHDR*>(lParam);
+    if (header == nullptr || header->hwndFrom != GetHeader().Handle() ||
+        m_stretchColumn < 0 || m_fittingColumns ||
+        (header->code != HDN_ITEMCHANGINGW && header->code != HDN_ITEMCHANGEDW &&
+         header->code != HDN_ENDTRACKW && header->code != HDN_DIVIDERDBLCLICKW))
+    {
+        return CWnd::OnNotify(wParam, lParam);
+    }
+
+    const int count = GetHeader().GetItemCount();
+    const auto* nmh = reinterpret_cast<NMHEADERW*>(header);
+    if (header->code == HDN_DIVIDERDBLCLICKW && m_snapped &&
+        nmh->iItem >= 0 && nmh->iItem < count && nmh->iItem != m_stretchColumn)
+    {
+        const ScopedRedrawPause listPause(this);
+        const auto headerCtrl = GetHeader();
+        if (headerCtrl.Handle() != nullptr) headerCtrl.SetRedraw(false);
+        MessageResult result{};
+        {
+            const ScopedValue guard(m_fittingColumns, true);
+            result = CWnd::OnNotify(wParam, lParam);
+            if (!result) result = CallDefaultHandler();
+        }
+        FitStretchColumn();
+        if (headerCtrl.Handle() != nullptr)
+        {
+            headerCtrl.SetRedraw(true);
+            headerCtrl.Invalidate(false);
+        }
+        return result;
+    }
+    const bool hasWidth = count >= 2 && nmh->pitem != nullptr && (nmh->pitem->mask & HDI_WIDTH) != 0;
+
+    auto totalColumnWidth = [&](const int overrideCol = -1, const int overrideWidth = 0)
+    {
+        int total = 0;
+        for (int col = 0; col < count; ++col) total += (col == overrideCol) ? overrideWidth : GetColumnWidth(col);
+        return total;
+    };
+
+    if (m_snapThreshold == 0 && hasWidth)
+    {
+        if (header->code == HDN_ITEMCHANGINGW)
+        {
+            if (nmh->iItem == m_stretchColumn && m_stretchColumn == count - 1) return 1;
+            if (nmh->iItem >= 0 && nmh->iItem < count && nmh->iItem != m_stretchColumn)
+            {
+                int otherNonStretch = 0;
+                for (int col = 0; col < count; ++col)
+                {
+                    if (col != m_stretchColumn && col != nmh->iItem) otherNonStretch += GetColumnWidth(col);
+                }
+                const int maxWidth = std::max(0, GetClientRect().Width() - otherNonStretch - m_minStretchWidth);
+                if (nmh->pitem->cxy > maxWidth && GetColumnWidth(nmh->iItem) >= maxWidth) return 1;
+            }
+        }
+        else if (header->code == HDN_ITEMCHANGEDW && nmh->iItem >= 0 && nmh->iItem < count && nmh->iItem != m_stretchColumn)
+        {
+            const MessageResult result = CWnd::OnNotify(wParam, lParam);
+            FitStretchColumn();
+            return result;
+        }
+    }
+    else if (m_snapThreshold > 0 && count >= 2)
+    {
+        if (header->code == HDN_ITEMCHANGINGW && hasWidth &&
+            nmh->iItem >= 0 && nmh->iItem < count && GetColumnWidth(nmh->iItem) > 0)
+        {
+            const int clientWidth = GetClientRect().Width();
+            const int proposedTotal = totalColumnWidth(nmh->iItem, nmh->pitem->cxy);
+            const int delta = clientWidth - proposedTotal;
+            if (clientWidth > 0 && std::abs(delta) <= m_snapThreshold)
+            {
+                const int snappedWidth = std::max(0, nmh->pitem->cxy + delta);
+                if (GetColumnWidth(nmh->iItem) != snappedWidth)
+                {
+                    const ScopedValue guard(m_fittingColumns, true);
+                    SetColumnWidth(nmh->iItem, snappedWidth);
+                    m_snapped = true;
+                    m_lastFitClientWidth = clientWidth;
+                }
+                return 1;
+            }
+        }
+        if (header->code == HDN_ENDTRACKW)
+        {
+            const MessageResult result = CWnd::OnNotify(wParam, lParam);
+            if (nmh->iItem >= 0 && nmh->iItem < count)
+            {
+                const int colWidth = hasWidth ? nmh->pitem->cxy : GetColumnWidth(nmh->iItem);
+                const int clientWidth = GetClientRect().Width();
+                const int proposedTotal = totalColumnWidth(nmh->iItem, colWidth);
+                const int delta = clientWidth - proposedTotal;
+                if (clientWidth > 0 && std::abs(delta) <= m_snapThreshold)
+                {
+                    m_pendingSnapColumn = nmh->iItem;
+                    m_pendingSnapWidth = std::max(0, colWidth + delta);
+                    ScheduleFitStretch(true);
+                }
+                else
+                {
+                    m_pendingSnapColumn = -1;
+                    m_snapped = (clientWidth > 0 && proposedTotal == clientWidth);
+                }
+            }
+            return result;
+        }
+        if (header->code == HDN_ITEMCHANGEDW && hasWidth)
+        {
+            const MessageResult result = CWnd::OnNotify(wParam, lParam);
+            if (m_pendingSnapColumn < 0)
+            {
+                const int clientWidth = GetClientRect().Width();
+                m_snapped = (clientWidth > 0 && totalColumnWidth() == clientWidth);
+            }
+            return result;
+        }
+    }
+
+    return CWnd::OnNotify(wParam, lParam);
+}
+
 MessageResult CDarkHeaderListCtrl::OnNotify(const WPARAM wParam, const LPARAM lParam)
 {
-    // Native headers need the dialog's text color in dark mode.
     const auto header = reinterpret_cast<NMHDR*>(lParam);
-    if (!header || header->code != NM_CUSTOMDRAW || header->hwndFrom != GetHeader().Handle() ||
-        !DarkMode::IsDarkModeActive()) return CListCtrl::OnNotify(wParam, lParam);
-    const auto draw = reinterpret_cast<NMCUSTOMDRAW*>(header);
-    if (draw->dwDrawStage == CDDS_ITEMPREPAINT) ::SetTextColor(draw->hdc, DarkMode::SystemColor(COLOR_BTNTEXT));
-    return draw->dwDrawStage == CDDS_PREPAINT ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+    if (header != nullptr && header->hwndFrom == GetHeader().Handle() &&
+        header->code == NM_CUSTOMDRAW && DarkMode::IsDarkModeActive())
+    {
+        // Native headers need the dialog's text color in dark mode.
+        const auto draw = reinterpret_cast<NMCUSTOMDRAW*>(header);
+        if (draw->dwDrawStage == CDDS_ITEMPREPAINT) ::SetTextColor(draw->hdc, DarkMode::SystemColor(COLOR_BTNTEXT));
+        return draw->dwDrawStage == CDDS_PREPAINT ? CDRF_NOTIFYITEMDRAW : CDRF_DODEFAULT;
+    }
+
+    return CListCtrl::OnNotify(wParam, lParam);
 }
 
 void CSplitterWnd::DrawBackground(CDC& dc, const CRect& rect) const

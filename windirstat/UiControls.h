@@ -295,6 +295,10 @@ struct RowDragSelect
 class CListCtrl : public MessageTarget<CListCtrl, CWnd>
 {
 public:
+    void SetStretchColumn(int column, int minWidth = 0, int snapThreshold = 0);
+    void FitStretchColumn();
+    void SetColumnWidthKeepSnap(int column, int width, bool refit = true);
+    bool IsStretchSnapped() const { return m_stretchColumn >= 0 && m_snapped; }
     bool IsDragSelecting() const { return m_dragSelect.IsTracking(); }
     bool BeginDragSelect(int row, UINT nFlags, bool toggleMode = false);
     void EndDragSelect();
@@ -382,6 +386,10 @@ public:
     int GetNextSelectedIndex(const int index) const { return GetNextItem(index, LVNI_SELECTED); }
 
 protected:
+    MessageResult OnNotify(WPARAM wParam, LPARAM lParam) override;
+    void OnSize(UINT nType, int cx, int cy);
+    LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
+    void OnFitStretch();
     void OnLButtonDown(UINT nFlags, CPoint point);
     void OnMouseMove(UINT nFlags, CPoint point);
     void OnLButtonUp(UINT, CPoint);
@@ -391,17 +399,29 @@ protected:
     void OnDestroy();
 
 private:
+    void ScheduleFitStretch(bool force = false);
+    void UpdateDragSelect(CPoint point);
     struct DragMetrics { int top; int bottom; int rowHeight; };
     DragMetrics GetDragMetrics() const;
-    void UpdateDragSelect(CPoint point);
 
+    static constexpr UINT WmFitStretch = WM_APP + 0x73;
     static constexpr UINT_PTR DragScrollTimerId = 0x74;
+    int m_stretchColumn = -1;
+    int m_minStretchWidth = 0;
+    int m_snapThreshold = 0;
+    int m_lastFitClientWidth = 0;
+    int m_pendingSnapColumn = -1;
+    int m_pendingSnapWidth = 0;
+    bool m_snapped = true;
+    bool m_fittingColumns = false;
+    bool m_fitPending = false;
     RowDragSelect m_dragSelect;
     std::unordered_map<int, bool> m_dragSavedState;
 };
 
-class CDarkHeaderListCtrl final : public CListCtrl
+class CDarkHeaderListCtrl : public CListCtrl
 {
+protected:
     MessageResult OnNotify(WPARAM wParam, LPARAM lParam) override;
 };
 
