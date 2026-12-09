@@ -1181,6 +1181,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
 {
     if (IsTypeOrFlag(ITF_REMOTE)) return {};
     if (auto cached = CHashCache::Lookup(this, hashSizeLimit, sampled); !cached.empty()) return cached;
+    const CHashCache::ScopedHashActivity hashActivity(this, hashSizeLimit, sampled);
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
     const bool useXxHash = hashAlgorithm == HASH_XXHASH;

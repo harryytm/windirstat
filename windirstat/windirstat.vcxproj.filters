@@ -223,6 +223,9 @@
     <ClInclude Include="Dialogs\RecoveryDlg.h">
       <Filter>Header Files\User Interface\Dialogs</Filter>
     </ClInclude>
+    <ClInclude Include="Views\HashMonitorView.h">
+      <Filter>Header Files\User Interface\Views</Filter>
+    </ClInclude>
     <ClInclude Include="Controls\FileSearchControl.h">
       <Filter>Header Files\User Interface\Controls</Filter>
     </ClInclude>
@@ -503,6 +506,9 @@
     </ClCompile>
     <ClCompile Include="Dialogs\RecoveryDlg.cpp">
       <Filter>Source Files\User Interface\Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="Views\HashMonitorView.cpp">
+      <Filter>Source Files\User Interface\Views</Filter>
     </ClCompile>
     <ClCompile Include="Controls\FileSearchControl.cpp">
       <Filter>Source Files\User Interface\Controls</Filter>

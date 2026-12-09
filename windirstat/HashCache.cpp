@@ -74,6 +74,8 @@ namespace
         bool persistentFileId = false;
     };
 
+    std::atomic<bool> g_stateAlive{ false };
+
     struct CacheState
     {
         std::shared_mutex tableMutex;
@@ -86,9 +88,19 @@ namespace
         std::mutex volumeMutex;
         std::unordered_map<const CItem*, VolumeInfo> volumes;
 
+        std::mutex activityMutex;
+        std::unordered_map<DWORD, CHashCache::ThreadActivity> threads;
+        uint64_t totalDiskHashes = 0;
+        uint64_t totalCacheHits = 0;
+
         CacheState()
         {
             for (SRWLOCK& lock : bucketLocks) InitializeSRWLock(&lock);
+            g_stateAlive.store(true, std::memory_order_release);
+        }
+        ~CacheState()
+        {
+            g_stateAlive.store(false, std::memory_order_release);
         }
     };
 
@@ -96,6 +108,30 @@ namespace
     {
         static CacheState instance;
         return instance;
+    }
+
+    void RegisterThreadExitHook(const DWORD tid)
+    {
+        struct ExitHook
+        {
+            DWORD threadId = 0;
+            ~ExitHook()
+            {
+                if (threadId == 0 || !g_stateAlive.load(std::memory_order_acquire)) return;
+                CacheState& s = State();
+                std::scoped_lock activityLock(s.activityMutex);
+                if (const auto it = s.threads.find(threadId); it != s.threads.end())
+                {
+                    it->second.active = false;
+                    it->second.exited = true;
+                    it->second.status = L"Exited";
+                    it->second.filePath.clear();
+                    it->second.fileSize = 0;
+                }
+            }
+        };
+        thread_local ExitHook hook;
+        hook.threadId = tid;
     }
 
     struct ScopedSrwExclusive
@@ -493,6 +529,14 @@ namespace
         if (targetIdx == SlotsPerBucket) targetIdx = oldestIdx;
         bucket[targetIdx] = entry;
     }
+
+    std::wstring_view StageLabel(const ULONGLONG hashSizeLimit, const bool sampled) noexcept
+    {
+        if (sampled) return L"Sampled";
+        if (hashSizeLimit <= 64ull * wds::Ki) return L"64 KiB";
+        if (hashSizeLimit <= wds::Mi) return L"1 MiB";
+        return L"Full";
+    }
 }
 
 std::vector<BYTE> CHashCache::Lookup(const CItem* item, const ULONGLONG hashSizeLimit, const bool sampled)
@@ -534,6 +578,18 @@ std::vector<BYTE> CHashCache::Lookup(const CItem* item, const ULONGLONG hashSize
             slot.lastSeenDay = today;
             StampSlot(slot);
             WriteBucket(s.file, bucketIdx, bucket);
+        }
+        {
+            const DWORD tid = GetCurrentThreadId();
+            RegisterThreadExitHook(tid);
+            std::scoped_lock activityLock(s.activityMutex);
+            ++s.totalCacheHits;
+            auto& entry = s.threads[tid];
+            entry.threadId = tid;
+            entry.exited = false;
+            ++entry.cacheHits;
+            entry.lastUpdate = std::chrono::steady_clock::now();
+            if (!entry.active) entry.status = std::format(L"Cache Hit ({})", StageLabel(hashSizeLimit, sampled));
         }
         return digest;
     }
@@ -619,6 +675,66 @@ void CHashCache::Store(const CItem* item, const ULONGLONG hashSizeLimit,
     }
 }
 
+CHashCache::ScopedHashActivity::ScopedHashActivity(
+    const CItem* item, const ULONGLONG hashSizeLimit, const bool sampled)
+{
+    if (item == nullptr) return;
+    m_threadId = GetCurrentThreadId();
+    RegisterThreadExitHook(m_threadId);
+    std::wstring path = item->GetPath();
+    const ULONGLONG fileSize = item->GetSizeLogical();
+
+    CacheState& s = State();
+    std::scoped_lock activityLock(s.activityMutex);
+    ++s.totalDiskHashes;
+    auto& entry = s.threads[m_threadId];
+    entry.threadId = m_threadId;
+    entry.active = true;
+    entry.exited = false;
+    entry.status = std::format(L"Hashing ({})", StageLabel(hashSizeLimit, sampled));
+    entry.filePath = std::move(path);
+    entry.fileSize = fileSize;
+    ++entry.diskHashes;
+}
+
+CHashCache::ScopedHashActivity::~ScopedHashActivity()
+{
+    if (m_threadId == 0) return;
+    CacheState& s = State();
+    std::scoped_lock activityLock(s.activityMutex);
+    if (const auto it = s.threads.find(m_threadId); it != s.threads.end())
+    {
+        it->second.active = false;
+        it->second.status = L"Idle";
+        it->second.filePath.clear();
+        it->second.fileSize = 0;
+    }
+}
+
+CHashCache::ActivitySnapshot CHashCache::GetActivitySnapshot()
+{
+    ActivitySnapshot snapshot;
+    const auto now = std::chrono::steady_clock::now();
+    CacheState& s = State();
+    {
+        std::scoped_lock activityLock(s.activityMutex);
+        snapshot.totalDiskHashes = s.totalDiskHashes;
+        snapshot.totalCacheHits = s.totalCacheHits;
+        snapshot.threads.reserve(s.threads.size());
+        for (const auto& entry : s.threads | std::views::values)
+        {
+            ThreadActivity copy = entry;
+            if (!copy.active && !copy.exited && (now - copy.lastUpdate) > std::chrono::milliseconds(500))
+            {
+                copy.status = L"Idle";
+            }
+            snapshot.threads.push_back(std::move(copy));
+        }
+    }
+    std::ranges::sort(snapshot.threads, std::less{}, &ThreadActivity::threadId);
+    return snapshot;
+}
+
 void CHashCache::SetBypassLookup(const bool bypass) noexcept
 {
     State().bypassLookup.store(bypass, std::memory_order_relaxed);
@@ -630,6 +746,12 @@ void CHashCache::AdvanceScanEpoch()
     {
         std::scoped_lock volLock(s.volumeMutex);
         s.volumes.clear();
+    }
+    {
+        std::scoped_lock activityLock(s.activityMutex);
+        s.threads.clear();
+        s.totalDiskHashes = 0;
+        s.totalCacheHits = 0;
     }
     if (!COptions::CacheFileHashes && !COptions::CacheFileHashesAlwaysStore) return;
 

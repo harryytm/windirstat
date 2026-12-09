@@ -207,6 +207,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="res\LangStrings.h" />
     <ClInclude Include="Dialogs\SearchDlg.h" />
     <ClInclude Include="Dialogs\RecoveryDlg.h" />
+    <ClInclude Include="Views\HashMonitorView.h" />
     <ClInclude Include="SmartPointer.h" />
     <ClInclude Include="Tracer.h" />
     <ClInclude Include="version.h" />
@@ -336,6 +337,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Property.cpp" />
     <ClCompile Include="Dialogs\SearchDlg.cpp" />
     <ClCompile Include="Dialogs\RecoveryDlg.cpp" />
+    <ClCompile Include="Views\HashMonitorView.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
     </ClCompile>

@@ -1099,11 +1099,20 @@ void CMainFrame::OnUpdateToolsTab(CCmdUI* pCmdUI) const
 void CMainFrame::OnToolsHashCache(const UINT commandId)
 {
     static_assert(ID_TOOLS_HASH_CACHE_ENABLE + 1 == ID_TOOLS_HASH_CACHE_OPTIMIZE &&
-        ID_TOOLS_HASH_CACHE_OPTIMIZE + 1 == ID_TOOLS_HASH_CACHE_CLEAR);
+        ID_TOOLS_HASH_CACHE_OPTIMIZE + 1 == ID_TOOLS_HASH_CACHE_CLEAR &&
+        ID_TOOLS_HASH_CACHE_CLEAR + 1 == ID_TOOLS_HASH_CACHE_MONITOR);
 
     if (commandId == ID_TOOLS_HASH_CACHE_ENABLE)
     {
         COptions::CacheFileHashes = !COptions::CacheFileHashes;
+        return;
+    }
+
+    if (commandId == ID_TOOLS_HASH_CACHE_MONITOR)
+    {
+        const bool visible = !GetFileTabbedView()->IsTabVisible(FileTab::HashMonitor);
+        GetFileTabbedView()->SetTabVisible(FileTab::HashMonitor, visible);
+        if (visible) GetFileTabbedView()->SetActiveTab(FileTab::HashMonitor);
         return;
     }
 
@@ -1142,6 +1151,13 @@ void CMainFrame::OnUpdateToolsHashCache(CCmdUI* pCmdUI) const
     if (pCmdUI->m_nID == ID_TOOLS_HASH_CACHE_ENABLE)
     {
         pCmdUI->SetCheck(COptions::CacheFileHashes);
+        pCmdUI->Enable(true);
+        return;
+    }
+
+    if (pCmdUI->m_nID == ID_TOOLS_HASH_CACHE_MONITOR)
+    {
+        pCmdUI->SetCheck(GetFileTabbedView()->IsTabVisible(FileTab::HashMonitor));
         pCmdUI->Enable(true);
         return;
     }
