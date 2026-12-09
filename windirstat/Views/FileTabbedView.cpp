@@ -8,6 +8,7 @@
 #include "FileTabbedView.h"
 #include "FileTreeView.h"
 #include "StorageAnalyticsView.h"
+#include "HashMonitorView.h"
 
 CFileTabbedView::~CFileTabbedView()
 {
@@ -35,7 +36,8 @@ int CFileTabbedView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
         !addPane(FileTab::Search, std::make_unique<CFileSearchView>(), IDS_SEARCH_RESULTS) ||
         !addPane(FileTab::Watcher, std::make_unique<CFileWatcherView>(), IDS_WATCHER) ||
         !addPane(FileTab::Permissions, std::make_unique<CFilePermsView>(), IDS_PERMISSIONS) ||
-        !addPane(FileTab::StorageAnalytics, std::make_unique<CStorageAnalyticsView>(), IDS_STORAGE_ANALYTICS))
+        !addPane(FileTab::StorageAnalytics, std::make_unique<CStorageAnalyticsView>(), IDS_STORAGE_ANALYTICS) ||
+        !addPane(FileTab::HashMonitor, std::make_unique<CHashMonitorView>(), IDS_HASH_MONITOR_TITLE))
         return -1;
 
     return 0;
@@ -102,6 +104,11 @@ LRESULT CFileTabbedView::OnChangeActiveTab(const WPARAM wp, LPARAM)
     {
         CMainFrame::Get()->SetWatcherToolBarButtons(wp == static_cast<WPARAM>(FileTab::Watcher));
         CMainFrame::Get()->SetDupeToolBarButtons(wp == static_cast<WPARAM>(FileTab::Duplicates));
+    }
+
+    if (auto* monitor = static_cast<CHashMonitorView*>(GetPane(FileTab::HashMonitor)))
+    {
+        monitor->SetMonitoringActive(wp == static_cast<WPARAM>(FileTab::HashMonitor));
     }
 
     // Route keyboard focus to the newly active tab's content when focus is
