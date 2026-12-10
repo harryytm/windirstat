@@ -21,13 +21,13 @@
 #define IDR_MAINFRAME                   116
 #define IDR_POPUP_MAP                   117
 #define IDR_POPUP_TREE                  118
-#define IDR_WSLSCAN_X64                 124
-#define IDR_WSLSCAN_ARM64               125
 #define IDD_S3_CONNECTION               119
 #define IDD_WEBDAV_CONNECTION           120
 #define IDD_AZURE_CONNECTION            121
 #define IDD_SELECTCLOUD                 122
 #define IDD_CLOUD_CONNECTION            123
+#define IDR_WSLSCAN_X64                 124
+#define IDR_WSLSCAN_ARM64               125
 #define IDC_ADD_CLEANUP                 1000
 #define IDC_ADD_FOLDER                  1001
 #define IDC_ASKFORCONFIRMATION          1002
@@ -83,7 +83,6 @@
 #define IDC_FILTER_BUTTON               1052
 #define IDC_FOLDER_HISTORY_COUNT        1053
 #define IDC_FULL_ROW_SELECTION          1054
-#define IDC_GROUPFILES                  1205
 #define IDC_HASH_ALGORITHM              1055
 #define IDC_HEIGHT                      1056
 #define IDC_HELPBUTTON                  1057
@@ -115,7 +114,6 @@
 #define IDC_PORTABLE_MODE               1083
 #define IDC_PREVIEW                     1084
 #define IDC_PROCESS_HARDLINKS           1085
-#define IDC_SCAN_WSL_DISKS              1204
 #define IDC_PROCESS_PRIORITY            1086
 #define IDC_PROGRESS_BAR                1087
 #define IDC_PROGRESS_MESSAGE            1088
@@ -229,6 +227,8 @@
 #define IDC_REMOTE_CHANGE               1201
 #define IDC_S3_TOKEN_TOGGLE             1202
 #define IDC_REMOTE_TARGET               1203
+#define IDC_SCAN_WSL_DISKS              1204
+#define IDC_GROUPFILES                  1205
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
 #define ID_CLEANUP_CREATE_HARDLINK      32770
@@ -283,7 +283,6 @@
 #define ID_SCAN_RESUME                  32819
 #define ID_SCAN_STOP                    32820
 #define ID_SCAN_SUSPEND                 32821
-#define ID_SCAN_WSL_DISK                32970
 #define ID_SEARCH                       32822
 #define ID_TOOLS_CHKDSK_BASE            32823
 #define ID_TOOLS_CHKDSK_DRIVE_B         32824
@@ -432,6 +431,7 @@
 #define ID_WATCHER_START                32967
 #define ID_WDS_CONTROL                  32968
 #define ID_FILE_SELECT_CLOUD            32969
+#define ID_SCAN_WSL_DISK                32970
 #define ID_VIEW_ZOOM_ANIMATION          32971
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
