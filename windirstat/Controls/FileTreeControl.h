@@ -29,7 +29,13 @@ protected:
     CItem* GatherFiles(CItem* folder, std::vector<CWdsListItem*>* others = nullptr);
     void RefreshFilesNodes();
     void DiscardHiddenFilesNodes();
-    CItem* HitTestHardlink(CPoint point) const;
+    CItem* HitTestHardlink(CPoint point) const
+    {
+        auto* const item = static_cast<CItem*>(HitTestSubitem(point, COL_SIZE_PHYSICAL));
+        return item != nullptr && item->IsTypeOrFlag(ITF_HARDLINK, IT_HLINKS_FILE) ? item : nullptr;
+    }
+    bool HasLinkAt(CPoint point) const override { return HitTestHardlink(point) != nullptr || CTreeListControl::HasLinkAt(point); }
+    int GetDuplicateLinkSubitem() const override { return COL_SIZE_LOGICAL; }
     HoverToolTip GetHoverToolTip(CPoint point) const override;
     void SelectFirstItemByType(ITEMTYPE itemType);
     inline static CFileTreeControl* m_singleton = nullptr;
@@ -44,7 +50,6 @@ public:
 protected:
     void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
     void OnLButtonDown(UINT nFlags, CPoint point);
-    bool OnSetCursor(WindowRef pWnd, UINT nHitTest, UINT message);
 };
 
 inline std::span<const RouteEntry> CFileTreeControl::Routes()
@@ -53,7 +58,6 @@ inline std::span<const RouteEntry> CFileTreeControl::Routes()
     {
         Route::Window<&OnKeyDown>(WM_KEYDOWN),
         Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
-        Route::Window<&OnSetCursor>(WM_SETCURSOR),
     };
     return entries;
 }

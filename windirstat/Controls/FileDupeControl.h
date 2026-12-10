@@ -21,6 +21,8 @@ public:
     void RemoveItems(std::span<CItem* const> items);
     void SortItems() override;
     void AfterDeleteAllItems() override;
+    size_t GetDuplicateCount(const CItem* item) const;
+    void SelectDuplicateItem(const CItem* item);
 
 private:
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
@@ -30,8 +32,10 @@ private:
     std::array<HashTracker, 3> m_hashTrackers;
     std::vector<std::pair<CItem*, size_t>> m_pendingHashes;
 
-    std::mutex m_nodeTrackerMutex;
+    mutable std::mutex m_nodeTrackerMutex;
     std::map<HashKey, CItemDupe*> m_nodeTracker;
+    std::unordered_map<const CItem*, CItemDupe*> m_itemToGroup;
+    std::unordered_map<CItemDupe*, size_t> m_groupCounts;
 
     SingleConsumerQueue<std::pair<CItemDupe*, CItemDupe*>> m_pendingListAdds;
 
