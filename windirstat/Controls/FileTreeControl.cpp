@@ -246,16 +246,6 @@ void CFileTreeControl::OnKeyDown(const UINT nChar, const UINT nRepCnt, const UIN
     CTreeListControl::OnKeyDown(nChar, nRepCnt, nFlags);
 }
 
-CItem* CFileTreeControl::HitTestHardlink(const CPoint point) const
-{
-    const int row = HitTest(point);
-    if (row < 0) return nullptr;
-    auto* item = static_cast<CItem*>(GetItem(row));
-    if (!item || !item->IsTypeOrFlag(ITF_HARDLINK, IT_HLINKS_FILE)) return nullptr;
-    const int column = SubItemToColumn(COL_SIZE_PHYSICAL);
-    return column >= 0 && GetWholeSubitemRect(row, column).Contains(point) ? item : nullptr;
-}
-
 void CFileTreeControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 {
     ClearPortionToolTip();
@@ -323,17 +313,4 @@ void CFileTreeControl::OnVScroll(UINT /*nSBCode*/, UINT /*nPos*/, WindowRef /*pS
 {
     ClearPortionToolTip();
     CallDefaultHandler();
-}
-
-bool CFileTreeControl::OnSetCursor(WindowRef /*pWnd*/, const UINT nHitTest, UINT /*message*/)
-{
-    if (nHitTest == HTCLIENT)
-    {
-        if (const auto point = GetClientCursorPos(); point && HitTestHardlink(*point))
-        {
-            SetCursor(LoadCursorW(nullptr, IDC_HAND));
-            return true;
-        }
-    }
-    return CallDefaultHandler() != 0;
 }

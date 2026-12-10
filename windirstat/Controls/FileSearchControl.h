@@ -43,6 +43,7 @@ public:
     void AfterDeleteAllItems() override;
 
 protected:
+    int GetDuplicateLinkSubitem() const override { return COL_ITEMSEARCH_SIZE_LOGICAL; }
 
     inline static CFileSearchControl* m_singleton = nullptr;
     CItemSearch* m_rootItem = nullptr;

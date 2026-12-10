@@ -117,6 +117,8 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
         for (auto* itemToAdd : { firstMatch, itemToHash })
         {
             if (itemToAdd == nullptr || !hashParentNode.emplace(itemToAdd).second) continue;
+            m_itemToGroup[itemToAdd] = dupeParent;
+            itemToAdd->SetFlag(ITF_DUPLICATE);
             m_pendingListAdds.push(std::make_pair(dupeParent, new CItemDupe(itemToAdd)));
         }
     }
@@ -204,24 +206,34 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items)
     // Clean up any empty visual nodes in the list
     const ScopedRedrawPause lock(this);
     std::unordered_set<const CTreeListItem*> removed;
-    for (auto nodeIter = m_nodeTracker.begin(); nodeIter != m_nodeTracker.end(); )
     {
-        auto& [dupeParentKey, dupeParent] = *nodeIter;
+        std::scoped_lock nodeLock(m_nodeTrackerMutex);
+        const auto clearDuplicate = [&](CItem* item)
+        {
+            item->SetFlag(ITF_DUPLICATE, true);
+            m_itemToGroup.erase(item);
+        };
+        std::ranges::for_each(removedItems, clearDuplicate);
+        for (auto nodeIter = m_nodeTracker.begin(); nodeIter != m_nodeTracker.end(); )
+        {
+            auto& [dupeParentKey, dupeParent] = *nodeIter;
 
-        // Remove from child tracker
-        auto& childItems = m_childTracker[dupeParent];
-        std::erase_if(childItems, [](CItem* child) { return !child->IsTypeOrFlag(ITHASH_MASK); });
-        if (childItems.size() <= 1)
-        {
-            removed.insert(dupeParent);
-            m_childTracker.erase(dupeParent);
-            nodeIter = m_nodeTracker.erase(nodeIter);
-        }
-        else
-        {
-            for (auto* child : dupeParent->GetChildren())
-                if (!childItems.contains(child->GetLinkedItem())) removed.insert(child);
-            ++nodeIter;
+            // Remove from child tracker
+            auto& childItems = m_childTracker[dupeParent];
+            std::erase_if(childItems, [](CItem* child) { return !child->IsTypeOrFlag(ITHASH_MASK); });
+            if (childItems.size() <= 1)
+            {
+                std::ranges::for_each(childItems, clearDuplicate);
+                removed.insert(dupeParent);
+                m_childTracker.erase(dupeParent);
+                nodeIter = m_nodeTracker.erase(nodeIter);
+            }
+            else
+            {
+                for (auto* child : dupeParent->GetChildren())
+                    if (!childItems.contains(child->GetLinkedItem())) removed.insert(child);
+                ++nodeIter;
+            }
         }
     }
 
@@ -246,10 +258,45 @@ void CFileDupeControl::AfterDeleteAllItems()
     m_pendingHashes.clear();
     m_sizeTracker.clear();
     m_childTracker.clear();
+    m_itemToGroup.clear();
 
     // Delete and recreate root item
     delete m_rootItem;
     m_rootItem = new CItemDupe();
     InsertItem(0, m_rootItem);
     m_rootItem->SetExpanded(true);
+}
+
+size_t CFileDupeControl::GetDuplicateCount(const CItem* item) const
+{
+    std::scoped_lock lock(m_nodeTrackerMutex);
+    const auto groupIt = m_itemToGroup.find(item);
+    if (groupIt == m_itemToGroup.end()) return 0;
+
+    const auto childIt = m_childTracker.find(groupIt->second);
+    return childIt != m_childTracker.end() ? childIt->second.size() : 0;
+}
+
+void CFileDupeControl::SelectDuplicateItem(const CItem* item)
+{
+    auto* const tabbedView = CMainFrame::Get()->GetFileTabbedView();
+    if (tabbedView == nullptr || !tabbedView->IsTabVisible(FileTab::Duplicates)) return;
+
+    CItemDupe* group = nullptr;
+    {
+        std::scoped_lock lock(m_nodeTrackerMutex);
+        if (const auto it = m_itemToGroup.find(item); it != m_itemToGroup.end()) group = it->second;
+    }
+    if (group == nullptr) return;
+
+    // Switching tabs flushes pending duplicate nodes via SortItems().
+    tabbedView->SetActiveTab(FileTab::Duplicates);
+
+    const auto& children = group->GetChildren();
+    const auto it = std::ranges::find(children, item, &CItemDupe::GetLinkedItem);
+    const CTreeListItem* target = it != children.end() ? *it : group;
+
+    ExpandPathToItem(target);
+    SelectItem(target, true, true, true);
+    SetFocus();
 }

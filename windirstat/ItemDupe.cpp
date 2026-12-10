@@ -33,6 +33,7 @@ std::wstring CItemDupe::GetText(const int subitem) const
     }
 
     // Individual file names
+    if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
     return GetLinkedText(subitem, columns);
 }
 

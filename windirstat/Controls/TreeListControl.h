@@ -15,8 +15,9 @@ class CTreeListItem;
 class CTreeListControl;
 class CItem;
 
-// Forward declaration for LOGICAL_FOCUS enum from MainFrame.h
+// Forward declaration for LOGICAL_FOCUS and ITEMTYPE enums
 enum LOGICAL_FOCUS : uint8_t;
+enum ITEMTYPE : std::uint32_t;
 
 //
 // VIEWSTATE. Data needed to display the item.
@@ -140,6 +141,10 @@ protected:
     void CollapseItem(int i);
     void ExpandItem(int i, bool scroll = true);
     void ToggleExpansion(int i);
+    virtual int GetDuplicateLinkSubitem() const { return -1; }
+    virtual bool HasLinkAt(CPoint point) const { return HitTestDuplicate(point) != nullptr; }
+    CItem* HitTestItemFlag(CPoint point, int subitem, ITEMTYPE flag) const;
+    CItem* HitTestDuplicate(CPoint point) const;
 
     //
     /////////////////////////////////////////////////////
@@ -166,6 +171,7 @@ protected:
     void OnLButtonDblClk(UINT nFlags, CPoint point);
     void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
     void OnSetFocus(WindowRef pOldWnd);
+    bool OnSetCursor(WindowRef pWnd, UINT nHitTest, UINT message);
     bool OnHeaderEndDrag(UINT, NMHDR* pNMHDR, LRESULT* pResult) const;
     LRESULT OnSelectionChanged(WPARAM wParam, LPARAM lParam) override;
 };
@@ -184,6 +190,7 @@ inline std::span<const RouteEntry> CTreeListControl::Routes()
         Route::Window<&OnKeyDown>(WM_KEYDOWN),
         Route::Window<&OnLButtonDblClk>(WM_LBUTTONDBLCLK),
         Route::Window<&OnSetFocus>(WM_SETFOCUS),
+        Route::Window<&OnSetCursor>(WM_SETCURSOR),
         Route::Notify<&OnHeaderEndDrag>(HDN_ENDDRAG, 0),
     };
     return entries;

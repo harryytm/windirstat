@@ -6,6 +6,7 @@
 
 #include "pch.h"
 #include "TreeListControl.h"
+#include "FileDupeControl.h"
 
 HICON CTreeListItem::GetIcon()
 {
@@ -456,12 +457,45 @@ void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
     {
         m_lButtonDownOnPlusMinusRect = true;
         ToggleExpansion(i);
+        return;
     }
-    else
+
+    m_lButtonDownOnPlusMinusRect = false;
+    CListCtrl::OnLButtonDown(nFlags, point);
+    if (CItem* dupe = HitTestDuplicate(point); dupe && CFileDupeControl::Get())
+        CFileDupeControl::Get()->SelectDuplicateItem(dupe);
+}
+
+CItem* CTreeListControl::HitTestItemFlag(const CPoint point, const int subitem, const ITEMTYPE flag) const
+{
+    const int row = HitTest(point);
+    if (row < 0) return nullptr;
+
+    auto* const treeItem = GetItem(row);
+    CItem* const item = treeItem != nullptr ? treeItem->GetLinkedItem() : nullptr;
+    if (item == nullptr || !item->IsTypeOrFlag(flag)) return nullptr;
+
+    const int column = SubItemToColumn(subitem);
+    return column >= 0 && GetWholeSubitemRect(row, column).Contains(point) ? item : nullptr;
+}
+
+CItem* CTreeListControl::HitTestDuplicate(const CPoint point) const
+{
+    const int subitem = GetDuplicateLinkSubitem();
+    if (subitem < 0 || !CWinDirStatModel::Get()->IsScanSettled()) return nullptr;
+    const auto* const tabbedView = CMainFrame::Get()->GetFileTabbedView();
+    if (tabbedView == nullptr || !tabbedView->IsTabVisible(FileTab::Duplicates)) return nullptr;
+    return HitTestItemFlag(point, subitem, ITF_DUPLICATE);
+}
+
+bool CTreeListControl::OnSetCursor(WindowRef /*pWnd*/, const UINT nHitTest, UINT /*message*/)
+{
+    if (const auto point = nHitTest == HTCLIENT ? GetClientCursorPos() : std::nullopt; point && HasLinkAt(*point))
     {
-        m_lButtonDownOnPlusMinusRect = false;
-        CListCtrl::OnLButtonDown(nFlags, point);
+        SetCursor(LoadCursorW(nullptr, IDC_HAND));
+        return true;
     }
+    return CallDefaultHandler() != 0;
 }
 
 void CTreeListControl::OnLButtonDblClk(UINT /*nFlags*/, CPoint /*point*/)
