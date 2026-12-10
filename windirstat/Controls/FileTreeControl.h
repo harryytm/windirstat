@@ -30,7 +30,13 @@ protected:
     CItem* GatherFiles(CItem* folder, std::vector<CWdsListItem*>* others = nullptr);
     void RefreshFilesNodes();
     void DiscardHiddenFilesNodes();
-    CItem* HitTestHardlink(CPoint point) const;
+    CItem* HitTestHardlink(CPoint point) const
+    {
+        auto* const item = static_cast<CItem*>(HitTestSubitem(point, COL_SIZE_PHYSICAL));
+        return item != nullptr && item->IsTypeOrFlag(ITF_HARDLINK, IT_HLINKS_FILE) ? item : nullptr;
+    }
+    bool HasLinkAt(CPoint point) const override { return HitTestHardlink(point) != nullptr || CTreeListControl::HasLinkAt(point); }
+    int GetDuplicateLinkSubitem() const override { return COL_SIZE_LOGICAL; }
     bool GetPortionToolTip(CPoint point, CRect& rect, std::wstring& text) const;
     void ClearPortionToolTip();
     void SelectFirstItemByType(ITEMTYPE itemType);
@@ -55,7 +61,6 @@ protected:
     void OnLButtonDown(UINT nFlags, CPoint point);
     void OnMouseMove(UINT nFlags, CPoint point);
     bool OnMouseWheel(UINT nFlags, short zDelta, CPoint point);
-    bool OnSetCursor(WindowRef pWnd, UINT nHitTest, UINT message);
     void OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
 };
 
@@ -68,7 +73,6 @@ inline std::span<const RouteEntry> CFileTreeControl::Routes()
         Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
         Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
         Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
-        Route::Window<&OnSetCursor>(WM_SETCURSOR),
         Route::Window<&OnScroll>(WM_VSCROLL),
         Route::Notify<&OnTtnGetDispInfo>(TTN_GETDISPINFOW, PortionToolTipId),
     };
