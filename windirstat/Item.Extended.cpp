@@ -185,7 +185,11 @@ std::wstring CItem::GetText(const int subitem) const
 
     case COL_SIZE_LOGICAL:
     {
-        return FormatBytes(GetSizeLogical());
+        const size_t dupes = IsTypeOrFlag(ITF_DUPLICATE) && CFileDupeControl::Get()
+            ? CFileDupeControl::Get()->GetDuplicateCount(this) : 0;
+        return dupes > 1
+            ? std::format(L"⧈\u2009{}\t{}", dupes, FormatBytes(GetSizeLogical()))
+            : FormatBytes(GetSizeLogical());
     }
 
     case COL_NAME:

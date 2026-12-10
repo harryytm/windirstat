@@ -21,7 +21,11 @@ std::wstring CItemDupe::GetText(const int subitem) const
     static std::wstring duplicates = Localization::Lookup(IDS_DUPLICATE_FILES);
     if (GetParent() == nullptr) return subitem == COL_ITEMDUP_NAME ? duplicates : std::wstring{};
 
-    if (m_item != nullptr) return GetLinkedText(subitem, columns);
+    if (m_item != nullptr)
+    {
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
+        return GetLinkedText(subitem, columns);
+    }
 
     // Hash groups display the combined sizes and file count.
     if (subitem == COL_ITEMDUP_NAME) return GetHashAndExtensions();
