@@ -269,8 +269,17 @@ public static class NativeListViewHelper
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
     private const uint LVM_FIRST = 0x1000;
     private const uint LVM_GETITEMCOUNT = LVM_FIRST + 4;
+    private const uint LVM_GETNEXTITEM = LVM_FIRST + 12;
+    private const uint LVM_GETITEMRECT = LVM_FIRST + 14;
     private const uint LVM_GETITEMW = LVM_FIRST + 75;
     private const uint LVM_GETITEMSTATE = LVM_FIRST + 44;
     private const uint LVM_GETSELECTEDCOUNT = LVM_FIRST + 50;
@@ -282,6 +291,8 @@ public static class NativeListViewHelper
     private const uint WM_CONTEXTMENU = 0x007B;
     private const uint VK_RIGHT = 0x27;
     private const uint LVIF_TEXT = 0x0001;
+    private const uint LVIR_BOUNDS = 0;
+    private const uint LVNI_SELECTED = 0x0002;
     private const uint LVIS_FOCUSED = 0x0001;
     private const uint LVIS_SELECTED = 0x0002;
 
@@ -374,6 +385,12 @@ public static class NativeListViewHelper
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool ClientToScreen(IntPtr hwnd, ref POINT point);
+
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
 
@@ -432,6 +449,75 @@ public static class NativeListViewHelper
     public static int GetSelectedCount(IntPtr listView)
     {
         return SendBounded(listView, LVM_GETSELECTEDCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt32();
+    }
+
+    public static int[] GetSelectedIndices(IntPtr listView)
+    {
+        var selected = new List<int>();
+        for (int index = -1; ;)
+        {
+            index = SendBounded(listView, LVM_GETNEXTITEM, (IntPtr)index, (IntPtr)LVNI_SELECTED).ToInt32();
+            if (index < 0) break;
+            selected.Add(index);
+        }
+        return selected.ToArray();
+    }
+
+    public static int[] GetItemScreenCenter(IntPtr listView, int index)
+    {
+        SendBounded(listView, LVM_ENSUREVISIBLE, (IntPtr)index, IntPtr.Zero);
+        if (!GetClientRect(listView, out RECT client))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+
+        uint processId;
+        GetWindowThreadProcessId(listView, out processId);
+        IntPtr process = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION,
+                                     false, processId);
+        if (process == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not open the list-view process.");
+
+        IntPtr remoteRect = IntPtr.Zero;
+        IntPtr localRect = IntPtr.Zero;
+        bool releaseRemote = true;
+        try
+        {
+            EnsureSameBitness(process);
+            int size = Marshal.SizeOf(typeof(RECT));
+            remoteRect = AllocateRemote(process, size);
+            localRect = Marshal.AllocHGlobal(size);
+            Marshal.StructureToPtr(new RECT { Left = (int)LVIR_BOUNDS }, localRect, false);
+            WriteRemote(process, remoteRect, localRect, size);
+            if (SendBounded(listView, LVM_GETITEMRECT, (IntPtr)index, remoteRect) == IntPtr.Zero)
+                throw new InvalidOperationException("Could not read item rectangle for row " + index + ".");
+
+            var bytes = new byte[size];
+            if (!ReadProcessMemory(process, remoteRect, bytes, (UIntPtr)size, out UIntPtr bytesRead) ||
+                bytesRead.ToUInt64() != (ulong)size)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            Marshal.Copy(bytes, 0, localRect, size);
+            var itemRect = Marshal.PtrToStructure<RECT>(localRect);
+
+            int left = Math.Max(itemRect.Left, client.Left + 2);
+            int right = Math.Min(itemRect.Right, client.Right - 2);
+            int x = left <= right ? (left + right) / 2 : (client.Left + client.Right) / 2;
+            int y = Math.Clamp((itemRect.Top + itemRect.Bottom) / 2, client.Top + 1, Math.Max(client.Top + 1, client.Bottom - 2));
+            var pt = new POINT { X = x, Y = y };
+            if (!ClientToScreen(listView, ref pt))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return new[] { pt.X, pt.Y };
+        }
+        catch (TimeoutException)
+        {
+            releaseRemote = false;
+            throw;
+        }
+        finally
+        {
+            if (localRect != IntPtr.Zero) Marshal.FreeHGlobal(localRect);
+            if (releaseRemote && remoteRect != IntPtr.Zero)
+                VirtualFreeEx(process, remoteRect, UIntPtr.Zero, MEM_RELEASE);
+            CloseHandle(process);
+        }
     }
 
     public static bool SetHeaderWidth(IntPtr listView, int column, int width)
