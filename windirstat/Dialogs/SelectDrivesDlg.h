@@ -146,6 +146,9 @@ protected:
     bool m_suppressItemChanged = false;
     std::optional<std::wstring> m_browseTextBeforeDropdown;
     std::optional<std::wstring> m_pendingBrowseText;
+    RowDragSelect m_browseDragSelect;
+    std::wstring m_browseDragBaseText;
+    static constexpr UINT_PTR BrowseDragScrollTimerId = 0x75;
 
 public:
     static std::span<const RouteEntry> Routes();
@@ -157,6 +160,7 @@ protected:
     bool IsBrowseFolderMultiSelect() const;
     UINT BrowseFolderMatchMark(const std::wstring& itemText) const;
     void ApplyBrowseFolderText(const std::wstring& text);
+    void ApplyBrowseFolderDragSelection();
     void ToggleBrowseFolderSelection(int selection, bool deferApply, std::wstring_view baseText = {});
     void OnBnClickedUpdateButtons();
     void OnBnClickedFastScanCheckbox();

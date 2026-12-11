@@ -207,10 +207,95 @@ public:
     bool SetItem(const int i, const HDITEMW* p) noexcept { return static_cast<bool>(SendMessage(HDM_SETITEMW, static_cast<WPARAM>(i), p)); }
 };
 
+struct RowDragSelect
+{
+    int anchor = -1;
+    int current = -1;
+    bool active = false;      // True once the pointer moves to a different row
+    bool additive = false;    // True when preserving selection outside [anchor, current]
+    bool invert = false;      // True when inverting each swept row's pre-drag state
+    bool scrollTimer = false;
+
+    bool IsTracking() const { return anchor >= 0; }
+
+    void Begin(const int anchorRow, const int currentRow, const bool additiveMode, const bool invertMode)
+    {
+        anchor = anchorRow;
+        current = currentRow;
+        active = false;
+        additive = additiveMode;
+        invert = invertMode;
+    }
+
+    void Reset()
+    {
+        anchor = -1;
+        current = -1;
+        active = false;
+    }
+
+    bool Update(const int newRow)
+    {
+        if (anchor < 0 || newRow < 0 || newRow == current) return false;
+        active = true;
+        current = newRow;
+        return true;
+    }
+
+    // Updates the swept range to newRow and invokes onSpan(first, last, entered) for changed spans.
+    template <typename OnSpan>
+    bool Update(const int newRow, OnSpan&& onSpan)
+    {
+        if (anchor < 0 || newRow < 0 || newRow == current) return false;
+
+        const auto [oldFirst, oldLast] = std::minmax({ anchor, current });
+        const auto [newFirst, newLast] = std::minmax({ anchor, newRow });
+
+        active = true;
+        current = newRow;
+
+        if (oldFirst < newFirst) onSpan(oldFirst, std::min(oldLast, newFirst - 1), false);
+        if (oldLast > newLast) onSpan(std::max(oldFirst, newLast + 1), oldLast, false);
+        if (newFirst < oldFirst) onSpan(newFirst, std::min(newLast, oldFirst - 1), true);
+        if (newLast > oldLast) onSpan(std::max(newFirst, oldLast + 1), newLast, true);
+        return true;
+    }
+
+    void SyncScrollTimer(const HWND hwnd, const UINT_PTR timerId, const int delta)
+    {
+        if (hwnd == nullptr) return;
+        if (delta != 0 && !scrollTimer)
+        {
+            ::SetTimer(hwnd, timerId, 50, nullptr);
+            scrollTimer = true;
+        }
+        else if (delta == 0 && scrollTimer)
+        {
+            ::KillTimer(hwnd, timerId);
+            scrollTimer = false;
+        }
+    }
+
+    void StopScrollTimer(const HWND hwnd, const UINT_PTR timerId)
+    {
+        if (!scrollTimer) return;
+        if (hwnd != nullptr) ::KillTimer(hwnd, timerId);
+        scrollTimer = false;
+    }
+
+    static int AutoScrollDelta(const int y, const int top, const int bottom, const int rowHeight)
+    {
+        const int step = std::max(rowHeight, 1);
+        if (y < top) return -std::clamp((top - y) / step + 1, 1, 5);
+        if (y >= bottom) return std::clamp((y - bottom) / step + 1, 1, 5);
+        return 0;
+    }
+};
+
 class CListCtrl : public MessageTarget<CListCtrl, CWnd>
 {
 public:
-    bool IsDragSelecting() const { return m_dragAnchor >= 0; }
+    bool IsDragSelecting() const { return m_dragSelect.IsTracking(); }
     bool BeginDragSelect(int row, UINT nFlags);
     void EndDragSelect();
     static std::span<const RouteEntry> Routes();
@@ -309,15 +394,9 @@ private:
     struct DragMetrics { int top; int bottom; int rowHeight; };
     DragMetrics GetDragMetrics() const;
     void UpdateDragSelect(CPoint point);
-    void SyncDragScrollTimer(int delta);
-    static int DragAutoScrollDelta(int y, int top, int bottom, int rowHeight);
 
     static constexpr UINT_PTR DragScrollTimerId = 0x74;
-    int m_dragAnchor = -1;
-    int m_dragCurrent = -1;
-    bool m_dragAdditive = false;
-    bool m_dragInvert = false;
-    bool m_dragScrollTimer = false;
+    RowDragSelect m_dragSelect;
     std::unordered_map<int, bool> m_dragSavedState;
 };
 
