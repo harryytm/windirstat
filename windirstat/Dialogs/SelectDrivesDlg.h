@@ -46,23 +46,39 @@ private:
         std::wstring activeText;
         bool preserveText = false;
         bool listFocus = true;
-        std::optional<int> pressedRow;
+        bool suppressLButtonUp = false;
+    };
+    struct DragSession
+    {
+        int anchor = -1;
+        int current = -1;
+        bool scrollTimer = false;
+        bool ownedCapture = false;
+        std::optional<bool> targetChecked;
+        std::wstring baseText;
     };
 
     int CheckGutterWidth() const { return ScaleForDpi(24); }
-    int HitTestRow(HWND listBox, POINT point) const;
+    int HitTestRow(HWND listBox, POINT point, bool clamp = false) const;
     int MatchCheckState(const std::wstring& itemText) const;
     std::wstring ActiveText() const;
     void ApplyText(const std::wstring& text);
-    void ToggleRow(int row);
+    void ApplySelectionRange(int first, int last, const std::wstring& baseText,
+        std::optional<bool> targetChecked = std::nullopt);
     void DeferApplyText(std::wstring text);
+    void ResetDropdown();
+    void SyncDragScrollTimer(bool enable);
+    void UpdateDragSelect(HWND window, POINT point);
+    void EndDragSelect();
     bool MoveHighlight(WPARAM key);
     bool HandleListMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK ListSubclassProc(HWND window, UINT message,
         WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR refData);
 
     HWND m_listBox = nullptr;
+    bool m_releasingCapture = false;
     std::optional<DropdownSession> m_dropdown;
+    std::optional<DragSession> m_drag;
     std::optional<std::wstring> m_pendingText;
 };
 
