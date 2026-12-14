@@ -142,6 +142,13 @@ protected:
     bool m_suppressItemChanged = false;
     std::optional<std::wstring> m_browseTextBeforeDropdown;
     std::optional<std::wstring> m_pendingBrowseText;
+    HWND m_browseListBox = nullptr;
+    int m_browseDragAnchor = -1;
+    int m_browseDragCurrent = -1;
+    bool m_browseDragScrollTimer = false;
+    bool m_browseDragOwnedCapture = false;
+    bool m_releasingBrowseDragCapture = false;
+    std::wstring m_browseDragBaseText;
 
 public:
     static std::span<const RouteEntry> Routes();
@@ -151,6 +158,10 @@ protected:
     bool SaveSelection();
     static LRESULT CALLBACK BrowseFolderListSubclass(HWND window, UINT message,
         WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR refData);
+    bool HandleBrowseDragMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
+    void UpdateBrowseDragSelect(HWND window, POINT point);
+    void EndBrowseDragSelect();
+    void ApplyBrowseDragSelection();
     UINT BrowseFolderMatchMark(const std::wstring& itemText) const;
     void ApplyBrowseFolderText(const std::wstring& text);
     void ToggleBrowseFolderSelection(int selection, bool deferApply, std::wstring_view baseText = {});

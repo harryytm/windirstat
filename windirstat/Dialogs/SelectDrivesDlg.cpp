@@ -786,7 +786,11 @@ bool CSelectDrivesDlg::OnInitDialog()
     if (GetComboBoxInfo(m_browseList.Handle(), &info))
     {
         if (info.hwndItem) SetWindowSubclass(info.hwndItem, BrowseFolderPasteSubclass, 1, 0);
-        if (info.hwndList) SetWindowSubclass(info.hwndList, BrowseFolderListSubclass, 1, reinterpret_cast<DWORD_PTR>(this));
+        if (info.hwndList)
+        {
+            m_browseListBox = info.hwndList;
+            SetWindowSubclass(info.hwndList, BrowseFolderListSubclass, 1, reinterpret_cast<DWORD_PTR>(this));
+        }
     }
     m_browseButton.SubclassDlgItem(IDC_BROWSE_BUTTON, this);
     m_addFolderButton.SubclassDlgItem(IDC_ADD_FOLDER, this);
@@ -1173,6 +1177,7 @@ bool CSelectDrivesDlg::PreprocessMessage(MSG* pMsg)
     // Intercept VK_DELETE to remove the highlighted history item from both UI and persistent options
     else if (RemoveSelectedHistoryEntry(pMsg, m_browseList, COptions::SelectDrivesFolder.Obj()))
     {
+        EndBrowseDragSelect();
         if (m_browseTextBeforeDropdown) *m_browseTextBeforeDropdown = GetText(IDC_BROWSE_FOLDER);
         UpdateButtons();
         return true;
@@ -1292,42 +1297,238 @@ void CSelectDrivesDlg::CBrowseComboBox::DrawItem(const LPDRAWITEMSTRUCT item)
 LRESULT CALLBACK CSelectDrivesDlg::BrowseFolderListSubclass(const HWND window, const UINT message,
     const WPARAM wParam, const LPARAM lParam, const UINT_PTR id, const DWORD_PTR refData)
 {
+    auto* dlg = reinterpret_cast<CSelectDrivesDlg*>(refData);
     if (message == WM_NCDESTROY)
     {
+        if (dlg != nullptr)
+        {
+            dlg->EndBrowseDragSelect();
+            dlg->m_browseListBox = nullptr;
+        }
         RemoveWindowSubclass(window, BrowseFolderListSubclass, id);
         return DefSubclassProc(window, message, wParam, lParam);
     }
 
-    auto* dlg = reinterpret_cast<CSelectDrivesDlg*>(refData);
-    if (dlg != nullptr &&
-        (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK || message == WM_LBUTTONUP) &&
-        IsKeyDown(VK_CONTROL))
+    if (dlg != nullptr && dlg->HandleBrowseDragMessage(window, message, wParam, lParam))
+        return 0;
+
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+
+static constexpr UINT_PTR BrowseDragScrollTimerId = 0x75;
+
+static int BrowseDragAutoScrollDelta(const LONG y, const RECT& clientRect, const int itemHeight)
+{
+    const int step = std::max(1, itemHeight);
+    if (y < clientRect.top) return -std::clamp(static_cast<int>((clientRect.top - y) / step) + 1, 1, 8);
+    if (y >= clientRect.bottom) return std::clamp(static_cast<int>((y - clientRect.bottom) / step) + 1, 1, 8);
+    return 0;
+}
+
+static bool ContainsScanPath(const std::vector<std::wstring>& paths, const std::wstring& target)
+{
+    return std::ranges::any_of(paths, [&](const std::wstring& path)
+    {
+        return _wcsicmp(path.c_str(), target.c_str()) == 0;
+    });
+}
+
+bool CSelectDrivesDlg::HandleBrowseDragMessage(const HWND window, const UINT message,
+    const WPARAM wParam, const LPARAM lParam)
+{
+    if (message == WM_CAPTURECHANGED && m_releasingBrowseDragCapture)
+        return true;
+
+    if (message == WM_CAPTURECHANGED || message == WM_RBUTTONDOWN ||
+        (message == WM_SHOWWINDOW && wParam == FALSE))
+    {
+        EndBrowseDragSelect();
+        return false;
+    }
+
+    if (message == WM_TIMER && wParam == BrowseDragScrollTimerId)
+    {
+        POINT pt{};
+        if (m_browseDragAnchor < 0 || !IsKeyDown(VK_LBUTTON) || !::GetCursorPos(&pt))
+        {
+            EndBrowseDragSelect();
+            return true;
+        }
+
+        ::ScreenToClient(window, &pt);
+        RECT clientRect{};
+        ::GetClientRect(window, &clientRect);
+        const WindowRef list(window);
+        const int count = static_cast<int>(list.SendMessage(LB_GETCOUNT));
+        const int itemHeight = std::max(1, static_cast<int>(list.SendMessage(LB_GETITEMHEIGHT)));
+        if (const int delta = BrowseDragAutoScrollDelta(pt.y, clientRect, itemHeight); delta != 0 && count > 0)
+        {
+            const int topIndex = static_cast<int>(list.SendMessage(LB_GETTOPINDEX));
+            list.SendMessage(LB_SETTOPINDEX, static_cast<WPARAM>(std::clamp(topIndex + delta, 0, count - 1)));
+        }
+        UpdateBrowseDragSelect(window, pt);
+        return true;
+    }
+
+    if ((message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) && IsKeyDown(VK_CONTROL))
     {
         RECT clientRect{};
         ::GetClientRect(window, &clientRect);
         const POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-        if (PtInRect(&clientRect, pt))
+        if (!PtInRect(&clientRect, pt)) return false;
+
+        if (const LRESULT hit = WindowRef(window).SendMessage(LB_ITEMFROMPOINT, 0, lParam); HIWORD(hit) == 0)
         {
-            const WindowRef list(window);
-            const LRESULT hit = list.SendMessage(LB_ITEMFROMPOINT, 0, lParam);
-            if (HIWORD(hit) == 0)
+            const int index = static_cast<int>(LOWORD(hit));
+            EndBrowseDragSelect();
+            m_browseDragAnchor = index;
+            m_browseDragCurrent = index;
+            m_browseDragBaseText = m_browseTextBeforeDropdown.value_or(GetText(IDC_BROWSE_FOLDER));
+            if (::GetCapture() != window)
             {
-                const int index = static_cast<int>(LOWORD(hit));
-                if (message == WM_LBUTTONUP)
-                {
-                    dlg->ToggleBrowseFolderSelection(index, false);
-                    ::InvalidateRect(window, nullptr, FALSE);
-                }
-                else
-                {
-                    list.SendMessage(LB_SETCURSEL, static_cast<WPARAM>(index));
-                }
+                ::SetCapture(window);
+                m_browseDragOwnedCapture = true;
             }
-            return 0;
+            WindowRef(window).SendMessage(LB_SETCURSEL, static_cast<WPARAM>(index));
+            ApplyBrowseDragSelection();
+            ::InvalidateRect(window, nullptr, FALSE);
+        }
+        return true;
+    }
+
+    if (message == WM_MOUSEMOVE && m_browseDragAnchor >= 0)
+    {
+        if ((wParam & MK_LBUTTON) == 0) EndBrowseDragSelect();
+        else UpdateBrowseDragSelect(window, POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+        return true;
+    }
+
+    if (message == WM_LBUTTONUP)
+    {
+        if (m_browseDragAnchor >= 0)
+        {
+            EndBrowseDragSelect();
+            return true;
+        }
+        if (IsKeyDown(VK_CONTROL))
+        {
+            RECT clientRect{};
+            ::GetClientRect(window, &clientRect);
+            return PtInRect(&clientRect, POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }) != FALSE;
         }
     }
 
-    return DefSubclassProc(window, message, wParam, lParam);
+    return false;
+}
+
+void CSelectDrivesDlg::UpdateBrowseDragSelect(const HWND window, const POINT point)
+{
+    if (m_browseDragAnchor < 0) return;
+
+    const WindowRef list(window);
+    const int count = static_cast<int>(list.SendMessage(LB_GETCOUNT));
+    if (count <= 0 || m_browseDragAnchor >= count)
+    {
+        EndBrowseDragSelect();
+        return;
+    }
+
+    RECT clientRect{};
+    ::GetClientRect(window, &clientRect);
+    const LONG clampedX = std::clamp<LONG>(point.x, clientRect.left, std::max<LONG>(clientRect.left, clientRect.right - 1));
+    const LONG clampedY = std::clamp<LONG>(point.y, clientRect.top, std::max<LONG>(clientRect.top, clientRect.bottom - 1));
+    const LRESULT hit = list.SendMessage(LB_ITEMFROMPOINT, 0, MAKELPARAM(clampedX, clampedY));
+    int index = HIWORD(hit) == 0 ? static_cast<int>(LOWORD(hit)) : -1;
+    if (index < 0)
+    {
+        index = point.y < clientRect.top ?
+            std::clamp(static_cast<int>(list.SendMessage(LB_GETTOPINDEX)), 0, count - 1) :
+            count - 1;
+    }
+
+    if (index != m_browseDragCurrent)
+    {
+        m_browseDragCurrent = index;
+        list.SendMessage(LB_SETCURSEL, static_cast<WPARAM>(index));
+        ApplyBrowseDragSelection();
+        ::InvalidateRect(window, nullptr, FALSE);
+    }
+
+    const int itemHeight = std::max(1, static_cast<int>(list.SendMessage(LB_GETITEMHEIGHT)));
+    const bool needsScroll = BrowseDragAutoScrollDelta(point.y, clientRect, itemHeight) != 0;
+    if (needsScroll && !m_browseDragScrollTimer)
+    {
+        m_browseDragScrollTimer = ::SetTimer(window, BrowseDragScrollTimerId, 50, nullptr) != 0;
+    }
+    else if (!needsScroll && m_browseDragScrollTimer)
+    {
+        ::KillTimer(window, BrowseDragScrollTimerId);
+        m_browseDragScrollTimer = false;
+    }
+}
+
+void CSelectDrivesDlg::EndBrowseDragSelect()
+{
+    if (m_browseDragScrollTimer)
+    {
+        if (m_browseListBox != nullptr) ::KillTimer(m_browseListBox, BrowseDragScrollTimerId);
+        m_browseDragScrollTimer = false;
+    }
+
+    const bool releaseCapture = std::exchange(m_browseDragOwnedCapture, false);
+    if (m_browseDragAnchor < 0 && !releaseCapture) return;
+
+    m_browseDragAnchor = -1;
+    m_browseDragCurrent = -1;
+    m_browseDragBaseText.clear();
+    if (releaseCapture && m_browseListBox != nullptr && ::GetCapture() == m_browseListBox)
+    {
+        m_releasingBrowseDragCapture = true;
+        ::ReleaseCapture();
+        m_releasingBrowseDragCapture = false;
+    }
+}
+
+void CSelectDrivesDlg::ApplyBrowseDragSelection()
+{
+    if (m_browseDragAnchor < 0) return;
+
+    const int count = m_browseList.GetCount();
+    if (count <= 0 || m_browseDragAnchor >= count)
+    {
+        EndBrowseDragSelect();
+        return;
+    }
+
+    const auto [first, last] = std::minmax(m_browseDragAnchor, m_browseDragCurrent);
+    const int clampedLast = std::min(last, count - 1);
+    const auto basePaths = NormalizeScanPaths(m_browseDragBaseText);
+    std::vector<std::wstring> removedPaths;
+    std::vector<std::wstring> addedPaths;
+
+    for (int row = first; row <= clampedLast; ++row)
+    {
+        const auto rowPaths = NormalizeScanPaths(m_browseList.GetItemText(row));
+        if (rowPaths.empty()) continue;
+
+        const bool wasSelected = std::ranges::any_of(rowPaths, [&](const std::wstring& target)
+        {
+            return ContainsScanPath(basePaths, target);
+        });
+        auto& bucket = wasSelected ? removedPaths : addedPaths;
+        bucket.insert(bucket.end(), rowPaths.begin(), rowPaths.end());
+    }
+
+    auto resultPaths = basePaths;
+    std::erase_if(resultPaths, [&](const std::wstring& path)
+    {
+        return ContainsScanPath(removedPaths, path);
+    });
+    resultPaths.insert(resultPaths.end(), addedPaths.begin(), addedPaths.end());
+
+    const std::wstring nextText = JoinString(NormalizeScanPaths(JoinString(resultPaths)));
+    m_browseTextBeforeDropdown = nextText;
+    ApplyBrowseFolderText(nextText);
 }
 
 void CSelectDrivesDlg::OnEditchangeBrowseFolder()
@@ -1438,6 +1639,7 @@ void CSelectDrivesDlg::OnSelendokBrowseFolder()
 
 void CSelectDrivesDlg::OnSelendcancelBrowseFolder()
 {
+    EndBrowseDragSelect();
     m_browseTextBeforeDropdown.reset();
 }
 
