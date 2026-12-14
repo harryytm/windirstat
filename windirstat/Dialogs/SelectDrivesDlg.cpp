@@ -1475,7 +1475,7 @@ bool CBrowseComboBox::HandleKeyDown(const MSG* pMsg)
     if (key == VK_RETURN && m_dropdown && m_dropdown->preserveText)
     {
         const std::wstring keep = m_dropdown->activeText;
-        m_dropdown.reset();
+        ResetDropdown();
         SendMessage(CB_SHOWDROPDOWN, FALSE);
         ApplyText(keep);
         return true;
@@ -1486,7 +1486,7 @@ bool CBrowseComboBox::HandleKeyDown(const MSG* pMsg)
         if (!m_dropdown->preserveText && GetText() == m_dropdown->initialText)
             return false;
         const std::wstring initial = m_dropdown->initialText;
-        m_dropdown.reset();
+        ResetDropdown();
         SendMessage(CB_SHOWDROPDOWN, FALSE);
         ApplyText(initial);
         return true;
@@ -1495,37 +1495,182 @@ bool CBrowseComboBox::HandleKeyDown(const MSG* pMsg)
     return false;
 }
 
-bool CBrowseComboBox::HandleListMessage(const HWND window, const UINT message,
-    const WPARAM /*wParam*/, const LPARAM lParam)
+static constexpr UINT_PTR BrowseDragScrollTimerId = 0x75;
+
+static int BrowseDragAutoScrollDelta(const LONG y, const RECT& clientRect, const int itemHeight)
 {
-    if (message != WM_LBUTTONDOWN && message != WM_LBUTTONDBLCLK && message != WM_LBUTTONUP)
-        return false;
+    const int step = std::max(1, itemHeight);
+    if (y < clientRect.top) return -std::clamp(static_cast<int>((clientRect.top - y) / step) + 1, 1, 5);
+    if (y >= clientRect.bottom) return std::clamp(static_cast<int>((y - clientRect.bottom) / step) + 1, 1, 5);
+    return 0;
+}
+
+void CBrowseComboBox::ResetDropdown()
+{
+    EndDragSelect();
+    m_dropdown.reset();
+}
+
+void CBrowseComboBox::SyncDragScrollTimer(const bool enable)
+{
+    if (!m_drag || m_drag->scrollTimer == enable) return;
+    if (enable && m_listBox != nullptr)
+        m_drag->scrollTimer = ::SetTimer(m_listBox, BrowseDragScrollTimerId, 50, nullptr) != 0;
+    else if (!enable)
+    {
+        if (m_listBox != nullptr) ::KillTimer(m_listBox, BrowseDragScrollTimerId);
+        m_drag->scrollTimer = false;
+    }
+}
+
+void CBrowseComboBox::UpdateDragSelect(const HWND window, const POINT point)
+{
+    if (!m_drag) return;
+
+    const WindowRef list(window);
+    const int count = static_cast<int>(list.SendMessage(LB_GETCOUNT));
+    if (count <= 0 || m_drag->anchor >= count)
+    {
+        EndDragSelect();
+        return;
+    }
+
+    if (const int index = HitTestRow(window, point, true); index >= 0 && index != m_drag->current)
+    {
+        m_drag->current = index;
+        list.SendMessage(LB_SETCURSEL, static_cast<WPARAM>(index));
+        ApplySelectionRange(m_drag->anchor, index, m_drag->baseText, m_drag->targetChecked);
+        ::InvalidateRect(window, nullptr, FALSE);
+    }
 
     RECT clientRect{};
     ::GetClientRect(window, &clientRect);
-    const POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-    if (!PtInRect(&clientRect, pt)) return false;
+    const int itemHeight = std::max(1, static_cast<int>(list.SendMessage(LB_GETITEMHEIGHT)));
+    SyncDragScrollTimer(BrowseDragAutoScrollDelta(point.y, clientRect, itemHeight) != 0);
+}
 
-    const bool multiSelect = IsKeyDown(VK_CONTROL) || pt.x < CheckGutterWidth();
-    if (!multiSelect)
+void CBrowseComboBox::EndDragSelect()
+{
+    SyncDragScrollTimer(false);
+    if (!m_drag) return;
+
+    const bool releaseCapture = m_drag->ownedCapture;
+    m_drag.reset();
+    if (releaseCapture && m_listBox != nullptr && ::GetCapture() == m_listBox)
     {
-        if (message == WM_LBUTTONUP && m_dropdown) m_dropdown->preserveText = false;
+        const ScopedValue releasing(m_releasingCapture, true);
+        ::ReleaseCapture();
+    }
+}
+
+bool CBrowseComboBox::HandleListMessage(const HWND window, const UINT message,
+    const WPARAM wParam, const LPARAM lParam)
+{
+    if (message == WM_CAPTURECHANGED && m_releasingCapture)
+        return true;
+
+    if (message == WM_CAPTURECHANGED || message == WM_RBUTTONDOWN ||
+        (message == WM_SHOWWINDOW && wParam == FALSE))
+    {
+        EndDragSelect();
         return false;
     }
 
-    if (const int index = HitTestRow(window, pt, false); index >= 0)
+    if (message == WM_TIMER && wParam == BrowseDragScrollTimerId)
     {
-        if (message == WM_LBUTTONUP)
+        POINT pt{};
+        if (!m_drag || !IsKeyDown(VK_LBUTTON) || !::GetCursorPos(&pt))
         {
-            ApplySelectionRange(index, index, ActiveText());
-            ::InvalidateRect(window, nullptr, FALSE);
+            EndDragSelect();
+            return true;
         }
-        else
+
+        ::ScreenToClient(window, &pt);
+        RECT clientRect{};
+        ::GetClientRect(window, &clientRect);
+        const WindowRef list(window);
+        const int count = static_cast<int>(list.SendMessage(LB_GETCOUNT));
+        const int itemHeight = std::max(1, static_cast<int>(list.SendMessage(LB_GETITEMHEIGHT)));
+        if (const int delta = BrowseDragAutoScrollDelta(pt.y, clientRect, itemHeight); delta != 0 && count > 0)
         {
+            const int topIndex = static_cast<int>(list.SendMessage(LB_GETTOPINDEX));
+            list.SendMessage(LB_SETTOPINDEX, static_cast<WPARAM>(std::clamp(topIndex + delta, 0, count - 1)));
+        }
+        UpdateDragSelect(window, pt);
+        return true;
+    }
+
+    if (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK)
+    {
+        RECT clientRect{};
+        ::GetClientRect(window, &clientRect);
+        const POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        if (!PtInRect(&clientRect, pt)) return false;
+
+        const bool inGutter = pt.x < CheckGutterWidth();
+        const bool ctrlDown = IsKeyDown(VK_CONTROL);
+        if (!inGutter && !ctrlDown) return false;
+
+        if (const int index = HitTestRow(window, pt, false); index >= 0)
+        {
+            EndDragSelect();
+            std::wstring baseText = ActiveText();
+            // Mouse-only gutter drags paint rows to the anchor's toggled state; Ctrl+drag inverts per row.
+            const std::optional<bool> targetChecked = (inGutter && !ctrlDown)
+                ? std::optional<bool>(MatchCheckState(GetItemText(index)) == BST_UNCHECKED)
+                : std::nullopt;
+            m_drag = DragSession{
+                .anchor = index,
+                .current = index,
+                .targetChecked = targetChecked,
+                .baseText = std::move(baseText),
+            };
             WindowRef(window).SendMessage(LB_SETCURSEL, static_cast<WPARAM>(index));
+            ApplySelectionRange(index, index, m_drag->baseText, m_drag->targetChecked);
+            ::InvalidateRect(window, nullptr, FALSE);
+            if (IsKeyDown(VK_LBUTTON))
+            {
+                if (::GetCapture() != window)
+                {
+                    ::SetCapture(window);
+                    m_drag->ownedCapture = true;
+                }
+            }
+            else
+            {
+                EndDragSelect();
+            }
+        }
+        return true;
+    }
+
+    if (message == WM_MOUSEMOVE && m_drag)
+    {
+        if ((wParam & MK_LBUTTON) == 0) EndDragSelect();
+        else UpdateDragSelect(window, POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+        return true;
+    }
+
+    if (message == WM_LBUTTONUP)
+    {
+        if (m_drag)
+        {
+            // Mouse movement may be coalesced before the button release reaches the dropdown.
+            UpdateDragSelect(window, POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) });
+            EndDragSelect();
+            return true;
+        }
+        RECT clientRect{};
+        ::GetClientRect(window, &clientRect);
+        const POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        if (PtInRect(&clientRect, pt))
+        {
+            if (IsKeyDown(VK_CONTROL) || pt.x < CheckGutterWidth()) return true;
+            if (m_dropdown) m_dropdown->preserveText = false;
         }
     }
-    return true;
+
+    return false;
 }
 
 LRESULT CALLBACK CBrowseComboBox::ListSubclassProc(const HWND window, const UINT message,
@@ -1534,7 +1679,11 @@ LRESULT CALLBACK CBrowseComboBox::ListSubclassProc(const HWND window, const UINT
     auto* combo = reinterpret_cast<CBrowseComboBox*>(refData);
     if (message == WM_NCDESTROY)
     {
-        if (combo != nullptr) combo->m_listBox = nullptr;
+        if (combo != nullptr)
+        {
+            combo->EndDragSelect();
+            combo->m_listBox = nullptr;
+        }
         RemoveWindowSubclass(window, ListSubclassProc, id);
         return DefSubclassProc(window, message, wParam, lParam);
     }
@@ -1562,7 +1711,7 @@ void CBrowseComboBox::OnDropdownEnd()
     if (!m_dropdown) return;
     const bool preserve = m_dropdown->preserveText;
     std::wstring previous = std::move(m_dropdown->activeText);
-    m_dropdown.reset();
+    ResetDropdown();
     // Win32 overwrites edit text after CBN_SELENDOK, so defer restoring multi-select edits.
     if (preserve) DeferApplyText(std::move(previous));
 }
@@ -1577,6 +1726,7 @@ void CBrowseComboBox::OnEditChange()
 
 void CBrowseComboBox::OnHistoryEntryRemoved()
 {
+    EndDragSelect();
     if (m_dropdown) m_dropdown->activeText = GetText();
     if (m_listBox != nullptr) ::InvalidateRect(m_listBox, nullptr, FALSE);
 }

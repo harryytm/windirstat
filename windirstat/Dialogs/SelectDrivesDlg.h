@@ -49,6 +49,15 @@ private:
         bool preserveText = false;
         bool listFocus = true;
     };
+    struct DragSession
+    {
+        int anchor = -1;
+        int current = -1;
+        bool scrollTimer = false;
+        bool ownedCapture = false;
+        std::optional<bool> targetChecked;
+        std::wstring baseText;
+    };
 
     int CheckGutterWidth() const { return ScaleForDpi(24); }
     int HitTestRow(HWND listBox, POINT point, bool clamp) const;
@@ -58,13 +67,19 @@ private:
     void ApplySelectionRange(int first, int last, const std::wstring& baseText,
         std::optional<bool> targetChecked = std::nullopt);
     void DeferApplyText(std::wstring text);
+    void ResetDropdown();
+    void SyncDragScrollTimer(bool enable);
+    void UpdateDragSelect(HWND window, POINT point);
+    void EndDragSelect();
     bool MoveHighlight(WPARAM key);
     bool HandleListMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
     static LRESULT CALLBACK ListSubclassProc(HWND window, UINT message,
         WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR refData);
 
     HWND m_listBox = nullptr;
+    bool m_releasingCapture = false;
     std::optional<DropdownSession> m_dropdown;
+    std::optional<DragSession> m_drag;
     std::optional<std::wstring> m_pendingText;
 };
 

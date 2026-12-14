@@ -464,7 +464,8 @@ public static class TestDesktop
     {
         if (points == null || points.Length == 0)
             throw new ArgumentException("At least one point is required.", nameof(points));
-        if (GetForegroundWindow() != GetAncestor(window, 2))
+        var foreground = GetForegroundWindow();
+        if (foreground != GetAncestor(window, 2) && GetAncestor(window, 3) != GetAncestor(foreground, 3))
             throw new InvalidOperationException("The target does not own foreground input.");
 
         MoveCursor(points[0][0], points[0][1]);

@@ -126,6 +126,16 @@ function Test-FolderHistoryMultiSelect {
         [TestDesktop]::ClickPoint($Dropdown, $x, $y, $Control)
     }
 
+    function Invoke-DropdownDrag {
+        param([IntPtr] $Dropdown, [int[]] $Indices, [switch] $Control, [switch] $Gutter)
+        $rect = [TestDesktop]::ClientRectangle($Dropdown)
+        $height = [TestDesktop]::Message($Dropdown, 0x01A1, 0).ToInt32()
+        $x = if ($Gutter) { $rect[0] + [Math]::Max(4, [int]($height / 2)) } else { [int](($rect[0] + $rect[2]) / 2) }
+        $pts = [int[][]]@($Indices | ForEach-Object { ,([int[]]@($x, ($rect[1] + ($_ * $height) + [int]($height / 2)))) })
+        $modifier = if ($Control) { 0x11 } else { 0 }
+        [TestDesktop]::DragPoints($Dropdown, $pts, $modifier)
+    }
+
     Assert-Equal ([TestDesktop]::ControlText($folder)) $first 'The most recent history entry starts in the folder field'
 
     $dropdown = Open-HistoryDropdown
@@ -139,6 +149,26 @@ function Test-FolderHistoryMultiSelect {
         'Clicking a checked history checkbox gutter removes the entry without Ctrl' | Out-Null
     Assert-Equal ([TestDesktop]::Message($folder, 0x0157).ToInt32()) 1 'Unchecking the gutter keeps the dropdown open'
 
+    Invoke-DropdownDrag $dropdown @(1, 2, 1) -Gutter
+    Wait-Until { [TestDesktop]::ControlText($folder) -eq "$first|$second" } `
+        'Gutter drag and backtrack selects only the final span without Ctrl' | Out-Null
+    Assert-Equal ([TestDesktop]::Message($folder, 0x0157).ToInt32()) 1 'Gutter drag keeps the dropdown open'
+
+    Invoke-DropdownDrag $dropdown @(2, 0) -Gutter
+    Wait-Until { [TestDesktop]::ControlText($folder) -eq "$first|$second|$third" } `
+        'Gutter drag from an unchecked row paints mixed rows checked' | Out-Null
+
+    Invoke-DropdownDrag $dropdown @(1, 2, 1) -Control
+    Wait-Until { [TestDesktop]::ControlText($folder) -eq "$first|$third" } `
+        'Ctrl+drag sweep and backtrack inverts swept rows individually' | Out-Null
+    Assert-Equal ([TestDesktop]::Message($folder, 0x0157).ToInt32()) 1 'Ctrl+drag keeps the dropdown open'
+
+    Invoke-DropdownItemClick $dropdown 0 $false
+    Wait-Until { [TestDesktop]::Message($folder, 0x0157).ToInt32() -eq 0 } 'Plain clicking a history entry closes the dropdown' | Out-Null
+    Wait-Until { [TestDesktop]::ControlText($folder) -eq $first } 'Plain clicking replaces the folder field with the chosen entry' | Out-Null
+    Assert-Equal ([TestDesktop]::CaptureOwner($dialog)) ([IntPtr]::Zero) 'Closing the dropdown does not retain mouse capture'
+
+    $dropdown = Open-HistoryDropdown
     Invoke-DropdownItemClick $dropdown 1 $true
     Wait-Until { [TestDesktop]::ControlText($folder) -eq "$first|$second" } `
         'Ctrl-clicking a history entry appends it to the folder field' | Out-Null
