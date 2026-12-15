@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "Item.h"
 #include "FinderBasic.h"
+#include "FinderArchive.h"
 #include "FinderWsl.h"
 
 static constexpr bool StartsWithNoCase(const std::wstring_view value, const std::wstring_view prefix) noexcept
@@ -418,9 +419,11 @@ HICON CItem::GetIcon()
     // Supply synthetic filesystem paths for remote file-type icons.
     const CItem* refItem = GetLinkedItem();
     const bool remote = !refItem->SupportsFilesystemApis();
+    const bool archiveFileIcon = refItem->IsTypeOrFlag(ITF_ARCHIVE) && refItem->IsTypeOrFlag(IT_DIRECTORY) &&
+        FinderArchive::IsArchiveName(refItem->GetNameView());
     const DWORD attributes = remote ?
-        (refItem->IsTypeOrFlag(IT_DIRECTORY) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
-        refItem->GetAttributes();
+        (refItem->IsTypeOrFlag(IT_DIRECTORY) && !archiveFileIcon ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
+        (archiveFileIcon ? (refItem->GetAttributes() & ~FILE_ATTRIBUTE_DIRECTORY) : refItem->GetAttributes());
     GetIconHandler()->DoAsyncShellInfoLookup(std::make_tuple(this,
         viewState->control, refItem->GetIconPath(), attributes, &viewState->icon, nullptr));
 
