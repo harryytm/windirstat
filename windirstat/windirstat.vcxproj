@@ -187,6 +187,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="Pages\PagePrompts.h" />
     <ClInclude Include="Views\ControlView.h" />
     <ClInclude Include="Finder.h" />
+    <ClInclude Include="FinderArchive.h" />
     <ClInclude Include="FinderMtp.h" />
     <ClInclude Include="FinderRemote.h" />
     <ClInclude Include="FinderWsl.h" />
@@ -284,6 +285,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Pages\PagePrompts.cpp" />
     <ClCompile Include="Views\ControlView.cpp" />
     <ClCompile Include="Controls\FileSearchControl.cpp" />
+    <ClCompile Include="FinderArchive.cpp" />
     <ClCompile Include="FinderBasic.cpp" />
     <ClCompile Include="FinderMtp.cpp" />
     <ClCompile Include="FinderRemote.cpp" />

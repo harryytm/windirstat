@@ -59,7 +59,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     };
     static bool (*canEmptyFolder)(CItem*) = [](CItem* item)
     {
-        return isDeletable(item) && !item->IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION) &&
+        return isDeletable(item) && !item->IsTypeOrFlag(ITF_ARCHIVE, ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION) &&
             !(item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
     static bool (*hasShellIdentity)(CItem*) = [](CItem* item)
@@ -73,6 +73,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     };
     static bool (*isRefreshable)(CItem*) = [](CItem* item)
     {
+        if (item != nullptr && item->IsArchiveEntry()) return false;
         if (item != nullptr && item->IsTypeOrFlag(ITF_REMOTE)) return !item->IsTypeOrFlag(IT_FILE);
         return item != nullptr && (!item->IsTypeOrFlag(ITF_MTP) ||
             (item->HasShellIdentity() && !item->IsTypeOrFlag(IT_FILE)));
@@ -1878,7 +1879,7 @@ void CWinDirStatModel::OnCleanupRemoveEmpty()
         if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
 
         const DWORD attributes = item->GetAttributes();
-        return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        return item->IsTypeOrFlag(ITF_ARCHIVE) || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
             (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
 
