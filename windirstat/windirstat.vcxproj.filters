@@ -301,6 +301,9 @@
     <ClInclude Include="Finder.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
+    <ClInclude Include="FinderArchive.h">
+      <Filter>Header Files\Core\Finders</Filter>
+    </ClInclude>
     <ClInclude Include="FinderBasic.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
@@ -569,6 +572,9 @@
     </ClCompile>
     <ClCompile Include="ItemTop.cpp">
       <Filter>Source Files\Core\Items</Filter>
+    </ClCompile>
+    <ClCompile Include="FinderArchive.cpp">
+      <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
     <ClCompile Include="FinderBasic.cpp">
       <Filter>Source Files\Core\Finders</Filter>
