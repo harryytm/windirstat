@@ -51,9 +51,9 @@ enum ITEMTYPE : std::uint32_t
     IT_HLINKS_FILE = 1u << 9,  // Pseudo File reference under Index N
     IT_FILES_NODE  = 1u << 10, // Pseudo Container "<Files>" listing a folder's files in the file tree
     IT_CONTAINER   = IT_MYCOMPUTER | IT_DRIVE | IT_DIRECTORY | IT_HLINKS | IT_HLINKS_SET | IT_HLINKS_IDX | IT_FILES_NODE,
-    IT_MASK        = 0x00000FFF,
+    IT_MASK        = 0x000007FF,
 
-    ITF_ARCHIVE    = 1u << 12, // Indicates an archive container or virtual archive entry
+    ITF_ARCHIVE    = 1u << 11, // Indicates an archive container or virtual archive entry
     ITF_WSL        = 1u << 13, // Indicates an item inside a WSL distribution
     ITF_SCANERROR  = 1u << 14, // Indicates an incomplete scan
     ITF_REMOTE     = 1u << 15, // Indicates a remote file, object, or directory
@@ -81,7 +81,7 @@ enum ITEMTYPE : std::uint32_t
     ITF_DONE       = 1u << 29, // Indicates done processing
     ITF_PREVIEW    = 1u << 30, // Indicates preview item (color stored in index)
     ITF_MTP        = 1u << 31, // Indicates MTP item
-    ITF_MASK       = 0xFF00F000,
+    ITF_MASK       = 0xFF00E800,
 
     ITF_ANY        = 0xFFFFFFFF, // Indicates any item type or flag
 };
@@ -174,6 +174,15 @@ public:
         return IsTypeOrFlag(ITF_ARCHIVE) && !IsArchiveEntry();
     }
     bool SupportsFilesystemApis() const noexcept { return !IsTypeOrFlag(ITF_MTP, ITF_REMOTE) && !IsArchiveEntry(); }
+    bool IsOpaqueDirectory() const noexcept
+    {
+        return IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION, ITF_ARCHIVE);
+    }
+    bool SupportsDuplicateScan() const noexcept
+    {
+        return !IsTypeOrFlag(ITF_REMOTE, ITF_ARCHIVE);
+    }
+    bool UsesArchiveFileIcon() const noexcept;
     // The top of a WSL tree: a scan root or the folder that replaced a distribution's virtual disk
     bool IsWslRoot() const noexcept
     {
@@ -269,7 +278,7 @@ public:
     static void ScanItemsFinalize(CItem* item);
 
     // CTreeMap Interface
-    bool TmiIsLeaf() const noexcept { return IsLeaf() || IsTypeOrFlag(IT_HLINKS_IDX); }
+    bool TmiIsLeaf() const noexcept;
     COLORREF TmiGetGraphColor() const { return GetGraphColor(); }
     int TmiGetChildCount() const noexcept;
     ULONGLONG TmiGetSize() const noexcept;
@@ -385,6 +394,8 @@ private:
     bool MutateHiddenChildren(const std::function<void()>& mutation) const;
     CItem* AddDirectory(const Finder& finder, ScanBatch& batch);
     CItem* AddFile(const Finder& finder, ScanBatch& batch);
+    template <typename FinderType, typename GetRelativeFn, typename MakeDirFn>
+    auto ScanFlat(FinderType& finder, BlockingQueue<CItem*>* queue, GetRelativeFn&& getRelative, MakeDirFn&& makeDir);
     void ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue);
     void ScanArchiveFlat(FinderArchive& finder, BlockingQueue<CItem*>* queue);
 

@@ -304,8 +304,8 @@ bool CWinDirStatModel::CanRunUserDefinedCleanup(const size_t index)
         // Restrict command-based cleanups to items addressable by filesystem APIs.
         return item && item->SupportsFilesystemApis() && (
             (item->IsTypeOrFlag(IT_DRIVE) && cleanup.WorksForDrives.Obj()) ||
-            (item->IsTypeOrFlag(IT_DIRECTORY) && cleanup.WorksForDirectories.Obj()) ||
-            (item->IsTypeOrFlag(IT_FILE) && cleanup.WorksForFiles.Obj()) ||
+            (item->IsTypeOrFlag(IT_DIRECTORY) && !item->IsArchiveContainer() && cleanup.WorksForDirectories.Obj()) ||
+            ((item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) && cleanup.WorksForFiles.Obj()) ||
             (item->HasUncPath() && cleanup.WorksForUncPaths.Obj()));
     });
 }
@@ -313,7 +313,7 @@ bool CWinDirStatModel::CanRunUserDefinedCleanup(const size_t index)
 bool CWinDirStatModel::TryOpenFileInExplorer(const CItem* item, const std::wstring& verb)
 {
     if (!verb.empty() && _wcsicmp(verb.c_str(), L"open") != 0) return false;
-    if (!IsElevationActive() || !item->IsTypeOrFlag(IT_FILE) ||
+    if (!IsElevationActive() || !(item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) ||
         item->IsTypeOrFlag(ITF_RESERVED) || !item->SupportsFilesystemApis()) return false;
 
     // Find the desktop Explorer that would launch the file.
@@ -485,7 +485,7 @@ static HRESULT DeleteScannedItems(const std::vector<CItem*>& items, const bool s
         if (stopped()) return false;
         const bool directory = item->IsTypeOrFlag(IT_DIRECTORY);
         const bool mtp = item->IsTypeOrFlag(ITF_MTP);
-        const bool descend = directory && !item->IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION, ITF_ARCHIVE);
+        const bool descend = directory && !item->IsOpaqueDirectory();
         if (item->IsTypeOrFlag(ITF_WSL) && directory && (item->GetIndex() == FinderWsl::MountIndex ||
             selected && !FinderWsl::CanEmptyFolder(path))) return false;
         const auto cover = [&]
@@ -855,8 +855,8 @@ void CWinDirStatModel::PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const 
     const std::wstring path = item->GetPath();
 
     // Verify that the selected filesystem path still exists.
-    const bool directory = item->IsTypeOrFlag(IT_DIRECTORY, IT_DRIVE);
-    assert(directory || item->IsTypeOrFlag(IT_FILE));
+    const bool directory = item->IsTypeOrFlag(IT_DIRECTORY, IT_DRIVE) && !item->IsArchiveContainer();
+    assert(directory || item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer());
     if (directory ? !FolderExists(path) && !DriveExists(path) : !::PathFileExists(path.c_str()))
     {
         DisplayError(Localization::Format(IDS_PATHs_NOT_EXIST, path));
