@@ -11,6 +11,7 @@
 #include "FileSearchControl.h"
 #include "FileWatcherControl.h"
 #include "FilePermsControl.h"
+#include "FinderArchive.h"
 #include "FinderBasic.h"
 #include "FinderMtp.h"
 #include "FinderRemote.h"
@@ -103,7 +104,10 @@ bool CWinDirStatModel::StartScan(const std::wstring& pathSpec)
 
         const bool drive = path.size() == 3 && path.ends_with(L":\\") &&
             ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z'));
-        const ITEMTYPE type = drive ? IT_DRIVE : FinderWsl::IsPath(path) ? IT_DIRECTORY | ITF_WSL : IT_DIRECTORY;
+        const ITEMTYPE type = drive ? IT_DRIVE :
+            FinderWsl::IsPath(path) ? IT_DIRECTORY | ITF_WSL :
+            FinderArchive::IsArchiveFile(path) ? IT_DIRECTORY | ITF_ARCHIVE :
+            IT_DIRECTORY;
         return CItem::Create(type | flags, path);
     };
 
@@ -485,7 +489,7 @@ static HRESULT DeleteScannedItems(const std::vector<CItem*>& items, const bool s
         if (progress.IsCancelled()) return false;
         const bool directory = item->IsTypeOrFlag(IT_DIRECTORY);
         const bool mtp = item->IsTypeOrFlag(ITF_MTP);
-        const bool descend = directory && !item->IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION);
+        const bool descend = directory && !item->IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION, ITF_ARCHIVE);
         if (item->IsTypeOrFlag(ITF_WSL) && directory && (item->GetIndex() == FinderWsl::MountIndex ||
             selected && !FinderWsl::CanEmptyFolder(path))) return false;
         const auto cover = [&]

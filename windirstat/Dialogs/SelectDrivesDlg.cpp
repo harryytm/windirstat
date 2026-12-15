@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "Filtering.h"
 #include "SelectDrivesDlg.h"
+#include "FinderArchive.h"
 #include "FinderBasic.h"
 #include "FinderMtp.h"
 #include "FinderWsl.h"
@@ -724,7 +725,7 @@ static bool HandleFolderPaste(const HWND edit)
             if (path.size() >= MAX_PATH || !PathIsUNCServerShareW(path.c_str()))
             {
                 const DWORD attrs = GetFileAttributesW(Finder::MakeLongPathCompatible(path).c_str());
-                if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) continue;
+                if (attrs == INVALID_FILE_ATTRIBUTES || (!(attrs & FILE_ATTRIBUTE_DIRECTORY) && !FinderArchive::IsArchivePath(path))) continue;
             }
             paths.push_back(std::move(path));
         }
@@ -795,6 +796,7 @@ bool CSelectDrivesDlg::OnInitDialog()
     // Restore local scan preferences.
     SetChecked(IDC_SCAN_DUPLICATES, COptions::ScanForDuplicates);
     SetChecked(IDC_FAST_SCAN_CHECKBOX, COptions::UseFastScanEngine);
+    SetChecked(IDC_SCAN_ARCHIVES, COptions::ScanArchives);
     SetActiveRadio(IDC_RADIO_TARGET_DRIVES_ALL + COptions::SelectDrivesRadio);
 
     ModifyStyle(0, WS_CLIPCHILDREN);
@@ -809,6 +811,7 @@ bool CSelectDrivesDlg::OnInitDialog()
     m_layout.AddControl(IDC_BROWSE_FOLDER, 0, 1, 1, 0);
     m_layout.AddControl(IDC_FAST_SCAN_CHECKBOX, 0, 1, 1, 0);
     m_layout.AddControl(IDC_SCAN_DUPLICATES, 0, 1, 1, 0);
+    m_layout.AddControl(IDC_SCAN_ARCHIVES, 0, 1, 1, 0);
     m_layout.AddControl(IDC_FILTER_BUTTON, 0, 1, 0, 0);
 
     // Update checkbox text based on elevation status
@@ -999,6 +1002,7 @@ bool CSelectDrivesDlg::SaveSelection()
     COptions::SelectDrivesDrives.Obj() = std::move(selectedDrives);
     COptions::ScanForDuplicates = IsChecked(IDC_SCAN_DUPLICATES);
     COptions::UseFastScanEngine = IsChecked(IDC_FAST_SCAN_CHECKBOX);
+    COptions::ScanArchives = IsChecked(IDC_SCAN_ARCHIVES);
     return true;
 }
 
@@ -1035,7 +1039,7 @@ void CSelectDrivesDlg::UpdateButtons(const std::wstring* const folderOverride)
         assert(false);
     }
     m_okButton.EnableWindow(enableOk);
-    for (const int id : { IDC_FAST_SCAN_CHECKBOX, IDC_SCAN_DUPLICATES })
+    for (const int id : { IDC_FAST_SCAN_CHECKBOX, IDC_SCAN_DUPLICATES, IDC_SCAN_ARCHIVES })
         GetDlgItem(id).ShowWindow(remoteOnly ? SW_HIDE : SW_SHOW);
 }
 
@@ -1056,13 +1060,13 @@ void CSelectDrivesDlg::OnBnClickedFastScanCheckbox()
         {
             auto previousSettings = std::tuple{ COptions::UseFastScanEngine.Obj(), COptions::SelectDrivesRadio.Obj(),
                 COptions::SelectDrivesDrives.Obj(), COptions::SelectDrivesFolder.Obj(),
-                COptions::ScanForDuplicates.Obj(), COptions::SelectDrivesCloud.Obj() };
+                COptions::ScanForDuplicates.Obj(), COptions::ScanArchives.Obj(), COptions::SelectDrivesCloud.Obj() };
             COptions::UseFastScanEngine = true;
             (void)SaveSelection();
             RunElevated({});
             std::tie(COptions::UseFastScanEngine.Obj(), COptions::SelectDrivesRadio.Obj(),
                 COptions::SelectDrivesDrives.Obj(), COptions::SelectDrivesFolder.Obj(),
-                COptions::ScanForDuplicates.Obj(), COptions::SelectDrivesCloud.Obj()) = std::move(previousSettings);
+                COptions::ScanForDuplicates.Obj(), COptions::ScanArchives.Obj(), COptions::SelectDrivesCloud.Obj()) = std::move(previousSettings);
             PersistedSetting::WritePersistedProperties();
             return;
         }

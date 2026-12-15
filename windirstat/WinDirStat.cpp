@@ -9,6 +9,7 @@
 #include "AboutDlg.h"
 #include "CsvLoader.h"
 #include "Filtering.h"
+#include "FinderArchive.h"
 #include "FinderMtp.h"
 #include "StorageSource.h"
 
@@ -323,9 +324,17 @@ struct LaunchOptions
                 else if (!FinderMtp::IsPath(path) || !FinderMtp::DoesFileExist(path))
                 {
                     std::error_code ec;
-                    path += L'\\';
-                    path = std::filesystem::absolute(path, ec).wstring();
-                    if (ec || !FolderExists(path)) { invalidPath = true; continue; }
+                    const auto absPath = std::filesystem::absolute(path, ec).wstring();
+                    if (!ec && FinderArchive::IsArchiveFile(absPath))
+                    {
+                        path = absPath;
+                    }
+                    else
+                    {
+                        path += L'\\';
+                        path = std::filesystem::absolute(path, ec).wstring();
+                        if (ec || !FolderExists(path)) { invalidPath = true; continue; }
+                    }
                 }
 
                 if (targets.empty()) targets = std::move(path);
