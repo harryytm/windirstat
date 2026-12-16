@@ -8,6 +8,7 @@
 #include "Item.h"
 #include "Filtering.h"
 #include "FinderBasic.h"
+#include "FinderArchive.h"
 #include "FinderMtp.h"
 #include "FinderRemote.h"
 #include "FinderNtfs.h"
@@ -29,7 +30,7 @@ public:
     ScanBatch(CItem* parent, BlockingQueue<CItem*>* queue) : m_parent(parent), m_queue(queue)
     {
         m_children.reserve(BatchSize);
-        if (COptions::ScanForDuplicates && !parent->IsTypeOrFlag(ITF_REMOTE)) m_duplicates.reserve(BatchSize);
+        if (COptions::ScanForDuplicates && parent->SupportsDuplicateScan()) m_duplicates.reserve(BatchSize);
     }
     ~ScanBatch() { Flush(); }
 
@@ -37,16 +38,20 @@ public:
 
     void Add(CItem* child)
     {
-        if (m_parent->IsTypeOrFlag(ITF_MTP, ITF_REMOTE, ITF_WSL))
-            child->SetFlag(m_parent->GetRawType() & (ITF_MTP | ITF_REMOTE | ITF_WSL));
+        if (m_parent->IsTypeOrFlag(ITF_MTP, ITF_REMOTE, ITF_WSL, ITF_ARCHIVE))
+            child->SetFlag(m_parent->GetRawType() & (ITF_MTP | ITF_REMOTE | ITF_WSL | ITF_ARCHIVE));
         child->SetParent(m_parent);
         m_children.push_back(child);
         m_physical += child->GetSizePhysical();
         m_logical += child->GetSizeLogical();
         m_lastChange = std::max(m_lastChange, child->GetLastChange());
-        if (!child->IsTypeOrFlag(IT_FILE)) { ++m_folders; return; }
+        if (!child->IsTypeOrFlag(IT_FILE))
+        {
+            if (child->IsTypeOrFlag(IT_CONTAINER)) ++m_folders;
+            return;
+        }
 
-        if (COptions::ScanForDuplicates && !child->IsTypeOrFlag(ITF_REMOTE)) m_duplicates.push_back(child);
+        if (COptions::ScanForDuplicates && child->SupportsDuplicateScan()) m_duplicates.push_back(child);
         ++m_files;
         auto& [files, bytes] = m_extensions[child->GetExtension()];
         ++files;
@@ -301,7 +306,7 @@ bool CItem::IsMtpRoot() const noexcept
 
 bool CItem::HasShellIdentity() const noexcept
 {
-    if (IsTypeOrFlag(ITF_REMOTE)) return false;
+    if (IsTypeOrFlag(ITF_REMOTE) || IsArchiveEntry()) return false;
     return !IsTypeOrFlag(ITF_MTP) || FinderMtp::HasShellIdentity(m_index);
 }
 
@@ -604,17 +609,17 @@ ULONGLONG CItem::GetItemsCount() const noexcept
 
 void CItem::ExtensionDataAdd()
 {
-    if (!IsTypeOrFlag(IT_FILE) || IsTypeOrFlag(ITF_EXTDATA)) return;
+    if ((!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) || IsTypeOrFlag(ITF_EXTDATA)) return;
     const auto record = CWinDirStatModel::Get()->GetExtensionDataRecord(GetExtension());
-    record->AddFile(GetSizeLogical());
+    record->AddFile(IsTypeOrFlag(IT_FILE) ? GetSizeLogical() : GetSizePhysical());
     SetFlag(ITF_EXTDATA);
 }
 
 void CItem::ExtensionDataRemove()
 {
-    if (!IsTypeOrFlag(IT_FILE) || !IsTypeOrFlag(ITF_EXTDATA)) return;
+    if ((!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) || !IsTypeOrFlag(ITF_EXTDATA)) return;
     const auto record = CWinDirStatModel::Get()->GetExtensionDataRecord(GetExtension());
-    record->RemoveFile(GetSizeLogical());
+    record->RemoveFile(IsTypeOrFlag(IT_FILE) ? GetSizeLogical() : GetSizePhysical());
     if (record->GetFiles() == 0) CWinDirStatModel::Get()->GetExtensionData()->erase(GetExtension());
     SetFlag(ITF_EXTDATA, true);
 }
@@ -627,6 +632,8 @@ void CItem::ExtensionDataProcessChildren(const bool remove)
         CItem* const item = childStack.back();
         childStack.pop_back();
 
+        if (item->UsesArchiveFileIcon())
+            remove ? item->ExtensionDataRemove() : item->ExtensionDataAdd();
         if (item->IsTypeOrFlag(IT_MYCOMPUTER, IT_DIRECTORY, IT_DRIVE))
             childStack.append_range(item->GetChildren());
         else if (item->IsTypeOrFlag(IT_FILE))
@@ -771,7 +778,7 @@ std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
 
 bool CItem::HasExtension(const std::wstring_view extension) const noexcept
 {
-    if (extension.empty() || !IsTypeOrFlag(IT_FILE)) return false;
+    if (extension.empty() || (!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon())) return false;
 
     const auto name = GetNameView();
     if (extension.size() > name.size()) return false;
@@ -782,7 +789,7 @@ bool CItem::HasExtension(const std::wstring_view extension) const noexcept
 
 std::wstring CItem::GetExtension() const
 {
-    if (!IsTypeOrFlag(IT_FILE)) return GetName();
+    if (!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) return GetName();
     const auto name = GetNameView();
     const auto dot = name.rfind(L'.');
     if (dot == name.npos) return {};
@@ -909,11 +916,16 @@ std::wstring CItem::GetFolderPath() const
     return path;
 }
 
+bool CItem::UsesArchiveFileIcon() const noexcept
+{
+    return IsTypeOrFlag(ITF_ARCHIVE) && IsTypeOrFlag(IT_DIRECTORY) && FinderArchive::IsArchiveName(GetNameView());
+}
+
 std::wstring CItem::GetIconPath() const
 {
     // Items without a filesystem path resolve their icon by file type through a synthetic path.
     return SupportsFilesystemApis() || IsMtpRoot() ? GetPath() :
-        L"C:\\~" + (IsTypeOrFlag(IT_FILE) ? GetExtension() : std::wstring{});
+        L"C:\\~" + (IsTypeOrFlag(IT_FILE) || UsesArchiveFileIcon() ? GetExtension() : std::wstring{});
 }
 
 bool CItem::HasUncPath() const
@@ -1230,25 +1242,32 @@ void CItem::UpdateStatsFromDisk()
     }
 }
 
-void CItem::ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue)
+template <typename FinderType, typename GetRelativeFn, typename MakeDirFn>
+auto CItem::ScanFlat(FinderType& finder, BlockingQueue<CItem*>* queue,
+    GetRelativeFn&& getRelative, MakeDirFn&& makeDir)
 {
-    // Build the hierarchy directly from flat pages without scheduling synthetic prefixes for network reads.
+    // Build the hierarchy directly from flat entries without scheduling synthetic prefixes for reads.
     std::unordered_map<std::wstring, CItem*, string_hash, std::equal_to<>> directories{ { L"", this } };
     std::optional<ScanBatch> batch;
-    const auto addDirectory = [queue](CItem* parent, const std::wstring_view name)
+    const auto addDirectory = [queue, &makeDir](CItem* parent, const std::wstring_view name)
     {
-        auto* child = CItem::Create(IT_DIRECTORY, StorageSource::EscapeName(name));
+        CItem* child = makeDir(name);
         child->SetAttributes(FILE_ATTRIBUTE_DIRECTORY);
         ScanBatch directoryBatch(parent, queue);
         directoryBatch.Add(child);
         directoryBatch.Flush();
         return child;
     };
-    finder.UseFlatListing(true);
+
     for (bool found = finder.FindFile(this); found; found = finder.FindNext())
     {
-        queue->WaitIfSuspended();
-        const auto relative = finder.GetRelativeKey();
+        if (queue->IsPauseOrCancelRequested())
+        {
+            if (batch) batch->FlushIfNeeded(true);
+            queue->WaitIfSuspended();
+        }
+
+        const auto relative = getRelative(finder);
         size_t start = 0;
         CItem* parent = this;
         for (size_t slash = relative.find(L'/'); slash != relative.npos; slash = relative.find(L'/', start))
@@ -1263,6 +1282,7 @@ void CItem::ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue)
             }
             start = slash + 1;
         }
+
         finder.SetEntryName(relative.substr(start));
         if (finder.IsDirectory())
         {
@@ -1275,6 +1295,7 @@ void CItem::ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue)
             }
             continue;
         }
+
         if (CFiltering::IsFilterActive() && CFiltering::IsFilteredOut(finder.GetFileName(), {},
             finder.GetFileSizeLogical(), finder.GetLastWriteTime())) continue;
         if (!batch || batch->GetParent() != parent) batch.emplace(parent, queue);
@@ -1290,6 +1311,42 @@ void CItem::ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue)
         directory->SetScanResult({ result.outcome, directory == this ? result.error : L"" });
         if (directory != this) directory->SetDone();
     }
+    return directories;
+}
+
+void CItem::ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue)
+{
+    finder.UseFlatListing(true);
+    (void)ScanFlat(finder, queue,
+        [](const FinderRemote& f) noexcept { return f.GetRelativeKey(); },
+        [](const std::wstring_view name) { return CItem::Create(IT_DIRECTORY, StorageSource::EscapeName(name)); });
+}
+
+void CItem::ScanArchiveFlat(FinderArchive& finder, BlockingQueue<CItem*>* queue)
+{
+    const auto directories = ScanFlat(finder, queue,
+        [](const FinderArchive& f) noexcept { return f.GetRelativePath(); },
+        [&finder](const std::wstring_view name)
+        {
+            auto* child = Create(IT_DIRECTORY | ITF_ARCHIVE, name);
+            child->SetLastChange(finder.GetLastWriteTime());
+            return child;
+        });
+
+    if (const ULONGLONG overhead = finder.GetOverheadPhysical(); overhead > 0)
+    {
+        auto* const overheadItem = Create(IT_UNKNOWN | ITF_ARCHIVE, Localization::Lookup(IDS_ARCHIVE_OVERHEAD));
+        overheadItem->SetSizePhysical(overhead);
+        overheadItem->SetDone();
+        ScanBatch overheadBatch(this, queue);
+        overheadBatch.Add(overheadItem);
+        overheadBatch.Flush();
+    }
+
+    for (auto* directory : directories | std::views::values)
+    {
+        if (directory->UsesArchiveFileIcon()) directory->ExtensionDataAdd();
+    }
 }
 
 void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextNtfs, FinderBasicContext& contextBasic,
@@ -1301,6 +1358,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
     FinderWsl finderWsl(&contextWsl);
     FinderMtp finderMtp;
     FinderRemote finderRemote(remoteSource, queue);
+    FinderArchive finderArchive(queue);
     const bool filterDirectories = CFiltering::HasDirectoryFilters();
 
     for (auto itemOpt = queue->Pop(); itemOpt.has_value(); itemOpt = queue->Pop())
@@ -1328,6 +1386,14 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
 
         if (item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY))
         {
+            if (item->IsArchiveContainer())
+            {
+                item->ScanArchiveFlat(finderArchive, queue);
+                item->UpwardSubtractReadJobs(1);
+                item->UpwardDrivePacman();
+                continue;
+            }
+
             // WSL folders come from a tree the helper lists inside the distribution; one shown in place of its
             // virtual disk has no share to fall back on, since the share also lists other filesystems
             const bool wslHelper = item->IsTypeOrFlag(ITF_WSL) && (COptions::UseFastScanEngine ||
@@ -1436,6 +1502,18 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
                             disk->UpwardAddReadJobs(1);
                             continue;
                         }
+                    }
+
+                    if (COptions::ScanArchives && !item->IsTypeOrFlag(ITF_ARCHIVE, ITF_REMOTE, ITF_MTP, ITF_WSL) &&
+                        FinderArchive::IsArchiveName(finder->GetFileName()) &&
+                        FinderArchive::IsValidArchive(item->GetPathWithoutSlash() + L'\\' + std::wstring(finder->GetFileName())))
+                    {
+                        auto* const archive = Create(IT_DIRECTORY | ITF_ARCHIVE, finder->GetFileName());
+                        archive->SetLastChange(finder->GetLastWriteTime());
+                        archive->SetAttributes(finder->GetAttributes());
+                        batch.Add(archive);
+                        archive->UpwardAddReadJobs(1);
+                        continue;
                     }
 
                     item->AddFile(*finder, batch);

@@ -420,9 +420,10 @@ HICON CItem::GetIcon()
     // Supply synthetic filesystem paths for remote file-type icons.
     const CItem* refItem = GetLinkedItem();
     const bool remote = !refItem->SupportsFilesystemApis();
+    const bool archiveFileIcon = refItem->UsesArchiveFileIcon();
     const DWORD attributes = remote ?
-        (refItem->IsTypeOrFlag(IT_DIRECTORY) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
-        refItem->GetAttributes();
+        (refItem->IsTypeOrFlag(IT_DIRECTORY) && !archiveFileIcon ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
+        (archiveFileIcon ? (refItem->GetAttributes() & ~FILE_ATTRIBUTE_DIRECTORY) : refItem->GetAttributes());
     GetIconHandler()->DoAsyncShellInfoLookup(std::make_tuple(this,
         viewState->control, refItem->GetIconPath(), attributes, &viewState->icon, nullptr));
 

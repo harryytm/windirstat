@@ -183,10 +183,12 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="Filtering.h" />
     <ClInclude Include="HelpersInterface.h" />
     <ClInclude Include="HelpersTasks.h" />
+    <ClInclude Include="InflateStream.h" />
     <ClInclude Include="..\contrib\xxhash\xxhash.h" />
     <ClInclude Include="Pages\PagePrompts.h" />
     <ClInclude Include="Views\ControlView.h" />
     <ClInclude Include="Finder.h" />
+    <ClInclude Include="FinderArchive.h" />
     <ClInclude Include="FinderMtp.h" />
     <ClInclude Include="FinderRemote.h" />
     <ClInclude Include="FinderWsl.h" />
@@ -284,6 +286,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Pages\PagePrompts.cpp" />
     <ClCompile Include="Views\ControlView.cpp" />
     <ClCompile Include="Controls\FileSearchControl.cpp" />
+    <ClCompile Include="FinderArchive.cpp" />
     <ClCompile Include="FinderBasic.cpp" />
     <ClCompile Include="FinderMtp.cpp" />
     <ClCompile Include="FinderRemote.cpp" />
@@ -308,6 +311,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="HelpersInterface.cpp" />
+    <ClCompile Include="InflateStream.cpp" />
     <ClCompile Include="Item.cpp">
     </ClCompile>
     <ClCompile Include="ItemDupe.cpp" />

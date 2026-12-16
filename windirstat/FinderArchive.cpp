@@ -1,0 +1,1182 @@
+﻿// WinDirStat - Windows Directory Statistics
+// Copyright © WinDirStat Team
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Distributed WITHOUT ANY WARRANTY; see LICENSE.md for details.
+
+#include "pch.h"
+#include "FinderArchive.h"
+#include "InflateStream.h"
+#include <charconv>
+
+namespace
+{
+    constexpr int MaxNestDepth = 4;
+    constexpr size_t MaxArchiveEntries = 1'000'000;
+    constexpr ULONGLONG MaxNestedInflateBytes = 64ull * wds::Mi;
+    constexpr ULONGLONG MaxGzipInflateBytes = 64ull * wds::Gi;
+    constexpr size_t ReadBufferSize = 64 * wds::Ki;
+
+    namespace ZipSpec
+    {
+        constexpr uint32_t SigLocalFile = 0x04034B50u;
+        constexpr uint32_t SigCentralDir = 0x02014B50u;
+        constexpr uint32_t SigEocd = 0x06054B50u;
+        constexpr uint32_t SigZip64Eocd = 0x06064B50u;
+        constexpr uint32_t SigZip64Loc = 0x07064B50u;
+        constexpr uint16_t FlagEncrypted = 0x0001u;
+        constexpr uint16_t FlagUtf8 = 0x0800u;
+        constexpr uint16_t MethodStore = 0u;
+        constexpr uint16_t MethodDeflate = 8u;
+        constexpr uint16_t ExtraTagZip64 = 0x0001u;
+    }
+
+    enum class ArchiveKind : uint8_t { None, Zip, Tar, Gzip, TarGz };
+
+    bool EndsWithIgnoreCase(const std::wstring_view s, const std::wstring_view suffix) noexcept
+    {
+        return s.size() > suffix.size() &&
+            _wcsnicmp(s.data() + s.size() - suffix.size(), suffix.data(), suffix.size()) == 0;
+    }
+
+    ArchiveKind DetectArchiveKind(const std::wstring_view name) noexcept
+    {
+        if (EndsWithIgnoreCase(name, L".zip")) return ArchiveKind::Zip;
+        if (EndsWithIgnoreCase(name, L".tar")) return ArchiveKind::Tar;
+        if (EndsWithIgnoreCase(name, L".tar.gz") || EndsWithIgnoreCase(name, L".tgz")) return ArchiveKind::TarGz;
+        if (EndsWithIgnoreCase(name, L".gz")) return ArchiveKind::Gzip;
+        return ArchiveKind::None;
+    }
+
+    std::wstring_view ExtractFileName(const std::wstring_view path) noexcept
+    {
+        const size_t slash = path.find_last_of(L"\\/");
+        return slash == std::wstring_view::npos ? path : path.substr(slash + 1);
+    }
+
+    template <typename T>
+    T ReadLE(const uint8_t* p) noexcept
+    {
+        T v = 0;
+        std::memcpy(&v, p, sizeof(v));
+        return v;
+    }
+
+    FILETIME UnixTimeToFileTime(const uint64_t unixSeconds) noexcept
+    {
+        if (unixSeconds == 0 || unixSeconds > 0x0000000F00000000ull) return {};
+        const ULONGLONG ticks = (unixSeconds + 11644473600ull) * 10000000ull;
+        return FILETIME{ static_cast<DWORD>(ticks & 0xFFFFFFFFull), static_cast<DWORD>(ticks >> 32) };
+    }
+
+    FILETIME DosTimeToFileTime(const uint16_t dosDate, const uint16_t dosTime) noexcept
+    {
+        FILETIME localFt{};
+        FILETIME utcFt{};
+        if (dosDate == 0 && dosTime == 0) return {};
+        if (!DosDateTimeToFileTime(dosDate, dosTime, &localFt)) return {};
+        if (!LocalFileTimeToFileTime(&localFt, &utcFt)) return localFt;
+        return utcFt;
+    }
+
+    std::wstring MultiByteToWide(const std::string_view bytes, const UINT codePage)
+    {
+        if (bytes.empty()) return {};
+        const DWORD flags = codePage == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+        const int len = MultiByteToWideChar(codePage, flags, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+        if (len <= 0) return {};
+        std::wstring result;
+        result.resize_and_overwrite(static_cast<size_t>(len), [&](WCHAR* buf, const size_t n) noexcept
+        {
+            return static_cast<size_t>(MultiByteToWideChar(codePage, flags, bytes.data(), static_cast<int>(bytes.size()), buf, static_cast<int>(n)));
+        });
+        return result;
+    }
+
+    std::wstring DecodeZipName(const std::string_view raw, const bool utf8)
+    {
+        if (utf8)
+        {
+            if (auto w = MultiByteToWide(raw, CP_UTF8); !w.empty()) return w;
+        }
+        if (auto w = MultiByteToWide(raw, CP_OEMCP); !w.empty()) return w;
+        return MultiByteToWide(raw, CP_ACP);
+    }
+
+    bool NormalizeArchivePath(const std::wstring_view raw, std::wstring& outPath, bool& isDir)
+    {
+        outPath.clear();
+        if (raw.empty()) return false;
+
+        std::wstring tmp(raw);
+        for (WCHAR& ch : tmp)
+        {
+            if (ch == L'\\') ch = L'/';
+        }
+        isDir = isDir || tmp.ends_with(L'/');
+
+        std::wstring_view view(tmp);
+        if (view.size() >= 2 && view[1] == L':') view.remove_prefix(2);
+        while (view.starts_with(L'/')) view.remove_prefix(1);
+        while (view.ends_with(L'/')) view.remove_suffix(1);
+
+        size_t pos = 0;
+        while (pos < view.size())
+        {
+            const size_t next = view.find(L'/', pos);
+            const std::wstring_view seg = next == std::wstring_view::npos ?
+                view.substr(pos) : view.substr(pos, next - pos);
+            pos = next == std::wstring_view::npos ? view.size() : next + 1;
+
+            if (seg.empty() || seg == L".") continue;
+            if (seg == L"..") return false;
+            if (!outPath.empty()) outPath += L'/';
+            outPath += seg;
+        }
+        return !outPath.empty();
+    }
+
+    std::wstring JoinArchivePrefix(const std::wstring_view prefix, const std::wstring_view relative)
+    {
+        return prefix.empty() ? std::wstring(relative) : std::wstring(prefix) + L'/' + std::wstring(relative);
+    }
+
+    class ByteReader final
+    {
+    public:
+        ByteReader(const HANDLE handle, const ULONGLONG baseOffset, const ULONGLONG size)
+            : m_handle(handle), m_baseOffset(baseOffset), m_size(size),
+              m_buffer(static_cast<size_t>(std::min<ULONGLONG>(ReadBufferSize, std::max<ULONGLONG>(size, 1))))
+        {
+        }
+
+        explicit ByteReader(const std::span<const std::byte> mem) noexcept
+            : m_mem(mem), m_size(mem.size()), m_isMemory(true)
+        {
+        }
+
+        ULONGLONG Size() const noexcept { return m_size; }
+        ULONGLONG Tell() const noexcept { return m_pos; }
+
+        bool Seek(const ULONGLONG offset) noexcept
+        {
+            if (offset > m_size) return false;
+            m_pos = offset;
+            return true;
+        }
+
+        ByteReader SubReader(const ULONGLONG offset, const ULONGLONG length) const
+        {
+            const ULONGLONG clamped = offset <= m_size ? std::min(length, m_size - offset) : 0;
+            if (m_isMemory)
+            {
+                return ByteReader(m_mem.subspan(static_cast<size_t>(std::min<ULONGLONG>(offset, m_size)),
+                    static_cast<size_t>(clamped)));
+            }
+            return ByteReader(m_handle, m_baseOffset + offset, clamped);
+        }
+
+        size_t ReadSome(void* dst, const size_t n) noexcept
+        {
+            if (n == 0 || m_pos >= m_size) return 0;
+            const size_t toRead = static_cast<size_t>(std::min<ULONGLONG>(n, m_size - m_pos));
+
+            if (m_isMemory)
+            {
+                std::memcpy(dst, m_mem.data() + m_pos, toRead);
+                m_pos += toRead;
+                return toRead;
+            }
+
+            auto* out = static_cast<uint8_t*>(dst);
+            size_t total = 0;
+            while (total < toRead)
+            {
+                if (m_pos < m_bufStart || m_pos >= m_bufStart + m_bufLen)
+                {
+                    if (!Refill()) break;
+                }
+                const size_t offsetInBuf = static_cast<size_t>(m_pos - m_bufStart);
+                const size_t avail = m_bufLen - offsetInBuf;
+                const size_t chunk = std::min(avail, toRead - total);
+                std::memcpy(out + total, m_buffer.data() + offsetInBuf, chunk);
+                m_pos += chunk;
+                total += chunk;
+            }
+            return total;
+        }
+
+        bool ReadExact(void* dst, const size_t n) noexcept
+        {
+            return ReadSome(dst, n) == n;
+        }
+
+        bool ReadByte(uint8_t& out) noexcept
+        {
+            if (m_pos >= m_size) return false;
+            if (m_isMemory)
+            {
+                out = static_cast<uint8_t>(m_mem[static_cast<size_t>(m_pos++)]);
+                return true;
+            }
+            if (m_pos < m_bufStart || m_pos >= m_bufStart + m_bufLen)
+            {
+                if (!Refill()) return false;
+            }
+            out = m_buffer[static_cast<size_t>(m_pos - m_bufStart)];
+            ++m_pos;
+            return true;
+        }
+
+    private:
+        bool Refill() noexcept
+        {
+            if (m_pos >= m_size) return false;
+            LARGE_INTEGER li{};
+            li.QuadPart = static_cast<LONGLONG>(m_baseOffset + m_pos);
+            if (!SetFilePointerEx(m_handle, li, nullptr, FILE_BEGIN)) return false;
+
+            const DWORD toRead = static_cast<DWORD>(std::min<ULONGLONG>(m_buffer.size(), m_size - m_pos));
+            DWORD bytesRead = 0;
+            if (!ReadFile(m_handle, m_buffer.data(), toRead, &bytesRead, nullptr) || bytesRead == 0) return false;
+            m_bufStart = m_pos;
+            m_bufLen = bytesRead;
+            return true;
+        }
+
+        HANDLE m_handle = INVALID_HANDLE_VALUE;
+        ULONGLONG m_baseOffset = 0;
+        ULONGLONG m_size = 0;
+        ULONGLONG m_pos = 0;
+        std::vector<uint8_t> m_buffer;
+        ULONGLONG m_bufStart = 0;
+        size_t m_bufLen = 0;
+        std::span<const std::byte> m_mem;
+        bool m_isMemory = false;
+    };
+
+    InflateSource MakeInflateSource(ByteReader& reader) noexcept
+    {
+        return { &reader, [](void* ctx, uint8_t& out) noexcept { return static_cast<ByteReader*>(ctx)->ReadByte(out); } };
+    }
+
+    InflateCancel MakeInflateCancel(BlockingQueue<CItem*>* queue) noexcept
+    {
+        if (queue == nullptr) return {};
+        return { queue, [](void* ctx)
+        {
+            auto* q = static_cast<BlockingQueue<CItem*>*>(ctx);
+            if (q->IsPauseOrCancelRequested()) q->WaitIfSuspended();
+        } };
+    }
+
+    using Entry = FinderArchive::Entry;
+
+    struct ParseContext
+    {
+        std::vector<Entry>& out;
+        BlockingQueue<CItem*>* queue = nullptr;
+        size_t& totalEntries;
+        int depth = 0;
+        std::wstring_view prefix;
+
+        void CheckPauseOrCancel() const
+        {
+            if (queue != nullptr && queue->IsPauseOrCancelRequested()) queue->WaitIfSuspended();
+        }
+        bool CanRecurse() const noexcept { return depth < MaxNestDepth; }
+        bool TryReserveEntry() noexcept
+        {
+            if (totalEntries >= MaxArchiveEntries) return false;
+            ++totalEntries;
+            return true;
+        }
+    };
+
+    ULONGLONG MulDivU64(const ULONGLONG a, const ULONGLONG b, const ULONGLONG c) noexcept
+    {
+#ifdef _M_X64
+        unsigned __int64 high = 0;
+        const unsigned __int64 low = _umul128(a, b, &high);
+        unsigned __int64 rem = 0;
+        return _udiv128(high, low, c, &rem);
+#else
+        return static_cast<ULONGLONG>((static_cast<long double>(a) * static_cast<long double>(b)) /
+            static_cast<long double>(c));
+#endif
+    }
+
+    ULONGLONG ProratePhysicalSizes(const std::span<Entry> entries, const ULONGLONG targetPhysical,
+        const bool useLogical) noexcept
+    {
+        ULONGLONG totalWeight = 0;
+        for (const auto& e : entries)
+        {
+            if ((e.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+            totalWeight += useLogical ? e.sizeLogical : e.sizePhysical;
+        }
+        if (totalWeight == 0)
+        {
+            for (auto& e : entries)
+            {
+                if ((e.attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) e.sizePhysical = 0;
+            }
+            return targetPhysical;
+        }
+
+        ULONGLONG assigned = 0;
+        for (auto& e : entries)
+        {
+            if ((e.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+            const ULONGLONG w = useLogical ? e.sizeLogical : e.sizePhysical;
+            e.sizePhysical = MulDivU64(targetPhysical, w, totalWeight);
+            assigned += e.sizePhysical;
+        }
+
+        ULONGLONG rem = targetPhysical > assigned ? targetPhysical - assigned : 0;
+        for (auto& e : entries)
+        {
+            if (rem == 0) break;
+            if ((e.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+            const ULONGLONG w = useLogical ? e.sizeLogical : e.sizePhysical;
+            if (w == 0) continue;
+            ++e.sizePhysical;
+            --rem;
+        }
+        return rem;
+    }
+
+    ULONGLONG ReconcilePhysicalSizes(const std::span<Entry> entries, const ULONGLONG targetPhysical,
+        const bool isSolid) noexcept
+    {
+        if (isSolid) return ProratePhysicalSizes(entries, targetPhysical, true);
+
+        ULONGLONG sumPhysical = 0;
+        for (const auto& e : entries)
+        {
+            if ((e.attributes & FILE_ATTRIBUTE_DIRECTORY) == 0) sumPhysical += e.sizePhysical;
+        }
+        if (sumPhysical <= targetPhysical) return targetPhysical - sumPhysical;
+
+        (void)ProratePhysicalSizes(entries, targetPhysical, false);
+        return 0;
+    }
+
+    bool ParseArchiveAny(ByteReader& reader, std::wstring_view containerName, ParseContext& ctx, bool& isSolidStream);
+
+    bool TryAppendNestedArchive(ByteReader& nestedReader, const std::wstring_view nestedName,
+        const std::wstring_view nestedPrefix, const ULONGLONG outerCompressedSize, ParseContext& ctx)
+    {
+        std::vector<Entry> sub;
+        const size_t savedTotal = ctx.totalEntries;
+        ParseContext childCtx{ sub, ctx.queue, ctx.totalEntries, ctx.depth + 1, nestedPrefix };
+        bool subSolid = false;
+        if (!ParseArchiveAny(nestedReader, nestedName, childCtx, subSolid) || sub.empty())
+        {
+            ctx.totalEntries = savedTotal;
+            return false;
+        }
+
+        (void)ReconcilePhysicalSizes(sub, outerCompressedSize, subSolid);
+        ctx.out.insert(ctx.out.end(), std::make_move_iterator(sub.begin()), std::make_move_iterator(sub.end()));
+        return true;
+    }
+
+    bool LocateZipCentralDirectory(ByteReader& reader, uint64_t& cdOffset, uint64_t& cdSize)
+    {
+        const ULONGLONG fileSize = reader.Size();
+        if (fileSize < 22) return false;
+
+        uint8_t fastEocd[22]{};
+        ULONGLONG eocdAbs = fileSize - 22;
+        uint8_t eocdBuf[22]{};
+        bool foundFast = reader.Seek(eocdAbs) && reader.ReadExact(fastEocd, sizeof(fastEocd)) &&
+            ReadLE<uint32_t>(fastEocd) == ZipSpec::SigEocd && ReadLE<uint16_t>(fastEocd + 20) == 0;
+
+        if (foundFast)
+        {
+            std::memcpy(eocdBuf, fastEocd, sizeof(eocdBuf));
+        }
+        else
+        {
+            const size_t tailSize = static_cast<size_t>(std::min<ULONGLONG>(fileSize, 65536ull + 22ull));
+            const ULONGLONG tailOffset = fileSize - tailSize;
+            std::vector<uint8_t> tail(tailSize);
+            if (!reader.Seek(tailOffset) || !reader.ReadExact(tail.data(), tailSize)) return false;
+
+            size_t eocdInTail = std::string::npos;
+            for (size_t i = tailSize - 22;; --i)
+            {
+                if (ReadLE<uint32_t>(tail.data() + i) == ZipSpec::SigEocd)
+                {
+                    const uint16_t commentLen = ReadLE<uint16_t>(tail.data() + i + 20);
+                    if (i + 22 + commentLen == tailSize)
+                    {
+                        eocdInTail = i;
+                        break;
+                    }
+                }
+                if (i == 0) break;
+            }
+            if (eocdInTail == std::string::npos) return false;
+
+            eocdAbs = tailOffset + eocdInTail;
+            std::memcpy(eocdBuf, tail.data() + eocdInTail, sizeof(eocdBuf));
+        }
+
+        cdSize = ReadLE<uint32_t>(eocdBuf + 12);
+        cdOffset = ReadLE<uint32_t>(eocdBuf + 16);
+
+        if ((cdSize == 0xFFFFFFFFu || cdOffset == 0xFFFFFFFFu || ReadLE<uint16_t>(eocdBuf + 10) == 0xFFFFu) &&
+            eocdAbs >= 20)
+        {
+            uint8_t loc[20]{};
+            if (reader.Seek(eocdAbs - 20) && reader.ReadExact(loc, sizeof(loc)) &&
+                ReadLE<uint32_t>(loc) == ZipSpec::SigZip64Loc)
+            {
+                const uint64_t z64Offset = ReadLE<uint64_t>(loc + 8);
+                uint8_t z64[56]{};
+                if (eocdAbs >= 56 && z64Offset <= eocdAbs - 56 &&
+                    reader.Seek(z64Offset) && reader.ReadExact(z64, sizeof(z64)) &&
+                    ReadLE<uint32_t>(z64) == ZipSpec::SigZip64Eocd)
+                {
+                    cdSize = ReadLE<uint64_t>(z64 + 40);
+                    cdOffset = ReadLE<uint64_t>(z64 + 48);
+                }
+            }
+        }
+
+        return cdOffset <= fileSize && cdSize <= fileSize - cdOffset;
+    }
+
+    void ApplyZip64Extra(const std::span<const uint8_t> extra, uint64_t& uncompSize,
+        uint64_t& compSize, uint64_t& localOffset) noexcept
+    {
+        for (size_t p = 0; p + 4 <= extra.size();)
+        {
+            const uint16_t tag = ReadLE<uint16_t>(extra.data() + p);
+            const uint16_t sz = ReadLE<uint16_t>(extra.data() + p + 2);
+            p += 4;
+            if (sz > extra.size() - p) break;
+            if (tag == ZipSpec::ExtraTagZip64)
+            {
+                size_t ep = p;
+                const size_t end = p + sz;
+                if (uncompSize == 0xFFFFFFFFu && ep + 8 <= end)
+                {
+                    uncompSize = ReadLE<uint64_t>(extra.data() + ep);
+                    ep += 8;
+                }
+                if (compSize == 0xFFFFFFFFu && ep + 8 <= end)
+                {
+                    compSize = ReadLE<uint64_t>(extra.data() + ep);
+                    ep += 8;
+                }
+                if (localOffset == 0xFFFFFFFFu && ep + 8 <= end)
+                {
+                    localOffset = ReadLE<uint64_t>(extra.data() + ep);
+                }
+                break;
+            }
+            p += sz;
+        }
+    }
+
+    bool TryExpandNestedZipEntry(ByteReader& reader, const ULONGLONG fileSize, const uint64_t localOffset,
+        const uint64_t compSize, const uint16_t method, const std::wstring_view normPath,
+        const std::wstring_view fullRel, ParseContext& ctx)
+    {
+        uint8_t lfh[30]{};
+        if (fileSize < 30 || localOffset > fileSize - 30 || !reader.Seek(localOffset) ||
+            !reader.ReadExact(lfh, sizeof(lfh)) || ReadLE<uint32_t>(lfh) != ZipSpec::SigLocalFile)
+        {
+            return false;
+        }
+
+        const ULONGLONG headerSpan = 30ull + ReadLE<uint16_t>(lfh + 26) + ReadLE<uint16_t>(lfh + 28);
+        if (headerSpan > fileSize - localOffset) return false;
+        const ULONGLONG dataOffset = localOffset + headerSpan;
+        if (compSize > fileSize - dataOffset) return false;
+
+        if (method == ZipSpec::MethodStore)
+        {
+            ByteReader subReader = reader.SubReader(dataOffset, compSize);
+            return TryAppendNestedArchive(subReader, normPath, fullRel, compSize, ctx);
+        }
+
+        if (!reader.Seek(dataOffset)) return false;
+        std::vector<std::byte> inflated;
+        if (!InflateToBuffer(MakeInflateSource(reader), compSize, inflated, MaxNestedInflateBytes,
+            MakeInflateCancel(ctx.queue)))
+        {
+            return false;
+        }
+        ByteReader subReader(inflated);
+        return TryAppendNestedArchive(subReader, normPath, fullRel, compSize, ctx);
+    }
+
+    bool ParseZip(ByteReader& reader, ParseContext& ctx)
+    {
+        const ULONGLONG fileSize = reader.Size();
+        uint64_t cdOffset = 0;
+        uint64_t cdSize = 0;
+        if (!LocateZipCentralDirectory(reader, cdOffset, cdSize)) return false;
+        if (!reader.Seek(cdOffset)) return false;
+
+        const ULONGLONG cdEnd = cdOffset + cdSize;
+        while (reader.Tell() < cdEnd)
+        {
+            ctx.CheckPauseOrCancel();
+
+            uint8_t hdr[46]{};
+            if (!reader.ReadExact(hdr, sizeof(hdr)) || ReadLE<uint32_t>(hdr) != ZipSpec::SigCentralDir) return false;
+
+            const uint16_t flags = ReadLE<uint16_t>(hdr + 8);
+            const uint16_t method = ReadLE<uint16_t>(hdr + 10);
+            const uint16_t dosTime = ReadLE<uint16_t>(hdr + 12);
+            const uint16_t dosDate = ReadLE<uint16_t>(hdr + 14);
+            uint64_t compSize = ReadLE<uint32_t>(hdr + 20);
+            uint64_t uncompSize = ReadLE<uint32_t>(hdr + 24);
+            const uint16_t nameLen = ReadLE<uint16_t>(hdr + 28);
+            const uint16_t extraLen = ReadLE<uint16_t>(hdr + 30);
+            const uint16_t commentLen = ReadLE<uint16_t>(hdr + 32);
+            const uint32_t extAttr = ReadLE<uint32_t>(hdr + 38);
+            uint64_t localOffset = ReadLE<uint32_t>(hdr + 42);
+
+            std::string rawName(nameLen, '\0');
+            if (nameLen > 0 && !reader.ReadExact(rawName.data(), nameLen)) return false;
+
+            std::vector<uint8_t> extra(extraLen);
+            if (extraLen > 0 && !reader.ReadExact(extra.data(), extraLen)) return false;
+
+            if (commentLen > 0 && (commentLen > reader.Size() - reader.Tell() ||
+                !reader.Seek(reader.Tell() + commentLen)))
+            {
+                return false;
+            }
+
+            ApplyZip64Extra(extra, uncompSize, compSize, localOffset);
+
+            const std::wstring decoded = DecodeZipName(rawName, (flags & ZipSpec::FlagUtf8) != 0);
+            bool isDir = (extAttr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            std::wstring normPath;
+            if (!NormalizeArchivePath(decoded, normPath, isDir)) continue;
+
+            const FILETIME ft = DosTimeToFileTime(dosDate, dosTime);
+            const std::wstring fullRel = JoinArchivePrefix(ctx.prefix, normPath);
+
+            if (!isDir && ctx.CanRecurse() && (flags & ZipSpec::FlagEncrypted) == 0 &&
+                uncompSize <= MaxNestedInflateBytes && FinderArchive::IsArchiveName(normPath) &&
+                (method == ZipSpec::MethodStore || method == ZipSpec::MethodDeflate))
+            {
+                const ULONGLONG savedCdPos = reader.Tell();
+                const bool expanded = TryExpandNestedZipEntry(reader, fileSize, localOffset,
+                    compSize, method, normPath, fullRel, ctx);
+                (void)reader.Seek(savedCdPos);
+                if (expanded) continue;
+            }
+
+            if (!ctx.TryReserveEntry()) return false;
+            Entry entry;
+            entry.path = fullRel;
+            entry.sizePhysical = isDir ? 0 : compSize;
+            entry.sizeLogical = isDir ? 0 : uncompSize;
+            entry.lastWrite = ft;
+            entry.attributes = isDir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+            ctx.out.push_back(std::move(entry));
+        }
+        return true;
+    }
+
+    class TarSource final
+    {
+    public:
+        explicit TarSource(ByteReader& reader) noexcept : m_reader(&reader) {}
+        explicit TarSource(InflateStream& inflate) noexcept : m_inflate(&inflate) {}
+
+        bool ReadExact(void* dst, const size_t n)
+        {
+            if (m_reader != nullptr) return m_reader->ReadExact(dst, n);
+            auto* out = static_cast<uint8_t*>(dst);
+            size_t total = 0;
+            while (total < n)
+            {
+                size_t got = 0;
+                bool eof = false;
+                if (!m_inflate->Read(out + total, n - total, got, eof)) return false;
+                total += got;
+                if (eof) return total == n;
+            }
+            return true;
+        }
+
+        bool Skip(const ULONGLONG bytes)
+        {
+            if (bytes == 0) return true;
+            if (m_reader != nullptr)
+            {
+                return bytes <= m_reader->Size() - m_reader->Tell() &&
+                    m_reader->Seek(m_reader->Tell() + bytes);
+            }
+            ULONGLONG skipped = 0;
+            return m_inflate->Skip(bytes, skipped) && skipped == bytes;
+        }
+
+    private:
+        ByteReader* m_reader = nullptr;
+        InflateStream* m_inflate = nullptr;
+    };
+
+    bool AlignTarSize(const ULONGLONG size, ULONGLONG& alignedOut) noexcept
+    {
+        if (size > UINT64_MAX - 511ull) return false;
+        alignedOut = ((size + 511ull) / 512ull) * 512ull;
+        return true;
+    }
+
+    bool ParseTarNumber(const uint8_t* p, const size_t len, ULONGLONG& out) noexcept
+    {
+        if (len > 0 && (p[0] & 0x80u) != 0)
+        {
+            if ((p[0] & 0x40u) != 0) return false;
+            ULONGLONG val = p[0] & 0x3Fu;
+            for (size_t i = 1; i < len; ++i) val = (val << 8) | p[i];
+            out = val;
+            return true;
+        }
+
+        size_t i = 0;
+        while (i < len && (p[i] == ' ' || p[i] == '\0')) ++i;
+        if (i == len) { out = 0; return true; }
+
+        ULONGLONG val = 0;
+        for (; i < len && p[i] != '\0' && p[i] != ' '; ++i)
+        {
+            if (p[i] < '0' || p[i] > '7') return false;
+            val = (val << 3) | static_cast<ULONGLONG>(p[i] - '0');
+        }
+        out = val;
+        return true;
+    }
+
+    bool VerifyTarChecksum(const uint8_t* blk) noexcept
+    {
+        ULONGLONG expected = 0;
+        if (!ParseTarNumber(blk + 148, 8, expected)) return false;
+
+        ULONGLONG unsignedSum = 0;
+        LONGLONG signedSum = 0;
+        for (size_t i = 0; i < 512; ++i)
+        {
+            const uint8_t b = (i >= 148 && i < 156) ? static_cast<uint8_t>(' ') : blk[i];
+            unsignedSum += b;
+            signedSum += static_cast<int8_t>(b);
+        }
+        return expected == unsignedSum || static_cast<LONGLONG>(expected) == signedSum;
+    }
+
+    void ParsePaxRecords(const std::string_view data, std::string& pathOut, std::optional<ULONGLONG>& sizeOut)
+    {
+        size_t pos = 0;
+        while (pos < data.size())
+        {
+            const size_t space = data.find(' ', pos);
+            if (space == std::string_view::npos) break;
+            size_t recLen = 0;
+            if (const auto [ptr, ec] = std::from_chars(data.data() + pos, data.data() + space, recLen);
+                ec != std::errc{} || recLen == 0 || recLen > data.size() - pos || pos + recLen <= space + 1)
+            {
+                break;
+            }
+
+            const std::string_view rec = data.substr(space + 1, pos + recLen - space - 1);
+            const size_t eq = rec.find('=');
+            if (eq != std::string_view::npos)
+            {
+                const std::string_view key = rec.substr(0, eq);
+                std::string_view val = rec.substr(eq + 1);
+                if (val.ends_with('\n')) val.remove_suffix(1);
+                if (key == "path") pathOut.assign(val);
+                else if (key == "size")
+                {
+                    ULONGLONG sz = 0;
+                    if (const auto [p2, ec2] = std::from_chars(val.data(), val.data() + val.size(), sz);
+                        ec2 == std::errc{} && p2 == val.data() + val.size())
+                    {
+                        sizeOut = sz;
+                    }
+                }
+            }
+            pos += recLen;
+        }
+    }
+
+    bool ParseTar(TarSource& src, ParseContext& ctx)
+    {
+        std::string gnuLongName;
+        std::string paxPath;
+        std::optional<ULONGLONG> paxSize;
+        std::optional<ULONGLONG> globalPaxSize;
+        bool sawAnyHeader = false;
+        int zeroBlocks = 0;
+
+        for (;;)
+        {
+            ctx.CheckPauseOrCancel();
+
+            uint8_t blk[512]{};
+            if (!src.ReadExact(blk, sizeof(blk))) break;
+
+            bool allZero = true;
+            for (const uint8_t b : blk)
+            {
+                if (b != 0) { allZero = false; break; }
+            }
+            if (allZero)
+            {
+                if (++zeroBlocks >= 2) break;
+                continue;
+            }
+            zeroBlocks = 0;
+
+            if (!VerifyTarChecksum(blk)) return sawAnyHeader;
+            sawAnyHeader = true;
+
+            ULONGLONG size = 0;
+            ULONGLONG mtime = 0;
+            if (!ParseTarNumber(blk + 124, 12, size) || !ParseTarNumber(blk + 136, 12, mtime)) return false;
+
+            const char type = static_cast<char>(blk[156]);
+            ULONGLONG alignedSize = 0;
+            if (!AlignTarSize(size, alignedSize)) return false;
+
+            if (type == 'L' || type == 'x' || type == 'g')
+            {
+                if (size > 16ull * wds::Mi) return false;
+                std::string meta(static_cast<size_t>(size), '\0');
+                if (size > 0 && !src.ReadExact(meta.data(), static_cast<size_t>(size))) return false;
+                if (!src.Skip(alignedSize - size)) return false;
+
+                if (type == 'L')
+                {
+                    while (!meta.empty() && meta.back() == '\0') meta.pop_back();
+                    gnuLongName = std::move(meta);
+                }
+                else if (type == 'x')
+                {
+                    ParsePaxRecords(meta, paxPath, paxSize);
+                }
+                else
+                {
+                    std::string dummy;
+                    ParsePaxRecords(meta, dummy, globalPaxSize);
+                }
+                continue;
+            }
+
+            if (type == 'K')
+            {
+                if (!src.Skip(alignedSize)) return false;
+                continue;
+            }
+
+            std::string rawName;
+            if (!paxPath.empty()) rawName = std::move(paxPath);
+            else if (!gnuLongName.empty()) rawName = std::move(gnuLongName);
+            else
+            {
+                const char* pfx = reinterpret_cast<const char*>(blk + 345);
+                const size_t pfxLen = strnlen(pfx, 155);
+                const char* nm = reinterpret_cast<const char*>(blk);
+                const size_t nmLen = strnlen(nm, 100);
+                if (pfxLen > 0)
+                {
+                    rawName.append(pfx, pfxLen);
+                    rawName.push_back('/');
+                }
+                rawName.append(nm, nmLen);
+            }
+            paxPath.clear();
+            gnuLongName.clear();
+
+            if (paxSize.has_value()) size = *paxSize;
+            else if (globalPaxSize.has_value() && size == 0) size = *globalPaxSize;
+            paxSize.reset();
+
+            if (!AlignTarSize(size, alignedSize)) return false;
+
+            const bool isEntry = type == '0' || type == '\0' || type == '5';
+            if (!isEntry)
+            {
+                if (!src.Skip(alignedSize)) return false;
+                continue;
+            }
+
+            std::wstring decoded = MultiByteToWide(rawName, CP_UTF8);
+            if (decoded.empty()) decoded = MultiByteToWide(rawName, CP_ACP);
+
+            bool isDir = type == '5';
+            std::wstring normPath;
+            if (!NormalizeArchivePath(decoded, normPath, isDir))
+            {
+                if (!src.Skip(alignedSize)) return false;
+                continue;
+            }
+
+            const std::wstring fullRel = JoinArchivePrefix(ctx.prefix, normPath);
+            const FILETIME ft = UnixTimeToFileTime(mtime);
+
+            if (!isDir && ctx.CanRecurse() && size <= MaxNestedInflateBytes &&
+                FinderArchive::IsArchiveName(normPath))
+            {
+                std::vector<std::byte> payload(static_cast<size_t>(size));
+                if ((size == 0 || src.ReadExact(payload.data(), static_cast<size_t>(size))) &&
+                    src.Skip(alignedSize - size))
+                {
+                    ByteReader subReader(payload);
+                    if (TryAppendNestedArchive(subReader, normPath, fullRel, size, ctx))
+                    {
+                        continue;
+                    }
+                    if (!ctx.TryReserveEntry()) return false;
+                    Entry entry;
+                    entry.path = fullRel;
+                    entry.sizePhysical = size;
+                    entry.sizeLogical = size;
+                    entry.lastWrite = ft;
+                    ctx.out.push_back(std::move(entry));
+                    continue;
+                }
+                return false;
+            }
+
+            if (!src.Skip(alignedSize)) return false;
+
+            if (!ctx.TryReserveEntry()) return false;
+            Entry entry;
+            entry.path = fullRel;
+            entry.sizePhysical = isDir ? 0 : size;
+            entry.sizeLogical = isDir ? 0 : size;
+            entry.lastWrite = ft;
+            entry.attributes = isDir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+            ctx.out.push_back(std::move(entry));
+        }
+        return sawAnyHeader;
+    }
+
+    bool ReadCString(ByteReader& reader, std::string& out, const size_t maxLen = 4096) noexcept
+    {
+        out.clear();
+        for (size_t i = 0; i < maxLen; ++i)
+        {
+            uint8_t b = 0;
+            if (!reader.ReadByte(b)) return false;
+            if (b == 0) return true;
+            out.push_back(static_cast<char>(b));
+        }
+        return false;
+    }
+
+    bool ReadGzipHeader(ByteReader& reader, FILETIME* mtimeOut = nullptr, std::wstring* nameOut = nullptr)
+    {
+        uint8_t hdr[10]{};
+        if (!reader.ReadExact(hdr, sizeof(hdr)) || hdr[0] != 0x1Fu || hdr[1] != 0x8Bu || hdr[2] != 8u) return false;
+
+        const uint8_t flg = hdr[3];
+        if (mtimeOut != nullptr) *mtimeOut = UnixTimeToFileTime(ReadLE<uint32_t>(hdr + 4));
+
+        if ((flg & 0x04u) != 0)
+        {
+            uint8_t xlenBuf[2]{};
+            if (!reader.ReadExact(xlenBuf, 2)) return false;
+            const uint16_t xlen = ReadLE<uint16_t>(xlenBuf);
+            if (xlen > reader.Size() - reader.Tell() || !reader.Seek(reader.Tell() + xlen)) return false;
+        }
+        if ((flg & 0x08u) != 0)
+        {
+            std::string fname;
+            if (!ReadCString(reader, fname)) return false;
+            if (nameOut != nullptr && !fname.empty())
+            {
+                *nameOut = MultiByteToWide(fname, CP_UTF8);
+                if (nameOut->empty()) *nameOut = MultiByteToWide(fname, CP_ACP);
+            }
+        }
+        if ((flg & 0x10u) != 0)
+        {
+            std::string comment;
+            if (!ReadCString(reader, comment, 65536)) return false;
+        }
+        if ((flg & 0x02u) != 0 && (2 > reader.Size() - reader.Tell() || !reader.Seek(reader.Tell() + 2)))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    bool ParseGzip(ByteReader& reader, const std::wstring_view containerName, const ArchiveKind kind,
+        ParseContext& ctx, bool& isSolidStream)
+    {
+        std::wstring innerName;
+        std::wstring normInner;
+        FILETIME mtime{};
+        ULONGLONG totalUncompressed = 0;
+        bool parsedMember = false;
+        const InflateCancel cancel = MakeInflateCancel(ctx.queue);
+
+        while (reader.Tell() < reader.Size())
+        {
+            if (reader.Size() - reader.Tell() < 10) return parsedMember;
+            if (totalUncompressed >= MaxGzipInflateBytes) return false;
+            if (!ReadGzipHeader(reader, !parsedMember ? &mtime : nullptr, !parsedMember ? &innerName : nullptr))
+            {
+                return false;
+            }
+
+            if (!parsedMember && (kind == ArchiveKind::TarGz || EndsWithIgnoreCase(innerName, L".tar")))
+            {
+                InflateStream inflate(MakeInflateSource(reader), UINT64_MAX, cancel, MaxGzipInflateBytes);
+                TarSource tarSrc(inflate);
+                isSolidStream = true;
+                return ParseTar(tarSrc, ctx);
+            }
+
+            if (!parsedMember)
+            {
+                if (innerName.empty())
+                {
+                    innerName = EndsWithIgnoreCase(containerName, L".gz") ?
+                        std::wstring(containerName.substr(0, containerName.size() - 3)) : L"data";
+                }
+                bool isDir = false;
+                if (!NormalizeArchivePath(innerName, normInner, isDir) || isDir) normInner = L"data";
+            }
+
+            if (!parsedMember && ctx.CanRecurse() && FinderArchive::IsArchiveName(normInner))
+            {
+                const ULONGLONG streamStart = reader.Tell();
+                std::vector<std::byte> inflated;
+                if (InflateToBuffer(MakeInflateSource(reader), UINT64_MAX, inflated, MaxNestedInflateBytes, cancel))
+                {
+                    ByteReader subReader(inflated);
+                    const std::wstring fullRel = JoinArchivePrefix(ctx.prefix, normInner);
+                    if (TryAppendNestedArchive(subReader, normInner, fullRel, reader.Size(), ctx))
+                    {
+                        return true;
+                    }
+                }
+                if (!reader.Seek(streamStart)) return false;
+            }
+
+            const ULONGLONG streamStart = reader.Tell();
+            InflateStream inflate(MakeInflateSource(reader), UINT64_MAX, cancel,
+                MaxGzipInflateBytes - totalUncompressed);
+            std::array<uint8_t, 32 * wds::Ki> buf{};
+            for (;;)
+            {
+                size_t got = 0;
+                bool eof = false;
+                if (!inflate.Read(buf.data(), buf.size(), got, eof)) return false;
+                totalUncompressed += got;
+                if (eof) break;
+            }
+            parsedMember = true;
+
+            const ULONGLONG consumed = inflate.ConsumedInputBytes();
+            if (consumed > reader.Size() - streamStart || 8ull > reader.Size() - streamStart - consumed ||
+                !reader.Seek(streamStart + consumed + 8ull))
+            {
+                break;
+            }
+        }
+
+        if (!parsedMember || !ctx.TryReserveEntry()) return false;
+
+        Entry entry;
+        entry.path = JoinArchivePrefix(ctx.prefix, normInner);
+        entry.sizePhysical = reader.Size();
+        entry.sizeLogical = totalUncompressed;
+        entry.lastWrite = mtime;
+        ctx.out.push_back(std::move(entry));
+        return true;
+    }
+
+    bool ParseArchiveAny(ByteReader& reader, const std::wstring_view containerName,
+        ParseContext& ctx, bool& isSolidStream)
+    {
+        isSolidStream = false;
+        const ArchiveKind kind = DetectArchiveKind(containerName);
+        switch (kind)
+        {
+        case ArchiveKind::Zip:
+            return ParseZip(reader, ctx);
+        case ArchiveKind::Gzip:
+        case ArchiveKind::TarGz:
+            return ParseGzip(reader, containerName, kind, ctx, isSolidStream);
+        case ArchiveKind::Tar:
+        {
+            TarSource tarSrc(reader);
+            return ParseTar(tarSrc, ctx);
+        }
+        case ArchiveKind::None:
+        default:
+            return false;
+        }
+    }
+
+    SmartPointer<HANDLE, decltype(&CloseHandle)> OpenReadableArchive(const std::wstring_view path,
+        std::wstring& outLongPath, ULONGLONG& outSize, DWORD* outError = nullptr)
+    {
+        outLongPath = Finder::MakeLongPathCompatible(std::wstring(path));
+        SmartPointer handle(CloseHandle, CreateFileW(outLongPath.c_str(), GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            if (outError != nullptr) *outError = GetLastError();
+            return handle;
+        }
+
+        LARGE_INTEGER fileSize{};
+        if (!GetFileSizeEx(handle, &fileSize) || fileSize.QuadPart < 0)
+        {
+            if (outError != nullptr) *outError = GetLastError();
+            return SmartPointer(CloseHandle, INVALID_HANDLE_VALUE);
+        }
+        outSize = static_cast<ULONGLONG>(fileSize.QuadPart);
+        return handle;
+    }
+
+    ULONGLONG QueryDiskPhysicalSize(const std::wstring& longPath, const ULONGLONG logicalSize) noexcept
+    {
+        DWORD high = 0;
+        const DWORD low = GetCompressedFileSizeW(longPath.c_str(), &high);
+        if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
+        {
+            return (static_cast<ULONGLONG>(high) << 32) | low;
+        }
+        return logicalSize;
+    }
+}
+
+bool FinderArchive::IsArchiveName(const std::wstring_view name) noexcept
+{
+    return DetectArchiveKind(name) != ArchiveKind::None;
+}
+
+bool FinderArchive::IsArchivePath(const std::wstring_view path) noexcept
+{
+    return IsArchiveName(ExtractFileName(path));
+}
+
+bool FinderArchive::IsArchiveFile(const std::wstring_view path) noexcept
+{
+    if (!IsArchivePath(path)) return false;
+    const DWORD attrs = GetFileAttributesW(Finder::MakeLongPathCompatible(std::wstring(path)).c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+bool FinderArchive::IsValidArchive(const std::wstring_view path) noexcept
+{
+    const ArchiveKind kind = DetectArchiveKind(ExtractFileName(path));
+    if (kind == ArchiveKind::None) return false;
+
+    std::wstring longPath;
+    ULONGLONG totalSize = 0;
+    const auto handle = OpenReadableArchive(path, longPath, totalSize);
+    if (handle == INVALID_HANDLE_VALUE || totalSize == 0) return false;
+
+    ByteReader reader(handle, 0, totalSize);
+    switch (kind)
+    {
+    case ArchiveKind::Zip:
+    {
+        uint64_t cdOffset = 0;
+        uint64_t cdSize = 0;
+        if (!LocateZipCentralDirectory(reader, cdOffset, cdSize)) return false;
+        if (cdSize == 0) return true;
+        uint8_t sig[4]{};
+        return cdSize >= sizeof(sig) && reader.Seek(cdOffset) &&
+            reader.ReadExact(sig, sizeof(sig)) && ReadLE<uint32_t>(sig) == ZipSpec::SigCentralDir;
+    }
+    case ArchiveKind::Tar:
+    {
+        uint8_t blk[512]{};
+        return totalSize >= sizeof(blk) && reader.ReadExact(blk, sizeof(blk)) && VerifyTarChecksum(blk);
+    }
+    case ArchiveKind::Gzip:
+    case ArchiveKind::TarGz:
+    {
+        if (!ReadGzipHeader(reader)) return false;
+        uint8_t blockByte = 0;
+        if (!reader.ReadByte(blockByte)) return false;
+        const uint8_t btype = (blockByte >> 1) & 3u;
+        if (btype == 3u) return false;
+        if (btype == 0u)
+        {
+            uint8_t lenBytes[4]{};
+            if (!reader.ReadExact(lenBytes, sizeof(lenBytes))) return false;
+            return static_cast<uint16_t>(ReadLE<uint16_t>(lenBytes) ^ 0xFFFFu) == ReadLE<uint16_t>(lenBytes + 2);
+        }
+        return true;
+    }
+    case ArchiveKind::None:
+    default:
+        return false;
+    }
+}
+
+bool FinderArchive::FindFile(const CItem* item)
+{
+    m_entries.clear();
+    m_index = 0;
+    m_entryName = {};
+    m_overheadPhysical = 0;
+    m_result = { ScanOutcome::Complete, {} };
+
+    if (item == nullptr) return false;
+    m_containerPath = item->GetPath();
+
+    std::wstring longPath;
+    ULONGLONG totalSize = 0;
+    DWORD openError = ERROR_SUCCESS;
+    const auto handle = OpenReadableArchive(m_containerPath, longPath, totalSize, &openError);
+    if (handle == INVALID_HANDLE_VALUE)
+    {
+        m_result = { ScanOutcome::EnumerationError, TranslateError(openError) };
+        return false;
+    }
+
+    const ULONGLONG diskPhysical = QueryDiskPhysicalSize(longPath, totalSize);
+    ByteReader reader(handle, 0, totalSize);
+
+    size_t totalEntries = 0;
+    ParseContext ctx{ m_entries, m_queue, totalEntries, 0, {} };
+    bool isSolidStream = false;
+    if (!ParseArchiveAny(reader, item->GetNameView(), ctx, isSolidStream))
+    {
+        m_entries.clear();
+        m_result = { ScanOutcome::EnumerationError, TranslateError(ERROR_BAD_FORMAT) };
+        m_overheadPhysical = diskPhysical;
+        return false;
+    }
+
+    m_overheadPhysical = ReconcilePhysicalSizes(m_entries, diskPhysical, isSolidStream);
+    return !m_entries.empty();
+}
+
+bool FinderArchive::FindNext()
+{
+    return ++m_index < m_entries.size();
+}
+
+std::wstring FinderArchive::GetFilePath() const
+{
+    std::wstring full = m_containerPath;
+    if (!full.ends_with(L'\\')) full.push_back(L'\\');
+    for (const WCHAR ch : m_entries[m_index].path)
+    {
+        full.push_back(ch == L'/' ? L'\\' : ch);
+    }
+    return full;
+}

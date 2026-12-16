@@ -301,6 +301,9 @@
     <ClInclude Include="Finder.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
+    <ClInclude Include="FinderArchive.h">
+      <Filter>Header Files\Core\Finders</Filter>
+    </ClInclude>
     <ClInclude Include="FinderBasic.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
@@ -323,6 +326,9 @@
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
     <ClInclude Include="FinderNtfs.h">
+      <Filter>Header Files\Core\Finders</Filter>
+    </ClInclude>
+    <ClInclude Include="InflateStream.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
     <ClInclude Include="RecoveryNtfs.h">
@@ -570,6 +576,9 @@
     <ClCompile Include="ItemTop.cpp">
       <Filter>Source Files\Core\Items</Filter>
     </ClCompile>
+    <ClCompile Include="FinderArchive.cpp">
+      <Filter>Source Files\Core\Finders</Filter>
+    </ClCompile>
     <ClCompile Include="FinderBasic.cpp">
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
@@ -580,6 +589,9 @@
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
     <ClCompile Include="FinderWsl.cpp">
+      <Filter>Source Files\Core\Finders</Filter>
+    </ClCompile>
+    <ClCompile Include="InflateStream.cpp">
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
     <ClCompile Include="StorageSource.cpp">
