@@ -29,7 +29,6 @@ public:
     static bool IsArchivePath(std::wstring_view path) noexcept;
     static bool IsArchiveFile(std::wstring_view path) noexcept;
     static bool IsValidArchive(std::wstring_view path) noexcept;
-    static bool IsTarGzName(std::wstring_view name) noexcept;
 
     bool FindFile(const CItem* item) override;
     bool FindNext() override;
