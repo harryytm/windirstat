@@ -177,6 +177,15 @@ public:
         return IsTypeOrFlag(ITF_ARCHIVE) && !IsArchiveEntry();
     }
     bool SupportsFilesystemApis() const noexcept { return !IsTypeOrFlag(ITF_MTP, ITF_REMOTE) && !IsArchiveEntry(); }
+    bool IsOpaqueDirectory() const noexcept
+    {
+        return IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION, ITF_ARCHIVE);
+    }
+    bool SupportsDuplicateScan() const noexcept
+    {
+        return !IsTypeOrFlag(ITF_REMOTE, ITF_ARCHIVE);
+    }
+    bool UsesArchiveFileIcon() const noexcept;
     // The top of a WSL tree: a scan root or the folder that replaced a distribution's virtual disk
     bool IsWslRoot() const noexcept
     {
@@ -272,7 +281,7 @@ public:
     static void ScanItemsFinalize(CItem* item);
 
     // CTreeMap Interface
-    bool TmiIsLeaf() const noexcept { return IsLeaf() || IsTypeOrFlag(IT_HLINKS_IDX); }
+    bool TmiIsLeaf() const noexcept;
     COLORREF TmiGetGraphColor() const { return GetGraphColor(); }
     int TmiGetChildCount() const noexcept;
     CItem* TmiGetChild(const int c) const noexcept { return GetFolderInfo()->m_children[c]; }
@@ -395,6 +404,8 @@ private:
     bool MutateHiddenChildren(const std::function<void()>& mutation) const;
     CItem* AddDirectory(const Finder& finder, ScanBatch& batch);
     CItem* AddFile(const Finder& finder, ScanBatch& batch);
+    template <typename FinderType, typename GetRelativeFn, typename MakeDirFn>
+    auto ScanFlat(FinderType& finder, BlockingQueue<CItem*>* queue, GetRelativeFn&& getRelative, MakeDirFn&& makeDir);
     void ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue);
     void ScanArchiveFlat(FinderArchive& finder, BlockingQueue<CItem*>* queue);
 
