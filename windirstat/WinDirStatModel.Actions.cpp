@@ -71,7 +71,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     };
     static bool (*canEmptyFolder)(CItem*) = [](CItem* item)
     {
-        return isDeletable(item) && !item->IsTypeOrFlag(ITF_ARCHIVE, ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION) &&
+        return isDeletable(item) && !item->IsOpaqueDirectory() &&
             !(item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
     static bool (*hasShellIdentity)(CItem*) = [](CItem* item)
@@ -82,6 +82,16 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     {
         if (item == nullptr) item = model->GetRootItem();
         return item != nullptr && item->SupportsFilesystemApis();
+    };
+    static bool (*isFilesystemFile)(CItem*) = [](CItem* item)
+    {
+        return item != nullptr && (item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) &&
+            item->SupportsFilesystemApis();
+    };
+    static bool (*isHashableFile)(CItem*) = [](CItem* item)
+    {
+        return item != nullptr && (item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) &&
+            item->HasShellIdentity();
     };
     static bool (*isRefreshable)(CItem*) = [](CItem* item)
     {
@@ -148,7 +158,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_CLEANUP_OPTIMIZE_VHD,    { false, true,  false, LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE, isVhdFile } },
         { ID_CLEANUP_REMOVE_LOCAL,    { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_CLEANUP_REMOVE_MOTW,     { false, true,  false, LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE, filesystemOnly } },
-        { ID_CLEANUP_SPARSIFY_FILE,   { false, true,  false, LF_NONE,     IT_FILE, filesystemOnly } },
+        { ID_CLEANUP_SPARSIFY_FILE,   { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, isFilesystemFile } },
         { ID_CLEANUP_REMOVE_ROAMING,  { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_CLEANUP_REMOVE_SHADOW,   { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_COMPRESS_LZNT1,          { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
@@ -157,7 +167,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_COMPRESS_XPRESS16K,      { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
         { ID_COMPRESS_XPRESS4K,       { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
         { ID_COMPRESS_XPRESS8K,       { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
-        { ID_COMPUTE_HASH,            { false, false, true,  LF_NONE,     IT_FILE, hasShellIdentity } },
+        { ID_COMPUTE_HASH,            { false, false, true,  LF_NONE,     IT_DIRECTORY | IT_FILE, isHashableFile } },
         { ID_EDIT_COPY_CLIPBOARD,     { false, true,  true,  LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE } },
         { ID_FILTER,                  { true,  true,  true,  LF_NONE,     ITF_ANY } },
         { ID_FILTER_EXCLUDE_ITEM,     { false, true,  false, LF_NONE,     ITF_ANY, isDriveOrDirOrFile } },
@@ -290,7 +300,8 @@ void CWinDirStatModel::OnCleanupSparsifyFile()
     ULONGLONG totalProgress = 0;
     for (const auto* item : itemsSelected)
     {
-        totalProgress += (item->GetSizeLogical() + wds::Mi - 1) / wds::Mi;
+        const ULONGLONG fileSize = item->IsArchiveContainer() ? item->GetSizePhysical() : item->GetSizeLogical();
+        totalProgress += (fileSize + wds::Mi - 1) / wds::Mi;
     }
 
     CProgressDlg(totalProgress, CProgressDlg::Flags::PercentageOnly | CProgressDlg::Flags::ShowMiBRate, GetMainWindow(), [&](CProgressDlg* pdlg)
@@ -930,8 +941,8 @@ void CWinDirStatModel::OnComputeHash()
     // Compute the hashes in a worker thread
     std::wstring hashResult;
     CItem* const item = GetAllSelected().front();
-    const ULONGLONG logicalSize = item->GetSizeLogical();
-    const ULONGLONG totalBlocks = logicalSize / wds::Mi + (logicalSize % wds::Mi != 0);
+    const ULONGLONG fileSize = item->IsArchiveContainer() ? item->GetSizePhysical() : item->GetSizeLogical();
+    const ULONGLONG totalBlocks = fileSize / wds::Mi + (fileSize % wds::Mi != 0);
     CProgressDlg(totalBlocks, CProgressDlg::Flags::PercentageOnly | CProgressDlg::Flags::ShowMiBRate, GetMainWindow(), [&](CProgressDlg* pdlg)
     {
         hashResult = ComputeFileHashes(item, pdlg);
