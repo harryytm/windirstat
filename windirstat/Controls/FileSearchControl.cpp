@@ -116,11 +116,11 @@ bool SearchCriteria::Matches(const CItem* item) const
         item->GetOwner(true).c_str(), -1, owner.c_str(), -1, TRUE) >= 0;
 }
 
-void CFileSearchControl::ProcessSearch(SearchCriteria criteria)
+void CFileSearchControl::ProcessSearch(SearchCriteria criteria, CItem* scopeRoot)
 {
     const auto* model = CWinDirStatModel::Get();
     if (!model->IsScanSettled()) return;
-    CItem* root = model->GetRootItem();
+    CItem* root = scopeRoot != nullptr ? scopeRoot : model->GetRootItem();
 
     // Keep the previous results and their refresh criteria until matching succeeds.
     std::vector<CItem*> matchedItems;

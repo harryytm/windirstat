@@ -430,6 +430,13 @@ void CMainFrame::OnUpdateViewGroupUnregisteredTypes(CCmdUI* pCmdUI) const
     pCmdUI->SetCheck(COptions::GroupUnregisteredTypes);
 }
 
+void CMainFrame::OnUpdateViewFilterFileTypesByZoom(CCmdUI* pCmdUI) const
+{
+    const CWinDirStatModel* model = CWinDirStatModel::Get();
+    pCmdUI->Enable(GetExtensionView()->IsShowTypes() && model->IsScanSettled());
+    pCmdUI->SetCheck(COptions::FilterFileTypesByZoom);
+}
+
 void CMainFrame::OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const
 {
     pCmdUI->SetCheck(GetFileTabbedView()->IsTabVisible(FileTab::Watcher));
@@ -591,18 +598,11 @@ void CMainFrame::OnViewGroupUnregisteredTypes() const
     CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_TREEMAP_STYLE);
 }
 
-void CMainFrame::OnViewFilterFileTypesByZoom()
+void CMainFrame::OnViewFilterFileTypesByZoom() const
 {
+    if (!CWinDirStatModel::Get()->IsScanSettled()) return;
     COptions::FilterFileTypesByZoom = !COptions::FilterFileTypesByZoom;
-    if (CWinDirStatModel::Get()->IsRootDone())
-    {
-        GetExtensionView()->OnUpdate(nullptr, MODEL_CHANGE_ZOOM, nullptr);
-    }
-}
-
-void CMainFrame::OnUpdateViewFilterFileTypesByZoom(CCmdUI* pCmdUI) const
-{
-    pCmdUI->SetCheck(COptions::FilterFileTypesByZoom);
+    if (CWinDirStatModel::Get()->IsZoomed()) GetExtensionView()->OnUpdate(nullptr, MODEL_CHANGE_NONE, nullptr);
 }
 
 void CMainFrame::OnViewTreeMapOverlay(const UINT commandId) const

@@ -359,7 +359,7 @@
 #define ID_VIEW_ZOOM_ANIMATION          32971
 #define ID_CLEANUP_OPEN_NEW_INSTANCE    32972
 #define ID_TREELIST_SELECT              32973
-#define ID_VIEW_FILTER_FILETYPES_BY_ZOOM 32974
+#define ID_VIEW_FILTER_TYPES            32974
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
 #define IDS_FILTER_EXAMPLE_DIRS         57346

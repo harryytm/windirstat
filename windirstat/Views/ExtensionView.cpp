@@ -53,30 +53,24 @@ void CExtensionView::OnUpdate(CWnd* /*sender*/, const MODEL_CHANGE change, CItem
 {
     switch (change)
     {
+    case MODEL_CHANGE_ZOOM:
+        if (!COptions::FilterFileTypesByZoom) break;
+        [[fallthrough]];
     case MODEL_CHANGE_NEW_ROOT:
     case MODEL_CHANGE_NONE:
-    case MODEL_CHANGE_ZOOM:
         if (IsShowTypes() && CWinDirStatModel::Get()->IsRootDone())
         {
-            if (COptions::FilterFileTypesByZoom && CWinDirStatModel::Get()->IsZoomed())
-            {
-                const CItem* zoomItem = CWinDirStatModel::Get()->GetZoomItem();
-                CWinDirStatModel::BuildScopedExtensionData(zoomItem, m_scopedExtensionData, CWinDirStatModel::Get()->GetExtensionData());
-                m_extensionListControl.SetRootSize(zoomItem->GetSizeLogical());
-                m_extensionListControl.SetExtensionData(&m_scopedExtensionData);
-            }
-            else
-            {
-                m_scopedExtensionData.clear();
-                m_extensionListControl.SetRootSize(CWinDirStatModel::Get()->GetRootLogicalSize());
-                m_extensionListControl.SetExtensionData(CWinDirStatModel::Get()->GetExtensionData());
-            }
+            CWinDirStatModel* model = CWinDirStatModel::Get();
+            const CItem* scope = model->GetExtensionScopeRoot();
+            m_extensionListControl.SetRootSize(scope != nullptr ? scope->GetSizeLogical() : 0);
+            m_extensionListControl.SetExtensionData(model->GetDisplayedExtensionData());
 
             // Refresh the header even when the new rows fit without a vertical scrollbar.
             m_extensionListControl.GetHeader().Invalidate();
         }
         else
         {
+            CWinDirStatModel::Get()->ClearScopedExtensionData();
             m_extensionListControl.SetExtensionData(nullptr);
         }
 

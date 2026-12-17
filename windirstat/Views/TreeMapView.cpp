@@ -178,4 +178,3 @@ void CTreeMapView::DrillDown(CItem* item)
         GetMainWindow()->SendMessage(WM_COMMAND, ID_TREEMAP_ZOOMIN);
     }
 }
-

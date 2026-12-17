@@ -84,8 +84,11 @@ public:
     COLORREF GetZoomColor() const { return RGB(0, 0, 255); }
 
     CExtensionData* GetExtensionData() { return &m_extensionData; }
+    const CExtensionData* GetDisplayedExtensionData();
+    void ClearScopedExtensionData() { m_scopedExtensionData.clear(); }
     SExtensionRecord* GetExtensionDataRecord(const std::wstring& ext);
     bool IsExtensionRegistered(const std::wstring& ext) const { return m_registeredExtensions.contains(ext); }
+    CItem* GetExtensionScopeRoot() const;
     ULONGLONG GetRootLogicalSize() const;
 
     bool HasRootItem() const { return m_rootItem != nullptr; }
@@ -114,7 +117,6 @@ public:
     static void OpenItem(const CItem* item, const std::wstring& verb = {});
 
     void RebuildExtensionData();
-    static void BuildScopedExtensionData(const CItem* rootItem, CExtensionData& targetData, const CExtensionData* colorSource = nullptr);
     void RebuildRegisteredExtensions();
     bool IsDeleting() const noexcept { return m_deleting; }
     void CancelDeletions(bool abandon);
@@ -184,7 +186,8 @@ private:
     std::unordered_set<std::wstring> m_registeredExtensions; // Snapshot of HKEY_CLASSES_ROOT extensions, rebuilt per scan
 
     std::mutex m_extensionMutex;
-    CExtensionData m_extensionData;    // Base for the extension view and cushion colors
+    CExtensionData m_extensionData;       // Base for the extension view and cushion colors
+    CExtensionData m_scopedExtensionData; // Zoom-scoped extension totals for the extension view
 
     std::vector<CItem*> m_reselectChildStack; // Stack for the "Re-select Child"-Feature
 
