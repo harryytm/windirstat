@@ -12,7 +12,7 @@
 class CSettingsPage : public MessageTarget<CSettingsPage, CDialog>
 {
 public:
-    struct ValidationError { HWND control; std::wstring message; };
+    struct ValidationError { HWND control; std::wstring message; std::vector<std::wstring> items = {}; };
     static std::span<const RouteEntry> Routes();
 
 protected:
