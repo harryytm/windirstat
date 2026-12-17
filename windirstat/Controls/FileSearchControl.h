@@ -29,7 +29,7 @@ struct SearchCriteria
 
     bool CompilePattern();
     bool MatchesSize(const CItem* item) const;
-    bool Matches(const CItem* item) const;
+    bool Matches(const CItem* item, std::unordered_map<const CItem*, bool>* checkedFolders = nullptr) const;
 };
 
 class CFileSearchControl final : public CTreeListControl
