@@ -538,6 +538,17 @@ void CMainFrame::OnUpdateViewZoomAnimation(CCmdUI* pCmdUI) const
     pCmdUI->SetCheck(COptions::GraphViewZoomAnimation);
 }
 
+void CMainFrame::OnViewGraphTooltips() const
+{
+    COptions::GraphViewEnableTooltip = !COptions::GraphViewEnableTooltip;
+    if (!COptions::GraphViewEnableTooltip) m_visualizationPane->GetActiveView()->ClearHover();
+}
+
+void CMainFrame::OnUpdateViewGraphTooltips(CCmdUI* pCmdUI) const
+{
+    pCmdUI->SetCheck(COptions::GraphViewEnableTooltip);
+}
+
 static GraphPane GraphPaneForCommand(const UINT commandId)
 {
     return commandId == ID_VIEW_FLAMEGRAPH ? GraphPane::FlameGraph : GraphPane::Sunburst;

@@ -438,6 +438,7 @@
 #define ID_TREELIST_SELECT              32973
 #define ID_VIEW_FILTER_TYPES            32974
 #define ID_VIEW_SHOWMETADATA            32978
+#define ID_VIEW_GRAPH_TOOLTIPS          32983
 #define ID_CLEANUP_VERIFY_DUPLICATES    32984
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
