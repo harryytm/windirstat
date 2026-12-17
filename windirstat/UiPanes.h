@@ -121,14 +121,22 @@ inline void CSplitterWnd::UpdateLayout()
     }
 
     // Nested splitters share the surrounding pane border.
+    HDWP hdwp = ::BeginDeferWindowPos(2);
     for (const int index : { 0, 1 })
     {
         CWnd* pane = GetPane(index);
         if (pane == nullptr || !IsWindow(pane->m_hWnd)) continue;
         CRect rect = rects[index];
         if (pane->IsSplitterWindow()) rect.Inflate(PaneBorderSize, PaneBorderSize);
-        pane->MoveWindow(rect);
+        if (hdwp != nullptr)
+        {
+            const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | (index == 1 ? SWP_NOCOPYBITS : 0);
+            hdwp = ::DeferWindowPos(hdwp, pane->m_hWnd, nullptr,
+                rect.left, rect.top, rect.Width(), rect.Height(), flags);
+        }
+        if (hdwp == nullptr) pane->MoveWindow(rect);
     }
+    if (hdwp != nullptr) ::EndDeferWindowPos(hdwp);
     Invalidate(false);
 }
 inline CRect CSplitterWnd::WorkRect() const
@@ -194,6 +202,7 @@ inline void CSplitterWnd::OnMouseMove(UINT, const CPoint pt)
     if (!std::exchange(m_bTrackMoved, true)) OnTrackingChanged(true);
     m_paneSizes[0] = trackPos;
     UpdateLayout();
+    RedrawWindow(RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 inline void CSplitterWnd::OnLButtonUp(const UINT flags, const CPoint pt)
 {
