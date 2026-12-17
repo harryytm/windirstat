@@ -26,6 +26,7 @@ public:
     void SuspendRecalculationDrawing(bool suspend) final;
     void TrimRenderCache();
     HoverInfo GetHoverInfo() const final;
+    void ClearHover();
 
 protected:
     void OnUpdate(CWnd* sender, MODEL_CHANGE change, CItem* item) override;
@@ -78,7 +79,6 @@ protected:
     }
 
     CItem* ResolveItemAtPoint(CPoint point, bool isScreenCoords = false);
-    void ClearHover();
     void UpdateToolTip(const CItem* item);
     static bool IsExtensionHighlighted(const CItem* item);
     static const CItem* GetDisplayItem(const CItem* item);
