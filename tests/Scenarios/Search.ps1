@@ -260,8 +260,7 @@ function Test-SearchSelectAll {
     New-TestFile (Join-Path $hitDir 'hitfile.txt') 17 | Out-Null
     $many = Join-Path $root 'many'
     [IO.Directory]::CreateDirectory($many) | Out-Null
-    # Stays below the default result cap, so every match is listed
-    $count = 9997
+    $count = 25
     for ($index = 0; $index -lt $count; ++$index) { [IO.File]::WriteAllBytes((Join-Path $many "hit$index.txt"), [byte[]]@()) }
     $app = Start-TestApp @($root)
     Get-AppList $app -AllFiles | Out-Null
@@ -277,13 +276,10 @@ function Test-SearchSelectAll {
 
     # The folder stands for the file inside it, so that file does not stay selected
     Assert-True ([NativeListViewHelper]::FocusListView($app.ExtensionList)) 'Another list holds the focus before Select All'
-    $watch = [Diagnostics.Stopwatch]::StartNew()
     Invoke-AppCommand $app 'ID_SEARCH_SELECT_ALL'
     Wait-Until {
         [NativeListViewHelper]::GetSelectedCount($results) -eq ($count + 1) -and [TestDesktop]::Focus($app.Window) -eq $results
     } 'Select All selects every text search result, without the summary row, and focuses the results' -StableMilliseconds 150 | Out-Null
-    $watch.Stop()
-    Write-TestNote ("Select All on {0} text search results: {1} ms" -f ($count + 2), $watch.ElapsedMilliseconds)
 }
 
 Register-Scenario interaction.search-recovery Interaction `

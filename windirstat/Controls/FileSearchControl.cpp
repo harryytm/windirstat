@@ -7,7 +7,6 @@
 #include "pch.h"
 #include "ItemSearch.h"
 #include "FileTreeView.h"
-#include "FinderBasic.h"
 
 CFileSearchControl::CFileSearchControl() : CTreeListControl(COptions::SearchViewColumnOrder.Ptr(), COptions::SearchViewColumnWidths.Ptr(), COptions::SearchViewColumnVisibility.Ptr(), LF_SEARCHLIST, false)
 {
@@ -59,13 +58,13 @@ bool SearchCriteria::MatchesSize(const CItem* item) const
     return (!physicalMinimum || physical >= *physicalMinimum) && (!physicalMaximum || physical <= *physicalMaximum);
 }
 
-bool SearchCriteria::Matches(const CItem* item) const
+bool SearchCriteria::Matches(const CItem* item, std::unordered_map<const CItem*, bool>* checkedFolders) const
 {
     // Recheck empty-folder results on disk
     if (emptyFoldersOnly)
     {
-        std::unordered_map<std::wstring, bool> checkedFolders;
-        return FinderBasic::IsEmptyFolderOnDisk(item, checkedFolders);
+        std::unordered_map<const CItem*, bool> localCache;
+        return CWinDirStatModel::IsEmptyFolderOnDisk(item, checkedFolders ? *checkedFolders : localCache);
     }
 
     // Apply type and size filters before decoding remote names or matching a pattern.
@@ -202,12 +201,12 @@ void CFileSearchControl::SearchEmptyFolders(const std::vector<CItem*>& items)
     const auto result = CProgressDlg(candidates.size(), CProgressDlg::Flags::None, GetMainWindow(),
         [&](CProgressDlg* pdlg)
     {
-        std::unordered_map<std::wstring, bool> checkedFolders;
+        std::unordered_map<const CItem*, bool> checkedFolders;
         for (CItem* item : candidates)
         {
             if (pdlg->IsCancelled()) break;
             pdlg->Increment();
-            if (!FinderBasic::IsEmptyFolderOnDisk(item, checkedFolders)) continue;
+            if (!CWinDirStatModel::IsEmptyFolderOnDisk(item, checkedFolders)) continue;
 
             // Stop at the search result limit
             if (results.size() >= COptions::SearchMaxResults)
@@ -241,13 +240,12 @@ void CFileSearchControl::RemoveItems(std::span<CItem* const> items)
 
     const ScopedRedrawPause lock(this);
 
-    // A refreshed descendant can move an ancestor across a size boundary.
-    const bool sizeFilterActive = m_criteria.sizeMinimum || m_criteria.sizeMaximum ||
-        m_criteria.physicalMinimum || m_criteria.physicalMaximum;
+    // A refreshed descendant can move an ancestor across a size or empty-folder boundary.
+    const bool recheckAncestors = m_criteria.emptyFoldersOnly || m_criteria.sizeMinimum ||
+        m_criteria.sizeMaximum || m_criteria.physicalMinimum || m_criteria.physicalMaximum;
     const std::unordered_set<CItem*> refreshed(std::from_range, items);
     std::unordered_set<CItem*> ancestors;
-    // Recheck ancestors of refreshed items
-    if (sizeFilterActive || m_criteria.emptyFoldersOnly) for (auto* item : items)
+    if (recheckAncestors) for (auto* item : items)
         for (auto* parent = item->GetParent(); parent != nullptr; parent = parent->GetParent())
             if (!ancestors.insert(parent).second) break;
 
@@ -261,7 +259,7 @@ void CFileSearchControl::RemoveItems(std::span<CItem* const> items)
         auto* root = item;
         while (root != nullptr && !refreshed.contains(root)) root = root->GetParent();
         const bool insideRefresh = root != nullptr;
-        if (!insideRefresh && (!sizeFilterActive || !ancestors.contains(item))) return false;
+        if (!insideRefresh && (!recheckAncestors || !ancestors.contains(item))) return false;
 
         // Preserve untouched ancestors and distinguish directories from marker objects at the same URI.
         m_removedItems.push_back({ insideRefresh ? item->GetPath() : std::wstring{},
@@ -283,11 +281,12 @@ void CFileSearchControl::RestoreItems()
     CollapseItem(0);
     CItem* root = CWinDirStatModel::Get()->GetRootItem();
     CItem::ChildNameIndex childNames;
+    std::unordered_map<const CItem*, bool> checkedFolders;
     for (const auto& removed : m_removedItems)
     {
         CItem* item = removed.item ? removed.item :
             root->FindItemByPath(removed.path, false, removed.type, &childNames);
-        if (item == nullptr || !m_criteria.Matches(item)) continue;
+        if (item == nullptr || !m_criteria.Matches(item, &checkedFolders)) continue;
         const auto [iter, inserted] = m_itemTracker.try_emplace(item, nullptr);
         if (inserted)
         {

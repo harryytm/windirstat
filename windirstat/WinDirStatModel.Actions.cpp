@@ -1810,13 +1810,98 @@ void CWinDirStatModel::OnToolsSetDates()
 }
 
 // Detect links, guest mounts and folders that are gone
-bool CWinDirStatModel::IsUnsafeDirectory(const CItem* item) noexcept
+static bool IsUnsafeDirectory(const CItem* item) noexcept
 {
     if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
 
     const DWORD attributes = item->GetAttributes();
     return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
         (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
+}
+
+// Check on disk that a folder holds no files
+bool CWinDirStatModel::IsEmptyFolderOnDisk(const CItem* item, std::unordered_map<const CItem*, bool>& checkedFolders)
+{
+    if (item == nullptr || !item->IsTypeOrFlag(IT_DIRECTORY) || IsUnsafeDirectory(item) ||
+        item->IsRootItem() || item->IsWslRoot() || item->GetFilesCount() != 0) return false;
+    if (const auto found = checkedFolders.find(item); found != checkedFolders.end()) return found->second;
+
+    std::vector<std::pair<const CItem*, bool>> stack{ { item, false } };
+    while (!stack.empty())
+    {
+        const auto [folder, visited] = stack.back();
+        stack.pop_back();
+
+        if (checkedFolders.contains(folder)) continue;
+
+        const auto& children = folder->GetChildren();
+        std::wstring path;
+        if (!visited)
+        {
+            // Treat links and missing directories as not empty
+            path = folder->GetPathLong();
+            const DWORD attributes = GetFileAttributes(path.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes &
+                (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != FILE_ATTRIBUTE_DIRECTORY)
+            {
+                checkedFolders.emplace(folder, false);
+                continue;
+            }
+
+            bool hasPendingChild = false;
+            bool nonEmpty = false;
+            for (const CItem* child : children)
+            {
+                if (!child->IsTypeOrFlag(IT_DIRECTORY) || child->IsWslRoot() || IsUnsafeDirectory(child))
+                {
+                    nonEmpty = true;
+                    break;
+                }
+                if (const auto found = checkedFolders.find(child); found != checkedFolders.end())
+                {
+                    if (!found->second) { nonEmpty = true; break; }
+                }
+                else hasPendingChild = true;
+            }
+            if (nonEmpty) { checkedFolders.emplace(folder, false); continue; }
+            if (hasPendingChild)
+            {
+                stack.emplace_back(folder, true);
+                for (const CItem* child : children)
+                {
+                    if (!checkedFolders.contains(child)) stack.emplace_back(child, false);
+                }
+                continue;
+            }
+        }
+        else
+        {
+            bool allEmpty = true;
+            for (const CItem* child : children)
+            {
+                if (const auto found = checkedFolders.find(child); found == checkedFolders.end() || !found->second)
+                {
+                    allEmpty = false;
+                    break;
+                }
+            }
+            if (!allEmpty) { checkedFolders.emplace(folder, false); continue; }
+            path = folder->GetPathLong();
+        }
+
+        // Count disk entries against the scanned subfolders
+        std::error_code ec;
+        std::filesystem::directory_iterator it(path, ec);
+        size_t entries = 0;
+        bool empty = !ec;
+        for (; empty && it != std::filesystem::directory_iterator(); it.increment(ec))
+        {
+            if (ec || ++entries > children.size()) empty = false;
+        }
+        checkedFolders.emplace(folder, empty && !ec && entries == children.size());
+    }
+
+    return checkedFolders[item];
 }
 
 std::vector<CItem*> CWinDirStatModel::CollectEmptyFolders(const std::vector<CItem*>& roots)

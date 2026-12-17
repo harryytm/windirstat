@@ -100,10 +100,7 @@ LRESULT CFileTabbedView::OnChangeActiveTab(const WPARAM wp, LPARAM)
 
     // Show search and watcher buttons for the active tab
     if (CMainFrame::Get() != nullptr)
-    {
-        CMainFrame::Get()->SetSearchToolBarButtons(wp == static_cast<WPARAM>(FileTab::Search));
-        CMainFrame::Get()->SetWatcherToolBarButtons(wp == static_cast<WPARAM>(FileTab::Watcher));
-    }
+        CMainFrame::Get()->UpdateTabToolBarButtons(static_cast<FileTab>(wp));
 
     // Route keyboard focus to the newly active tab's content when focus is
     // already inside this container (tab clicked while app is focused, or

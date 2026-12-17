@@ -736,42 +736,33 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
     }
 
     // Show search and watcher buttons for the active tab
-    SetSearchToolBarButtons(m_fileTabbedView != nullptr &&
-        m_fileTabbedView->IsActive(FileTab::Search), false);
-    SetWatcherToolBarButtons(m_fileTabbedView != nullptr &&
-        m_fileTabbedView->IsActive(FileTab::Watcher), false);
+    UpdateTabToolBarButtons(m_fileTabbedView != nullptr ?
+        m_fileTabbedView->GetActiveTab() : FileTab::Tree, false);
 
     m_wndToolBar.UpdateLayout();
     LayoutWatcherFilter();
 }
 
-void CMainFrame::SetSearchToolBarButtons(const bool visible, const bool updateLayout)
+void CMainFrame::UpdateTabToolBarButtons(const FileTab activeTab, const bool updateLayout)
 {
     if (m_wndToolBar.Handle() == nullptr) return;
-
-    // Show or hide the Select All button
-    const int index = m_wndToolBar.GetButtonIndex(ID_SEARCH_SELECT_ALL);
-    if (index < 0) return;
-
-    if (m_wndToolBar.SetButtonVisible(index, visible) && updateLayout) m_wndToolBar.UpdateLayout();
-}
-
-void CMainFrame::SetWatcherToolBarButtons(const bool visible, const bool updateLayout)
-{
-    if (m_wndToolBar.Handle() == nullptr) return;
-
-    // The group spans the separator before the caption label through the last button
-    const int labelIndex = m_wndToolBar.GetButtonIndex(ID_WATCHER_LABEL);
-    if (labelIndex < 1) return;
 
     bool changed = false;
-    for (const int index : std::views::iota(labelIndex - 1, labelIndex + 5))
-        changed |= m_wndToolBar.SetButtonVisible(index, visible);
+    if (const int searchIndex = m_wndToolBar.GetButtonIndex(ID_SEARCH_SELECT_ALL); searchIndex >= 0)
+        changed |= m_wndToolBar.SetButtonVisible(searchIndex, activeTab == FileTab::Search);
+
+    // The watcher group spans the separator before the caption label through the last button
+    if (const int labelIndex = m_wndToolBar.GetButtonIndex(ID_WATCHER_LABEL); labelIndex >= 1)
+    {
+        const bool showWatcher = activeTab == FileTab::Watcher;
+        for (const int index : std::views::iota(labelIndex - 1, labelIndex + 5))
+            changed |= m_wndToolBar.SetButtonVisible(index, showWatcher);
+    }
 
     // Recompute button locations and repaint; a size-only adjustment does
     // not refresh the layout when the docked toolbar extents are unchanged
     if (changed && updateLayout) m_wndToolBar.UpdateLayout();
-    LayoutWatcherFilter();
+    if (updateLayout) LayoutWatcherFilter();
 }
 
 void CMainFrame::LayoutWatcherFilter()

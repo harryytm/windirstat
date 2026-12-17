@@ -17,6 +17,7 @@ class CFileTabbedView final : public MessageTarget<CFileTabbedView, CWinDirStatP
 public:
     ~CFileTabbedView() override;
     bool IsActive(FileTab tab) const { return m_tabControl.GetActiveTab() == std::to_underlying(tab); }
+    FileTab GetActiveTab() const { return static_cast<FileTab>(m_tabControl.GetActiveTab()); }
     bool IsTabVisible(FileTab tab) const { return m_tabControl.IsTabVisible(std::to_underlying(tab)); }
     CWnd* GetPane(FileTab tab) const { return m_tabControl.GetTabWindow(std::to_underlying(tab)); }
     void SetActiveTab(FileTab tab) { m_tabControl.SelectTab(std::to_underlying(tab)); }

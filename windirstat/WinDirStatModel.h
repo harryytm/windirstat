@@ -124,7 +124,7 @@ public:
     void RebuildRegisteredExtensions();
     bool IsDeleting() const noexcept { return m_deleting; }
     void CancelDeletions(bool abandon);
-    static bool IsUnsafeDirectory(const CItem* item) noexcept;
+    static bool IsEmptyFolderOnDisk(const CItem* item, std::unordered_map<const CItem*, bool>& checkedFolders);
     static std::vector<CItem*> CollectEmptyFolders(const std::vector<CItem*>& roots);
     void SetZoomItem(CItem* item);
     void PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const CItem* item);
