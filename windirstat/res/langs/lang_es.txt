@@ -128,6 +128,7 @@ IDS_MENU_EXPLORER_MENU=Menú del Explorador de Windows
 IDS_MENU_EXPLORER_SELECT=&Explorador Aquí
 IDS_MENU_FILE_TYPES=&Mostrar Tipos de Archivos
 IDS_MENU_FILE=&Archivo
+IDS_MENU_FILTER_TYPES=Filtrar tipos de archivos por &zoom
 IDS_MENU_FLAMEGRAPH=&Gráfico de llamas
 IDS_MENU_FONT_SIZE=Tamaño de &fuente
 IDS_MENU_FREE_SPACE=Mostrar Espacio &Libre
