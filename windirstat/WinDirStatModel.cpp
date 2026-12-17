@@ -1003,15 +1003,18 @@ bool CWinDirStatModel::SearchListHasFocus()
 
 CTreeListControl* CWinDirStatModel::GetFocusControl()
 {
-    switch (CMainFrame::Get()->GetLogicalFocus())
+    if (const auto* frame = CMainFrame::Get(); frame != nullptr && frame->GetFileTabbedView() != nullptr)
     {
-        case LF_DUPELIST:    return CFileDupeControl::Get();
-        case LF_TOPLIST:     return CFileTopControl::Get();
-        case LF_SEARCHLIST:  return CFileSearchControl::Get();
-        case LF_WATCHERLIST: return CFileWatcherControl::Get();
-        case LF_PERMSLIST:   return CFilePermsControl::Get();
-        default:             return CFileTreeControl::Get();
+        const auto* tabs = frame->GetFileTabbedView();
+        if (tabs->IsActive(FileTab::Duplicates))  return CFileDupeControl::Get();
+        if (tabs->IsActive(FileTab::Largest))     return CFileTopControl::Get();
+        if (tabs->IsActive(FileTab::Search))      return CFileSearchControl::Get();
+        if (tabs->IsActive(FileTab::Watcher))     return CFileWatcherControl::Get();
+        if (tabs->IsActive(FileTab::Permissions)) return CFilePermsControl::Get();
+        return CFileTreeControl::Get();
     }
+
+    return CFileTreeControl::Get();
 }
 
 void CWinDirStatModel::NotifyPanes(const MODEL_CHANGE change, CItem* item)
