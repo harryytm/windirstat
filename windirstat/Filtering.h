@@ -42,13 +42,22 @@ class CFiltering final
     static bool MatchesAnyPath(std::wstring_view path, const std::vector<Pattern>& patterns);
 
 public:
+    struct FilterError
+    {
+        size_t line = 0;
+        std::wstring token;
+        std::wstring detail;
+    };
+
     CFiltering() = delete;
 
     static int MaximumSize(int units);
     static int MaximumAgeDays();
-    static std::wstring CompileFilters();
+    static std::vector<std::wstring> CompileFilters();
     static void UpdateAgeCutoff();
-    static std::optional<std::wstring> ValidateFilters(std::wstring_view text, bool useRegex, bool pathFilter);
+    static std::vector<FilterError> ValidateFilters(std::wstring_view text, bool useRegex, bool pathFilter);
+    static std::wstring FormatFilterError(std::wstring_view section, size_t line,
+        std::wstring_view token, std::wstring_view detail = {});
     static bool IsFilterActive() { return FilterActive; }
     static bool HasDirectoryIncludes() { return !IncludeDirsRegex.empty(); }
     static bool HasDirectoryFilters() { return HasDirectoryIncludes() || !ExcludeDirsRegex.empty(); }

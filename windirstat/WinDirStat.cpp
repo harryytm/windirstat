@@ -484,7 +484,8 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     if (const auto invalid = CFiltering::CompileFilters(); !invalid.empty())
     {
         if (hideApp) ExitProcess(1);
-        DisplayError(Localization::Lookup(IDS_PAGE_FILTERING_INVALID_FILTER) + L" " + invalid);
+        CMessageBoxDlg::Show(Localization::Lookup(IDS_PAGE_FILTERING_INVALID_FILTER),
+            invalid, {}, false, MB_OK | MB_ICONERROR, nullptr, { 640, 380 });
     }
 
     // A quiet export requires valid targets. Only a duplicate report needs duplicate detection.
