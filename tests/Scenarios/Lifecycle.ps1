@@ -1,4 +1,4 @@
-function Test-PauseResumeScan {
+﻿function Test-PauseResumeScan {
     param($Context, $Case)
     $app = Start-TestApp @($Context.Fixture) -Settings @{
         Options = @{ ScanningThreads = 8 }; DupeView = @{ ScanForDuplicates = 1 }

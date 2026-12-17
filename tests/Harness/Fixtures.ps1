@@ -1,4 +1,4 @@
-function New-TestFile {
+﻿function New-TestFile {
     param([string] $Path, [int] $Size = 4096, [int] $Seed = 1, [switch] $Zeros)
     [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
     $bytes = [byte[]]::new($Size)

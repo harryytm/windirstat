@@ -324,10 +324,10 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
     CMenu menu = CMenu::CreatePopup();
     menu.Append(MF_STRING | aggregateFlags, ID_EXTLIST_SEARCH_EXTENSION, std::format(
         L"{} - {}", Localization::Lookup(IDS_COL_EXTENSION), Localization::Lookup(IDS_SEARCH_TITLE)).c_str());
-    menu.Append(MF_STRING | settledFlags | (COptions::FilterFileTypesByZoom ? MF_CHECKED : 0),
-        ID_VIEW_FILTER_TYPES, Localization::Lookup(IDS_MENU_FILTER_TYPES).c_str());
     menu.Append(MF_STRING | settledFlags | (COptions::GroupUnregisteredTypes ? MF_CHECKED : 0),
         ID_VIEW_GROUP_TYPES, Localization::Lookup(IDS_MENU_GROUP_TYPES).c_str());
+    menu.Append(MF_STRING | settledFlags | (COptions::FilterFileTypesByZoom ? MF_CHECKED : 0),
+        ID_VIEW_FILTER_TYPES, Localization::Lookup(IDS_MENU_FILTER_TYPES).c_str());
     menu.Append(MF_STRING | aggregateFlags, ID_FILTER_EXCLUDE_ITEM, Localization::Lookup(IDS_MENU_EXCLUDE_ITEM));
     menu.SetDefaultItem(ID_EXTLIST_SEARCH_EXTENSION);
 
