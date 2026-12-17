@@ -189,7 +189,10 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     }
 
     const auto& [allowNone, allowMany, allowEarly, focus, typesAllow, extra] = it->second;
-    bool allow = focus == LF_NONE || CMainFrame::Get()->GetLogicalFocus() == focus;
+    const auto logicalFocus = CMainFrame::Get()->GetLogicalFocus();
+    const bool hasItemListFocus = logicalFocus != LF_NONE &&
+        logicalFocus != LF_EXTLIST && logicalFocus != LF_STORAGEANALYTICS;
+    bool allow = focus == LF_NONE ? (allowNone || hasItemListFocus) : logicalFocus == focus;
     allow &= allowEarly || IsScanSettled();
     if (!allow) { pCmdUI->Enable(false); return; }
 
