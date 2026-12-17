@@ -274,6 +274,20 @@ void CExtensionListControl::OnLvnItemChanged(NMHDR* pNMHDR, LRESULT* pResult) co
     *pResult = false;
 }
 
+bool CExtensionListControl::PreprocessMessage(MSG* message)
+{
+    // Consume unmodified Enter before the frame accelerator maps it to ID_CLEANUP_OPEN_SELECTED.
+    if (message->message == WM_KEYDOWN && message->hwnd == Handle() &&
+        message->wParam == VK_RETURN && !IsKeyDown(VK_CONTROL) &&
+        !IsKeyDown(VK_MENU) && !IsKeyDown(VK_SHIFT))
+    {
+        OnSearchExtension();
+        return true;
+    }
+
+    return CWdsListControl::PreprocessMessage(message);
+}
+
 void CExtensionListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 {
     if (nChar == VK_ESCAPE) CMainFrame::Get()->MoveFocus(LF_NONE);
@@ -353,9 +367,9 @@ void CExtensionListControl::OnItemContextMenu(CPoint point)
 void CExtensionListControl::OnSearchExtension() const
 {
     const auto* row = GetSelectedRow();
-    if ((row != nullptr && row->IsAggregate()) || CWinDirStatModel::Get()->IsDeleting()) return;
+    if (row == nullptr || row->IsAggregate() || CWinDirStatModel::Get()->IsDeleting()) return;
 
-    const std::wstring_view extension = row == nullptr ? std::wstring_view{} : row->GetExtension();
+    const std::wstring_view extension = row->GetExtension();
     SearchCriteria criteria{
         .term = extension.empty() ? LR"(^[^\.]+$)" : GlobToRegex(EscapeGlobLiteral(extension)) + L"$",
         .regex = true,

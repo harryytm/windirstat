@@ -69,6 +69,7 @@ public:
     ULONGLONG GetRootSize() const { return m_rootSize; }
     void SelectExtension(const std::wstring& ext);
     std::wstring GetSelectedExtension() const;
+    bool PreprocessMessage(MSG* message) override;
 
 protected:
     const CListItem* GetSelectedRow() const;
