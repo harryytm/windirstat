@@ -41,18 +41,22 @@ static bool IsRemotePattern(std::wstring_view pattern)
     return StorageSource::IsPath(pattern);
 }
 
-static std::vector<std::wstring_view> FilterPatterns(const std::wstring_view text)
+struct FilterSyntaxError
 {
-    if (text.empty()) return {};
-    std::vector<std::wstring_view> patterns;
-    for (const auto& line : std::views::split(text, L'\n'))
+    std::wstring_view detailKey;
+};
+
+static constexpr std::wstring_view RegexErrorDetail(const std::regex_constants::error_type code) noexcept
+{
+    using namespace std::regex_constants;
+    switch (code)
     {
-        std::wstring_view pattern(line);
-        while (pattern.starts_with(L' ')) pattern.remove_prefix(1);
-        pattern = pattern.substr(0, pattern.find_last_not_of(L" \r\\") + 1);
-        if (!pattern.empty()) patterns.push_back(pattern);
+        case error_escape:    return IDS_PAGE_FILTERING_ERROR_INVALID_ESCAPE;
+        case error_brack:     return IDS_PAGE_FILTERING_ERROR_MISMATCHED_BRACKETS;
+        case error_paren:     return IDS_PAGE_FILTERING_ERROR_MISMATCHED_PARENS;
+        case error_badrepeat: return IDS_PAGE_FILTERING_ERROR_UNEXPECTED_QUANTIFIER;
+        default:              return IDS_PAGE_FILTERING_ERROR_INVALID_SYNTAX;
     }
-    return patterns;
 }
 
 static bool MatchesAny(const std::wstring_view value, const std::vector<std::wregex>& patterns)
@@ -161,15 +165,41 @@ std::wregex CFiltering::CompilePattern(const std::wstring_view pattern, const bo
     return std::wregex(expression, flags);
 }
 
-std::optional<std::wstring> CFiltering::ValidateFilters(
+std::wstring CFiltering::FormatFilterError(
+    std::wstring_view section, const size_t line, std::wstring_view token, const std::wstring_view detail)
+{
+    while (!section.empty() && (iswspace(section.back()) || section.back() == L':' || section.back() == L'：'))
+    {
+        section.remove_suffix(1);
+    }
+    while (!token.empty() && (token.back() == L'\r' || token.back() == L'\n'))
+    {
+        token.remove_suffix(1);
+    }
+    return detail.empty()
+        ? std::format(L"[{} #{}] {}", section, line, token)
+        : std::format(L"[{} #{}] {} → {}", section, line, detail, token);
+}
+
+std::vector<CFiltering::FilterError> CFiltering::ValidateFilters(
     const std::wstring_view text, const bool useRegex, const bool pathFilter)
 {
-    for (const auto token : FilterPatterns(text))
+    if (text.empty()) return {};
+    std::vector<FilterError> errors;
+    size_t lineNumber = 0;
+    for (const auto& line : std::views::split(text, L'\n'))
     {
-        try { CompilePattern(token, useRegex, pathFilter); }
-        catch (const std::regex_error&) { return std::wstring(token); }
+        ++lineNumber;
+        std::wstring_view rawToken(line);
+        std::wstring_view pattern = rawToken;
+        while (pattern.starts_with(L' ')) pattern.remove_prefix(1);
+        pattern = pattern.substr(0, pattern.find_last_not_of(L" \r\\") + 1);
+        if (pattern.empty()) continue;
+        try { CompilePattern(pattern, useRegex, pathFilter); }
+        catch (const FilterSyntaxError& e) { errors.push_back({ lineNumber, std::wstring(rawToken), Localization::Lookup(e.detailKey) }); }
+        catch (const std::regex_error& e) { errors.push_back({ lineNumber, std::wstring(rawToken), Localization::Lookup(RegexErrorDetail(e.code())) }); }
     }
-    return {};
+    return errors;
 }
 
 int CFiltering::MaximumSize(const int units)
@@ -182,30 +212,43 @@ int CFiltering::MaximumAgeDays()
     return static_cast<int>(std::bit_cast<ULONGLONG>(CurrentSystemFileTime()) / wds::FileTimeTicksPerDay);
 }
 
-std::wstring CFiltering::CompileFilters()
+std::vector<std::wstring> CFiltering::CompileFilters()
 {
     IncludeDirsAnchors.clear();
     IncludeDirsMatchDescendants = true;
+    std::vector<std::wstring> invalidFilters;
 
     // Only directory inclusions supply anchors for descending into unmatched parents.
     enum class Target { File, Directory, IncludedDirectory };
     const bool useRegex = COptions::FilteringUseRegex;
-    std::wstring invalid;
-    const auto compile = [&](const std::wstring_view text, std::vector<std::wregex>& patterns, Target target)
+    const auto compile = [&](const std::wstring_view text, std::vector<std::wregex>& patterns,
+        const Target target, const std::wstring_view sectionId)
     {
         patterns.clear();
-        const auto tokens = FilterPatterns(text);
-        patterns.reserve(tokens.size());
-        if (target == Target::IncludedDirectory) IncludeDirsAnchors.reserve(tokens.size());
-        for (auto token : tokens)
+        if (text.empty()) return;
+        size_t lineNumber = 0;
+        for (const auto& line : std::views::split(text, L'\n'))
         {
+            ++lineNumber;
+            std::wstring_view rawToken(line);
+            std::wstring_view token = rawToken;
+            while (token.starts_with(L' ')) token.remove_prefix(1);
+            token = token.substr(0, token.find_last_not_of(L" \r\\") + 1);
+            if (token.empty()) continue;
             try
             {
                 patterns.push_back(CompilePattern(token, useRegex, target != Target::File));
             }
-            catch (const std::regex_error&)
+            catch (const FilterSyntaxError& e)
             {
-                if (invalid.empty()) invalid = token;
+                invalidFilters.push_back(FormatFilterError(
+                    Localization::Lookup(sectionId), lineNumber, rawToken, Localization::Lookup(e.detailKey)));
+                continue;
+            }
+            catch (const std::regex_error& e)
+            {
+                invalidFilters.push_back(FormatFilterError(
+                    Localization::Lookup(sectionId), lineNumber, rawToken, Localization::Lookup(RegexErrorDetail(e.code()))));
                 continue;
             }
             if (target != Target::IncludedDirectory) continue;
@@ -220,10 +263,10 @@ std::wstring CFiltering::CompileFilters()
                 !token.contains(L"(?=") && !token.contains(L"(?!");
         }
     };
-    compile(COptions::FilteringExcludeDirs.Obj(), ExcludeDirsRegex, Target::Directory);
-    compile(COptions::FilteringExcludeFiles.Obj(), ExcludeFilesRegex, Target::File);
-    compile(COptions::FilteringIncludeDirs.Obj(), IncludeDirsRegex, Target::IncludedDirectory);
-    compile(COptions::FilteringIncludeFiles.Obj(), IncludeFilesRegex, Target::File);
+    compile(COptions::FilteringExcludeDirs.Obj(), ExcludeDirsRegex, Target::Directory, IDS_PAGE_FILTERING_EXCLUDE_DIRS);
+    compile(COptions::FilteringExcludeFiles.Obj(), ExcludeFilesRegex, Target::File, IDS_PAGE_FILTERING_EXCLUDE_FILES);
+    compile(COptions::FilteringIncludeDirs.Obj(), IncludeDirsRegex, Target::IncludedDirectory, IDS_PAGE_FILTERING_INCLUDE_DIRS);
+    compile(COptions::FilteringIncludeFiles.Obj(), IncludeFilesRegex, Target::File, IDS_PAGE_FILTERING_INCLUDE_FILES);
 
     // Apply the dialog bounds to persisted filters before converting units.
     const int units = COptions::FilteringSizeUnits;
@@ -237,7 +280,7 @@ std::wstring CFiltering::CompileFilters()
 
     // Rebuild the toolbar to reflect the applied filters.
     if (auto* frame = CMainFrame::Get()) frame->RebuildToolBar();
-    return invalid;
+    return invalidFilters;
 }
 
 void CFiltering::UpdateAgeCutoff()
