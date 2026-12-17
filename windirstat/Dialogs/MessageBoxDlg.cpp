@@ -141,7 +141,10 @@ bool CMessageBoxDlg::OnInitDialog()
     m_listView.ShowWindow(m_listViewItems.empty() ? SW_HIDE : SW_SHOW);
     if (!m_listViewItems.empty())
     {
-        std::ranges::sort(m_listViewItems);
+        std::ranges::sort(m_listViewItems, [](const auto& a, const auto& b)
+        {
+            return StrCmpLogicalW(a.c_str(), b.c_str()) < 0;
+        });
         m_listView.SetExtendedStyle(m_listView.GetExtendedStyle() | LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT);
         m_listView.InsertColumn(0, L"");
         m_listView.SetItemCountEx(static_cast<int>(m_listViewItems.size()), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
