@@ -99,12 +99,20 @@ void CProgressDlg::NextBatch(const ULONGLONG estimate)
     m_total = estimate;
 }
 
+void CProgressDlg::SetMessage(std::wstring message)
+{
+    const std::scoped_lock lock(m_progressMutex);
+    m_message = std::move(message);
+}
+
 void CProgressDlg::UpdateDisplay()
 {
     ULONGLONG current = 0, total = 0;
+    std::wstring message;
     {
         // Take one consistent snapshot and release the mutex before calling any window methods.
         const std::scoped_lock lock(m_progressMutex);
+        message = m_message;
         if (m_total != 0)
         {
             total = m_done + m_total + m_queued;
@@ -124,11 +132,11 @@ void CProgressDlg::UpdateDisplay()
         const double percent = (static_cast<double>(current) * 100) / total;
         m_progressCtrl.SetPercentage(static_cast<int>(std::clamp(percent, 0.0, 100.0)));
         const auto formatted = FormatDouble(percent);
-        details = HasFlag(Flags::PercentageOnly) ? std::format(L"{}: {}%", m_message, formatted) :
-            std::format(L"{}: {}% ({} / {})", m_message, formatted, FormatCount(current), FormatCount(total));
+        details = HasFlag(Flags::PercentageOnly) ? std::format(L"{}: {}%", message, formatted) :
+            std::format(L"{}: {}% ({} / {})", message, formatted, FormatCount(current), FormatCount(total));
     }
 
-    const auto& progressText = total == 0 ? m_message : details;
+    const auto& progressText = total == 0 ? message : details;
     if (m_messageCtrl.GetText() == progressText) return;
     m_messageCtrl.SetRedraw(false);
     m_messageCtrl.SetText(progressText);

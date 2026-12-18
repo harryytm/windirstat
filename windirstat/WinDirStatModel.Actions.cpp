@@ -1689,6 +1689,19 @@ static std::vector<CItemDupe*> GetHardlinkSelection()
     return files;
 }
 
+void CWinDirStatModel::OnUpdateVerifyDuplicates(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(IsScanSettled() && DupeListHasFocus() &&
+        !CFileDupeControl::Get()->GetVerifiableSelectedGroups().empty());
+}
+
+void CWinDirStatModel::OnVerifyDuplicates()
+{
+    if (!IsScanSettled() || !DupeListHasFocus()) return;
+    const auto groups = CFileDupeControl::Get()->GetVerifiableSelectedGroups();
+    if (!groups.empty()) CFileDupeControl::Get()->VerifyDuplicateGroups(groups, GetMainWindow());
+}
+
 void CWinDirStatModel::OnUpdateCreateHardlink(CCmdUI* pCmdUI)
 {
     if (!IsScanSettled() || !DupeListHasFocus()) return pCmdUI->Enable(false);
