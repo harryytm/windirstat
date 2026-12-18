@@ -68,14 +68,15 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
         itemToHash->SetFlag(hashLevel);
 
         const auto size = itemToHash->GetSizeLogical();
-        const bool sampled = m_sampleLargeFiles && hashLevel == ITHASH_LARGE && size > 64ull * wds::Mi;
+        const uint32_t sampleCount = (m_sampleLargeFiles && hashLevel == ITHASH_LARGE && size > 64ull * wds::Mi)
+            ? m_sampleLargeFileCount : 0;
         const size_t maxHashLevel = size <= HashThreshold(ITHASH_SMALL) ? 0 :
             size <= HashThreshold(ITHASH_MEDIUM) ? 1 : 2;
 
         // Hash without the tracker lock and requeue the claimed level if the read is interrupted.
         lock.unlock();
         std::vector<BYTE> hash;
-        try { hash = itemToHash->GetFileHash(HashThreshold(hashLevel), queue, sampled); }
+        try { hash = itemToHash->GetFileHash(HashThreshold(hashLevel), queue, sampleCount); }
         catch (...)
         {
             lock.lock();
@@ -116,7 +117,7 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
         // Publish completed matches before another hash can be cancelled.
         std::array<CItem*, 2> pair{ entry.size() == 2 ? entry.front() : nullptr, itemToHash };
         lock.unlock();
-        PublishMatch(key, pair, sampled);
+        PublishMatch(key, pair, sampleCount > 0);
     }
 }
 
@@ -588,6 +589,9 @@ void CFileDupeControl::AfterDeleteAllItems()
 {
     // Snapshot hashing and warning options before new scan workers start.
     m_sampleLargeFiles = COptions::SampleLargeFiles;
+    m_sampleLargeFileCount = static_cast<uint32_t>(std::clamp(
+        COptions::SampleLargeFilesCount.Obj(),
+        COptions::SampleLargeFilesCount.Min(), COptions::SampleLargeFilesCount.Max()));
     m_showCloudWarningOnThisScan = !CDirStatApp::Get()->GetReportCommand().IsExport() &&
         COptions::ShowDupeDetectionCloudLinksWarning;
 
@@ -755,7 +759,7 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
                         break;
                     }
                     std::vector<BYTE> hash;
-                    try { hash = file->GetFileHash(std::numeric_limits<ULONGLONG>::max(), &queue, false, progress); }
+                    try { hash = file->GetFileHash(std::numeric_limits<ULONGLONG>::max(), &queue, 0, progress); }
                     catch (...)
                     {
                         completed = false;

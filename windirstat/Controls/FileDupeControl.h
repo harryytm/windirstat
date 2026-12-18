@@ -89,6 +89,7 @@ private:
     bool m_groupByFolder = COptions::GroupDuplicatesByFolder;
     bool m_folderTreeDirty = true;
     bool m_sampleLargeFiles = COptions::SampleLargeFiles;
+    uint32_t m_sampleLargeFileCount = static_cast<uint32_t>(COptions::SampleLargeFilesCount.Obj());
     std::atomic<bool> m_showCloudWarningOnThisScan = false;
 
 };

@@ -304,6 +304,7 @@ public:
         HASH_XXHASH, HASH_MD5, HASH_XXHASH, SelectionBind(IDC_HASH_ALGORITHM) };
     inline static Setting<bool> SampleLargeFiles{ OptionsGeneral,
         L"SampleLargeFiles", false, CheckboxBind(IDC_SAMPLE_LARGE_FILES) };
+    inline static Setting<int> SampleLargeFilesCount{ OptionsGeneral, L"SampleLargeFilesCount", 4, 2, 64 };
     inline static Setting<int> LargeFileCount{ OptionsGeneral, L"LargeFileCount",
         50, 0, 10000, IntegerBind(IDC_LARGEST_FILE_COUNT) };
     inline static Setting<int> MinimizeViewThreshold{ OptionsGeneral, L"MinimizeViewThreshold", 10, 1, 10000 };

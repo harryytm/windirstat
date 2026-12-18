@@ -1328,10 +1328,11 @@ void CItem::DoHardlinkAdjustment()
     hardlinksItem->UpwardSetUndone();
 }
 
-std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const bool sampled,
+std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const uint32_t sampleCount,
     CProgressDlg* const progress)
 {
-    const ULONGLONG bytesToHash = sampled ? 4ull * wds::Mi : hashSizeLimit;
+    const bool sampled = sampleCount > 0;
+    const ULONGLONG bytesToHash = sampled ? static_cast<ULONGLONG>(sampleCount) * wds::Mi : hashSizeLimit;
     const ULONGLONG expectedBytes = std::min(bytesToHash, GetSizeLogical());
     ULONGLONG totalBytesHashed = 0;
     const auto creditRemaining = [&]
@@ -1341,6 +1342,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     };
 
     if (IsTypeOrFlag(ITF_REMOTE)) { creditRemaining(); return {}; }
+    if (sampled && (sampleCount < 2 || GetSizeLogical() < wds::Mi)) { creditRemaining(); return {}; }
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
     const bool useXxHash = hashAlgorithm == HASH_XXHASH;
@@ -1408,11 +1410,12 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
         auto bytesToRead = std::min<ULONGLONG>(bytesToHash - totalBytesHashed, fileBuffer.size());
         if (sampled)
         {
-            // Include the entire prefix and three evenly spaced blocks, ending at EOF.
-            const auto span = GetSizeLogical() - wds::Mi;
-            const auto block = totalBytesHashed / wds::Mi;
-            const auto withinBlock = totalBytesHashed % wds::Mi;
-            offset = span / 3 * block + span % 3 * block / 3 + withinBlock;
+            // Include the prefix and evenly spaced 1 MiB blocks ending at EOF.
+            const ULONGLONG span = GetSizeLogical() - wds::Mi;
+            const ULONGLONG intervals = sampleCount - 1;
+            const ULONGLONG block = totalBytesHashed / wds::Mi;
+            const ULONGLONG withinBlock = totalBytesHashed % wds::Mi;
+            offset = span / intervals * block + span % intervals * block / intervals + withinBlock;
             bytesToRead = std::min<ULONGLONG>(bytesToRead, wds::Mi - withinBlock);
         }
         if (FAILED(iReadResult = ReadFileContent(hFile, fileStream, fileBuffer.data(),
