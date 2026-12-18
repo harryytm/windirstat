@@ -328,7 +328,7 @@ public:
     CItem* FindHardlinksIndexItem() const;
     void RemoveHardlinksItem();
     void DoHardlinkAdjustment();
-    std::vector<BYTE> GetFileHash(ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, bool sampled, CProgressDlg* progress = nullptr);
+    std::vector<BYTE> GetFileHash(ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, uint32_t sampleCount, CProgressDlg* progress = nullptr);
 
     ITEMTYPE GetItemType() const noexcept { return GetRawType() & IT_MASK; }
     ITEMTYPE GetRawType() const noexcept { return static_cast<ITEMTYPE>(m_type.load(std::memory_order_relaxed)); }
