@@ -32,6 +32,7 @@ private:
     ULONG m_dupFiles = 0;
     NodeKind m_kind = NodeKind::Root;
     bool m_sampled = false;
+    bool m_cached = false;
     mutable bool m_captionDirty = true;
 
 public:
@@ -40,7 +41,7 @@ public:
     CItemDupe& operator=(const CItemDupe&) = delete;
     CItemDupe& operator=(CItemDupe&&) = delete;
     CItemDupe() = default;
-    CItemDupe(const std::vector<BYTE> & hash, bool sampled = false);
+    CItemDupe(const std::vector<BYTE> & hash, bool sampled = false, bool cached = false);
     explicit CItemDupe(CItem* item, NodeKind kind = NodeKind::HashFile) : CItemWrapperNode(item), m_kind(kind) {}
 
     // Inherited Overrides
@@ -53,6 +54,8 @@ public:
     bool IsFullyDuplicated() const;
     std::wstring_view GetHash() const noexcept { return m_hashString; }
     bool IsSampled() const { return m_sampled; }
+    bool IsCached() const { return m_cached; }
+    void SetCached(const bool cached) { m_cached = cached; m_captionDirty = true; }
     std::wstring GetHashAndExtensions() const;
     const std::vector<CItemDupe*>& GetChildren() const { return m_children; }
     void RecalculatePhysicalSize();

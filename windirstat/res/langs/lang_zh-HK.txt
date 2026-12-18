@@ -20,6 +20,7 @@ IDS_ARCHIVE_SCAN=掃描壓縮檔案內容 (.zip, .tar, .gz)
 IDS_AZURE_ACCOUNT=儲存體帳戶(&A)：
 IDS_AZURE_CONTAINER=容器(&N)：
 IDS_AZURE_SECRET=帳戶金鑰 / SAS(&K)：
+IDS_CACHED_DUPLICATES=已快取
 IDS_CLEANUP_DELETE_BIN=將選取的項目移動到資源回收筒。\n刪除（至資源回收筒）
 IDS_CLEANUP_DELETE=永久刪除選取的項目。\n永久刪除
 IDS_CLEANUP_EXPLORER_SELECT=在選取的位置開啟檔案總管。\n檔案總管

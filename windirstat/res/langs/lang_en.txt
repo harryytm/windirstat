@@ -20,6 +20,7 @@ IDS_ARCHIVE_SCAN=Scan inside archives (.zip, .tar, .gz)
 IDS_AZURE_ACCOUNT=Storage &Account:
 IDS_AZURE_CONTAINER=Co&ntainer:
 IDS_AZURE_SECRET=Account &Key / SAS:
+IDS_CACHED_DUPLICATES=Cached
 IDS_CLEANUP_DELETE_BIN=Move the selected item to the Recycle Bin.\nDelete (to Recycle Bin)
 IDS_CLEANUP_DELETE=Permanently delete the selected item.\nDelete Permanently
 IDS_CLEANUP_EXPLORER_SELECT=Open an explorer at the selected location.\nExplorer

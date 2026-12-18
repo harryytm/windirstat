@@ -1797,7 +1797,7 @@ static std::vector<std::pair<CItem*, const CItemDupe*>> GetHardlinkSelection()
             if (row->GetKind() != CItemDupe::NodeKind::FolderFile) continue;
             CItem* item = row->GetLinkedItem();
             const auto* group = dupes->GetDuplicateGroup(item);
-            if (group == nullptr || group->IsSampled()) return {};
+            if (group == nullptr || group->IsSampled() || group->IsCached()) return {};
             files.emplace_back(item, group);
         }
         return files;
@@ -1806,11 +1806,11 @@ static std::vector<std::pair<CItem*, const CItemDupe*>> GetHardlinkSelection()
     // Preserve visual order and expand groups only when no individual files are selected.
     for (auto* row : rows)
     {
-        if (row->IsSampled()) return {};
+        if (row->IsSampled() || row->IsCached()) return {};
         CItem* item = row->GetLinkedItem();
         if (item == nullptr) continue;
         const auto* parent = static_cast<const CItemDupe*>(row->GetParent());
-        if (parent->IsSampled()) return {};
+        if (parent->IsSampled() || parent->IsCached()) return {};
         files.emplace_back(item, parent);
     }
     if (files.empty())

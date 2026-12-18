@@ -1330,8 +1330,9 @@ void CItem::DoHardlinkAdjustment()
 }
 
 std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const uint32_t sampleCount,
-    CProgressDlg* const progress)
+    bool* const fromCache, const bool bypassCache, CProgressDlg* const progress)
 {
+    if (fromCache != nullptr) *fromCache = false;
     const bool sampled = sampleCount > 0;
     const ULONGLONG bytesToHash = sampled ? static_cast<ULONGLONG>(sampleCount) * wds::Mi : hashSizeLimit;
     const ULONGLONG expectedBytes = std::min(bytesToHash, GetSizeLogical());
@@ -1344,10 +1345,14 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
 
     if (IsTypeOrFlag(ITF_REMOTE)) { creditRemaining(); return {}; }
     if (sampled && (sampleCount < 2 || GetSizeLogical() < wds::Mi)) { creditRemaining(); return {}; }
-    if (auto cached = CHashCache::Lookup(this, hashSizeLimit, sampleCount); !cached.empty())
+    if (!bypassCache)
     {
-        creditRemaining();
-        return cached;
+        if (auto cached = CHashCache::Lookup(this, hashSizeLimit, sampleCount); !cached.empty())
+        {
+            if (fromCache != nullptr) *fromCache = true;
+            creditRemaining();
+            return cached;
+        }
     }
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
