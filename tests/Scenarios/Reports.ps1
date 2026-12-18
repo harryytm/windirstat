@@ -96,7 +96,20 @@ function Test-SampledDuplicates {
                 'Only files above the sampling threshold carry the sampled-match warning'
         }
     }
-    Set-TestSettings $runner @{ Options = @{ FileHashAlgorithm = 2; SampleLargeFiles = 0 } }
+    Set-TestSettings $runner @{ Options = @{ FileHashAlgorithm = 2; SampleLargeFiles = 1; SampleLargeFilesCount = 2 } }
+    $rows = Invoke-ScanReport $runner @($root) 'sampled-2' -Kind Duplicates
+    Assert-Sequence @($rows.Name | Sort-Object) @($hashes.Path) `
+        'Minimum 2-sample scanning also reports the file that differs only outside the sampled regions'
+    Set-TestSettings $runner @{ Options = @{ FileHashAlgorithm = 2; SampleLargeFiles = 1; SampleLargeFilesCount = 64 } }
+    $rows = Invoke-ScanReport $runner @($root) 'sampled-64' -Kind Duplicates
+    Assert-Sequence @($rows.Name | Sort-Object) $full `
+        '64-sample scanning catches the difference at 3 MiB in a 64 MiB+1 file'
+    foreach ($row in $rows) {
+        Assert-Equal ([string]$row.'Sampled Hash').ToLowerInvariant() `
+            $(if ([long]$row.'Logical Size' -gt 64MB) { 'true' } else { 'false' }) `
+            '64-sample matches above the threshold still carry the sampled-match warning'
+    }
+    Set-TestSettings $runner @{ Options = @{ FileHashAlgorithm = 2; SampleLargeFiles = 0; SampleLargeFilesCount = 4 } }
     $rows = Invoke-ScanReport $runner @($root) 'fully-verified' -Kind Duplicates
     Assert-Sequence @($rows.Name | Sort-Object) $full `
         'Whole-file verification rejects the apparent duplicate with different unsampled bytes'
