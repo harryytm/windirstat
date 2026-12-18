@@ -1658,6 +1658,19 @@ static bool HasSampledDuplicateSelection()
     });
 }
 
+void CWinDirStatModel::OnUpdateVerifyDuplicates(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(IsScanSettled() && DupeListHasFocus() &&
+        !CFileDupeControl::Get()->GetVerifiableSelectedGroups().empty());
+}
+
+void CWinDirStatModel::OnVerifyDuplicates()
+{
+    if (!IsScanSettled() || !DupeListHasFocus()) return;
+    const auto groups = CFileDupeControl::Get()->GetVerifiableSelectedGroups();
+    if (!groups.empty()) CFileDupeControl::Get()->VerifyDuplicateGroups(groups, GetMainWindow());
+}
+
 void CWinDirStatModel::OnUpdateCreateHardlink(CCmdUI* pCmdUI)
 {
     // Only allow when focused on duplicate list after scanning has settled

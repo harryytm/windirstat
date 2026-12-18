@@ -41,6 +41,8 @@ public:
     // Methods for task lambda to interact with the dialog
     bool IsCancelled() const noexcept { return m_cancelRequested.load(); }
     void Increment() noexcept { ++m_current; }
+    void Add(const ULONGLONG delta) noexcept { m_current += delta; }
+    void SetMessage(std::wstring message);
     // Queuing increases the total immediately. Starting a new batch preserves completed work.
     void Queue(ULONGLONG estimate);
     void NextBatch(ULONGLONG estimate);

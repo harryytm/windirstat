@@ -902,6 +902,7 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
     // entries are confirmed to share identical content; hide it elsewhere
     if (m_logicalFocus != LF_DUPELIST)
     {
+        sub.Remove(ID_CLEANUP_VERIFY_DUPLICATES, MF_BYCOMMAND);
         sub.Remove(ID_CLEANUP_CREATE_HARDLINK, MF_BYCOMMAND);
     }
 

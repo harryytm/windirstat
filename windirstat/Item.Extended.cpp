@@ -1101,9 +1101,19 @@ void CItem::DoHardlinkAdjustment()
     hardlinksItem->UpwardSetUndone();
 }
 
-std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const bool sampled)
+std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const bool sampled,
+    CProgressDlg* const progress)
 {
-    if (IsTypeOrFlag(ITF_REMOTE)) return {};
+    const ULONGLONG bytesToHash = sampled ? 4ull * wds::Mi : hashSizeLimit;
+    const ULONGLONG expectedBytes = std::min(bytesToHash, GetSizeLogical());
+    ULONGLONG totalBytesHashed = 0;
+    const auto creditRemaining = [&]
+    {
+        if (progress != nullptr && expectedBytes > totalBytesHashed)
+            progress->Add(expectedBytes - totalBytesHashed);
+    };
+
+    if (IsTypeOrFlag(ITF_REMOTE)) { creditRemaining(); return {}; }
     const HashAlgorithm hashAlgorithm = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj());
     const auto& hashAlgorithmInfo = HashAlgorithms[hashAlgorithm];
     const bool useXxHash = hashAlgorithm == HASH_XXHASH;
@@ -1153,19 +1163,17 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     CComPtr<IStream> fileStream;
     if (IsTypeOrFlag(ITF_MTP))
     {
-        if (FAILED(OpenMtpStream(this, fileStream))) return {};
+        if (FAILED(OpenMtpStream(this, fileStream))) { creditRemaining(); return {}; }
     }
     else if ((hFile = CreateFile(GetPathLong().c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | (sampled ? FILE_FLAG_RANDOM_ACCESS : FILE_FLAG_SEQUENTIAL_SCAN),
-        nullptr)) == INVALID_HANDLE_VALUE) return {};
+        nullptr)) == INVALID_HANDLE_VALUE) { creditRemaining(); return {}; }
 
     // Hash data one read at a time
     HRESULT iReadResult = E_FAIL;
     DWORD iHashResult = 0;
     DWORD iReadBytes = 0;
-    ULONGLONG totalBytesHashed = 0;
-    const ULONGLONG bytesToHash = sampled ? 4ull * wds::Mi : hashSizeLimit;
 
     while (totalBytesHashed < bytesToHash)
     {
@@ -1195,6 +1203,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
 
         // Stop if we've reached the hash size limit
         totalBytesHashed += iReadBytes;
+        if (progress != nullptr) progress->Add(iReadBytes);
         if (totalBytesHashed >= bytesToHash || iReadResult == S_FALSE) break;
 
         queue->WaitIfSuspended();
@@ -1205,7 +1214,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     // Complete the hashing process and check on errors.
     if (useXxHash)
     {
-        if (FAILED(iReadResult)) return {};
+        if (FAILED(iReadResult)) { creditRemaining(); return {}; }
         XXH64_canonical_t canonical;
         XXH64_canonicalFromHash(&canonical, XXH3_64bits_digest(xxHasher));
         return { canonical.digest, canonical.digest + sizeof(canonical.digest) };
@@ -1217,6 +1226,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
         hashBuffer.data(), static_cast<ULONG>(hashBuffer.size()), 0);
         iFinishResult != 0 || FAILED(iReadResult) || iHashResult != 0)
     {
+        creditRemaining();
         return {};
     }
 

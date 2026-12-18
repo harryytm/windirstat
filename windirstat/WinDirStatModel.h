@@ -261,6 +261,8 @@ protected:
     void OnRemoveShadowCopies() const;
     void OnCleanupMoveTo();
     void OnRemoveMarkOfTheWebTags();
+    void OnUpdateVerifyDuplicates(CCmdUI* pCmdUI);
+    void OnVerifyDuplicates();
     void OnUpdateCreateHardlink(CCmdUI* pCmdUI);
     void OnCreateHardlink();
     void OnFilterExcludeItem();
@@ -334,6 +336,8 @@ inline std::span<const RouteEntry> CWinDirStatModel::Routes()
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_REMOVE_PROGRAMS),
         Route::Command<&OnRemoveMarkOfTheWebTags>(ID_CLEANUP_REMOVE_MOTW),
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_REMOVE_MOTW),
+        Route::Update<&OnUpdateVerifyDuplicates>(ID_CLEANUP_VERIFY_DUPLICATES),
+        Route::Command<&OnVerifyDuplicates>(ID_CLEANUP_VERIFY_DUPLICATES),
         Route::Update<&OnUpdateCreateHardlink>(ID_CLEANUP_CREATE_HARDLINK),
         Route::Command<&OnCreateHardlink>(ID_CLEANUP_CREATE_HARDLINK),
         Route::Update<&OnUpdateUserDefinedCleanup>(ID_USERDEFINEDCLEANUP0, ID_USERDEFINEDCLEANUP9),
