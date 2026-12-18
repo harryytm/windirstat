@@ -23,6 +23,7 @@ class CItemDupe final : public CItemWrapperNode<CItemDupe>
 {
     std::wstring m_hashString;
     bool m_sampled = false;
+    bool m_cached = false;
     mutable std::wstring m_caption;
     mutable bool m_captionDirty = true;
     ULONGLONG m_sizePhysical = 0;
@@ -34,7 +35,7 @@ public:
     CItemDupe& operator=(const CItemDupe&) = delete;
     CItemDupe& operator=(CItemDupe&&) = delete;
     CItemDupe() = default;
-    CItemDupe(const std::vector<BYTE> & hash, bool sampled = false);
+    CItemDupe(const std::vector<BYTE> & hash, bool sampled = false, bool cached = false);
     CItemDupe(CItem* item) : CItemWrapperNode(item) {}
 
     // Inherited Overrides
@@ -44,6 +45,8 @@ public:
 
     std::wstring_view GetHash() const noexcept { return m_hashString; }
     bool IsSampled() const { return m_sampled; }
+    bool IsCached() const { return m_cached; }
+    void SetCached(const bool cached) { m_cached = cached; m_captionDirty = true; }
     std::wstring GetHashAndExtensions() const;
     const std::vector<CItemDupe*>& GetChildren() const { return m_children; }
     void AddDupeItemChildren(std::span<CItemDupe* const> children);

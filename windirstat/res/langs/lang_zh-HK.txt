@@ -21,6 +21,7 @@ IDS_AZURE_CONTAINER=容器(&N)：
 IDS_AZURE_SECRET=帳戶金鑰 / SAS(&K)：
 IDS_BACKGROUND_MODE=以低資源背景模式執行 WinDirStat。\n背景模式
 IDS_BACKGROUND=背景
+IDS_CACHED_DUPLICATES=已快取
 IDS_CLEANUP_DELETE_BIN=將選取的項目移動到資源回收筒。\n刪除（至資源回收筒）
 IDS_CLEANUP_DELETE=永久刪除選取的項目。\n永久刪除
 IDS_CLEANUP_EXPLORER_SELECT=在選取的位置開啟檔案總管。\n檔案總管

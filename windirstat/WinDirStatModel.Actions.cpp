@@ -1722,12 +1722,13 @@ void CWinDirStatModel::OnRemoveMarkOfTheWebTags()
     }).ShowModal();
 }
 
-static bool HasSampledDuplicateSelection()
+static bool HasUnverifiedDuplicateSelection()
 {
     return std::ranges::any_of(CFileDupeControl::Get()->GetAllSelected<CItemDupe>(true), [](const auto* item)
     {
-        return item->IsSampled() || (item->GetParent() != nullptr &&
-            static_cast<const CItemDupe*>(item->GetParent())->IsSampled());
+        return item->IsSampled() || item->IsCached() || (item->GetParent() != nullptr &&
+            (static_cast<const CItemDupe*>(item->GetParent())->IsSampled() ||
+             static_cast<const CItemDupe*>(item->GetParent())->IsCached()));
     });
 }
 
@@ -1747,7 +1748,7 @@ void CWinDirStatModel::OnVerifyDuplicates()
 void CWinDirStatModel::OnUpdateCreateHardlink(CCmdUI* pCmdUI)
 {
     // Only allow when focused on duplicate list after scanning has settled
-    if (!IsScanSettled() || !DupeListHasFocus() || HasSampledDuplicateSelection())
+    if (!IsScanSettled() || !DupeListHasFocus() || HasUnverifiedDuplicateSelection())
     {
         return pCmdUI->Enable(false);
     }
@@ -1778,7 +1779,7 @@ void CWinDirStatModel::OnUpdateCreateHardlink(CCmdUI* pCmdUI)
 void CWinDirStatModel::OnCreateHardlink()
 {
     // Require settled duplicate results before using their hash groups.
-    if (!IsScanSettled() || !DupeListHasFocus() || HasSampledDuplicateSelection()) return;
+    if (!IsScanSettled() || !DupeListHasFocus() || HasUnverifiedDuplicateSelection()) return;
     const auto selected = GetAllSelected();
     std::vector<std::pair<CItem*, CItem*>> hardlinks;
     std::vector<CItem*> targets;

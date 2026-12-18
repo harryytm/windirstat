@@ -38,7 +38,12 @@ public:
 
 private:
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
-    using HashTracker = std::map<HashKey, std::vector<CItem*>>;
+    struct HashBucket
+    {
+        std::vector<CItem*> items;
+        bool cached = false;
+    };
+    using HashTracker = std::map<HashKey, HashBucket>;
     std::mutex m_trackerMutex;
     std::map<ULONGLONG, std::vector<CItem*>> m_sizeTracker;
     std::array<HashTracker, 3> m_hashTrackers;
@@ -83,6 +88,7 @@ private:
     struct InodeHash
     {
         bool done = false;
+        bool cached = false;
         HashTracker::value_type* entry = nullptr; // nullptr when done => unreadable (ITHASH_SKIP)
         std::vector<CItem*> waiters;
     };
@@ -110,7 +116,7 @@ private:
     void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue);
     void EnqueueHashLocked(CItem* item, size_t level, ULONGLONG size);
     int RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopReason);
-    CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled);
+    CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled, bool cached = false);
     void ReleaseDeferredLocked(const CItem* item) noexcept;
     void ClearDeferredLocked() noexcept;
 

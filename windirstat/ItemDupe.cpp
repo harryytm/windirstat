@@ -8,8 +8,8 @@
 #include "ItemDupe.h"
 #include "FileDupeControl.h"
 
-CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled) :
-    m_hashString(FormatHex(hash, false)), m_sampled(sampled)
+CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled, const bool cached) :
+    m_hashString(FormatHex(hash, false)), m_sampled(sampled), m_cached(cached)
 {
 }
 
@@ -73,7 +73,13 @@ std::wstring CItemDupe::GetHashAndExtensions() const
 
     // Limit only the comma-separated extension list, leaving the full hash visible.
     m_caption.clear();
-    if (m_sampled) m_caption.append(Localization::Lookup(IDS_PROBABLE_DUPLICATES)).append(L": ");
+    if (m_sampled && m_cached)
+        m_caption.append(Localization::Lookup(IDS_PROBABLE_DUPLICATES))
+            .append(L" (").append(Localization::Lookup(IDS_CACHED_DUPLICATES)).append(L"): ");
+    else if (m_sampled)
+        m_caption.append(Localization::Lookup(IDS_PROBABLE_DUPLICATES)).append(L": ");
+    else if (m_cached)
+        m_caption.append(Localization::Lookup(IDS_CACHED_DUPLICATES)).append(L": ");
     m_caption.append(m_hashString).append(L" (");
     constexpr std::wstring_view separator = L", ";
     const auto start = m_caption.size();

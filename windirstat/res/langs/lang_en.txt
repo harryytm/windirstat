@@ -21,6 +21,7 @@ IDS_AZURE_CONTAINER=Co&ntainer:
 IDS_AZURE_SECRET=Account &Key / SAS:
 IDS_BACKGROUND_MODE=Run WinDirStat in low-impact background mode.\nBackground Mode
 IDS_BACKGROUND=Background
+IDS_CACHED_DUPLICATES=Cached
 IDS_CLEANUP_DELETE_BIN=Move the selected item to the Recycle Bin.\nDelete (to Recycle Bin)
 IDS_CLEANUP_DELETE=Permanently delete the selected item.\nDelete Permanently
 IDS_CLEANUP_EXPLORER_SELECT=Open an explorer at the selected location.\nExplorer
