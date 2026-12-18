@@ -23,6 +23,8 @@ public:
     void AfterDeleteAllItems() override;
     size_t GetDuplicateCount(const CItem* item) const;
     void SelectDuplicateItem(const CItem* item);
+    std::vector<CItemDupe*> GetVerifiableSelectedGroups();
+    void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
 
 private:
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
@@ -45,6 +47,8 @@ private:
             hashLevel == ITHASH_SMALL ? 4ull * wds::Ki :
             hashLevel == ITHASH_MEDIUM ? wds::Mi : std::numeric_limits<ULONGLONG>::max();
     }
+
+    CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled);
 
     inline static CFileDupeControl* m_singleton = nullptr;
     CItemDupe* m_rootItem = nullptr;
