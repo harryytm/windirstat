@@ -30,7 +30,44 @@ namespace
         constexpr uint16_t MethodStore = 0u;
         constexpr uint16_t MethodDeflate = 8u;
         constexpr uint16_t ExtraTagZip64 = 0x0001u;
+        constexpr uint32_t Zip64Sentinel32 = 0xFFFFFFFFu;
+        constexpr uint16_t Zip64Sentinel16 = 0xFFFFu;
+
+        constexpr size_t EocdSize = 22;
+        constexpr size_t Zip64LocSize = 20;
+        constexpr size_t Zip64EocdSize = 56;
+        constexpr size_t LocalHeaderSize = 30;
+        constexpr size_t CentralDirHeaderSize = 46;
     }
+
+    namespace TarSpec
+    {
+        constexpr size_t BlockSize = 512;
+        constexpr size_t ChecksumOffset = 148;
+        constexpr size_t ChecksumLen = 8;
+        constexpr char TypeRegular = '0';
+        constexpr char TypeRegularOld = '\0';
+        constexpr char TypeDirectory = '5';
+        constexpr char TypeGnuLongName = 'L';
+        constexpr char TypeGnuLongLink = 'K';
+        constexpr char TypePaxHeader = 'x';
+        constexpr char TypePaxGlobal = 'g';
+    }
+
+    namespace GzipSpec
+    {
+        constexpr size_t HeaderSize = 10;
+        constexpr size_t TrailerSize = 8;
+        constexpr uint8_t Magic0 = 0x1Fu;
+        constexpr uint8_t Magic1 = 0x8Bu;
+        constexpr uint8_t MethodDeflate = 8u;
+        constexpr uint8_t FlagHeaderCrc = 0x02u;
+        constexpr uint8_t FlagExtra = 0x04u;
+        constexpr uint8_t FlagName = 0x08u;
+        constexpr uint8_t FlagComment = 0x10u;
+    }
+
+    enum class SizeWeight : uint8_t { Logical, Physical };
 
     enum class ArchiveKind : uint8_t { None, Zip, Tar, Gzip, TarGz };
 
@@ -63,6 +100,7 @@ namespace
         return v;
     }
 
+    // Shift Unix epoch (1970) to Windows FILETIME epoch (1601) and clamp overflow/zero.
     FILETIME UnixTimeToFileTime(const uint64_t unixSeconds) noexcept
     {
         if (unixSeconds == 0 || unixSeconds > 0x0000000F00000000ull) return {};
@@ -94,6 +132,12 @@ namespace
         return result;
     }
 
+    std::wstring DecodeUtf8OrAcp(const std::string_view raw)
+    {
+        if (auto decoded = MultiByteToWide(raw, CP_UTF8); !decoded.empty()) return decoded;
+        return MultiByteToWide(raw, CP_ACP);
+    }
+
     std::wstring DecodeZipName(const std::string_view raw, const bool utf8)
     {
         if (utf8)
@@ -104,6 +148,7 @@ namespace
         return MultiByteToWide(raw, CP_ACP);
     }
 
+    // Normalize separators to '/' and reject embedded NULs or '..' traversal segments.
     bool NormalizeArchivePath(const std::wstring_view raw, std::wstring& outPath, bool& isDir)
     {
         outPath.clear();
@@ -318,8 +363,9 @@ namespace
     }
 
     ULONGLONG ProratePhysicalSizes(const std::span<Entry> entries, const ULONGLONG targetPhysical,
-        const bool useLogical) noexcept
+        const SizeWeight weight) noexcept
     {
+        const bool useLogical = weight == SizeWeight::Logical;
         ULONGLONG totalWeight = 0;
         for (const auto& e : entries)
         {
@@ -357,10 +403,12 @@ namespace
         return rem;
     }
 
+    // Conserve on-disk size: solid streams prorate by logical size, residual container bytes
+    // become overhead, and NTFS-compressed containers scale child physical sizes down.
     ULONGLONG ReconcilePhysicalSizes(const std::span<Entry> entries, const ULONGLONG targetPhysical,
         const bool isSolid) noexcept
     {
-        if (isSolid) return ProratePhysicalSizes(entries, targetPhysical, true);
+        if (isSolid) return ProratePhysicalSizes(entries, targetPhysical, SizeWeight::Logical);
 
         ULONGLONG sumPhysical = 0;
         for (const auto& e : entries)
@@ -369,7 +417,7 @@ namespace
         }
         if (sumPhysical <= targetPhysical) return targetPhysical - sumPhysical;
 
-        (void)ProratePhysicalSizes(entries, targetPhysical, false);
+        (void)ProratePhysicalSizes(entries, targetPhysical, SizeWeight::Physical);
         return 0;
     }
 
@@ -393,16 +441,18 @@ namespace
         return true;
     }
 
+    // Probe the trailing 22-byte commentless EOCD first before reading up to a 64 KiB tail.
     bool LocateZipCentralDirectory(ByteReader& reader, uint64_t& cdOffset, uint64_t& cdSize)
     {
         const ULONGLONG fileSize = reader.Size();
-        if (fileSize < 22) return false;
+        if (fileSize < ZipSpec::EocdSize) return false;
 
-        uint8_t fastEocd[22]{};
-        ULONGLONG eocdAbs = fileSize - 22;
-        uint8_t eocdBuf[22]{};
+        uint8_t fastEocd[ZipSpec::EocdSize]{};
+        ULONGLONG eocdAbs = fileSize - ZipSpec::EocdSize;
+        uint8_t eocdBuf[ZipSpec::EocdSize]{};
         bool foundFast = reader.Seek(eocdAbs) && reader.ReadExact(fastEocd, sizeof(fastEocd)) &&
-            ReadLE<uint32_t>(fastEocd) == ZipSpec::SigEocd && ReadLE<uint16_t>(fastEocd + 20) == 0;
+            ReadLE<uint32_t>(fastEocd) == ZipSpec::SigEocd &&
+            ReadLE<uint16_t>(fastEocd + 20) == 0;
 
         if (foundFast)
         {
@@ -410,18 +460,18 @@ namespace
         }
         else
         {
-            const size_t tailSize = static_cast<size_t>(std::min<ULONGLONG>(fileSize, 65536ull + 22ull));
+            const size_t tailSize = static_cast<size_t>(std::min<ULONGLONG>(fileSize, 65536ull + ZipSpec::EocdSize));
             const ULONGLONG tailOffset = fileSize - tailSize;
             std::vector<uint8_t> tail(tailSize);
             if (!reader.Seek(tailOffset) || !reader.ReadExact(tail.data(), tailSize)) return false;
 
             size_t eocdInTail = std::string::npos;
-            for (size_t i = tailSize - 22;; --i)
+            for (size_t i = tailSize - ZipSpec::EocdSize;; --i)
             {
                 if (ReadLE<uint32_t>(tail.data() + i) == ZipSpec::SigEocd)
                 {
                     const uint16_t commentLen = ReadLE<uint16_t>(tail.data() + i + 20);
-                    if (i + 22 + commentLen == tailSize)
+                    if (i + ZipSpec::EocdSize + commentLen == tailSize)
                     {
                         eocdInTail = i;
                         break;
@@ -438,16 +488,17 @@ namespace
         cdSize = ReadLE<uint32_t>(eocdBuf + 12);
         cdOffset = ReadLE<uint32_t>(eocdBuf + 16);
 
-        if ((cdSize == 0xFFFFFFFFu || cdOffset == 0xFFFFFFFFu || ReadLE<uint16_t>(eocdBuf + 10) == 0xFFFFu) &&
-            eocdAbs >= 20)
+        if ((cdSize == ZipSpec::Zip64Sentinel32 || cdOffset == ZipSpec::Zip64Sentinel32 ||
+            ReadLE<uint16_t>(eocdBuf + 10) == ZipSpec::Zip64Sentinel16) &&
+            eocdAbs >= ZipSpec::Zip64LocSize)
         {
-            uint8_t loc[20]{};
-            if (reader.Seek(eocdAbs - 20) && reader.ReadExact(loc, sizeof(loc)) &&
+            uint8_t loc[ZipSpec::Zip64LocSize]{};
+            if (reader.Seek(eocdAbs - ZipSpec::Zip64LocSize) && reader.ReadExact(loc, sizeof(loc)) &&
                 ReadLE<uint32_t>(loc) == ZipSpec::SigZip64Loc)
             {
                 const uint64_t z64Offset = ReadLE<uint64_t>(loc + 8);
-                uint8_t z64[56]{};
-                if (eocdAbs >= 56 && z64Offset <= eocdAbs - 56 &&
+                uint8_t z64[ZipSpec::Zip64EocdSize]{};
+                if (eocdAbs >= ZipSpec::Zip64EocdSize && z64Offset <= eocdAbs - ZipSpec::Zip64EocdSize &&
                     reader.Seek(z64Offset) && reader.ReadExact(z64, sizeof(z64)) &&
                     ReadLE<uint32_t>(z64) == ZipSpec::SigZip64Eocd)
                 {
@@ -473,17 +524,17 @@ namespace
             {
                 size_t ep = p;
                 const size_t end = p + sz;
-                if (uncompSize == 0xFFFFFFFFu && ep + 8 <= end)
+                if (uncompSize == ZipSpec::Zip64Sentinel32 && ep + 8 <= end)
                 {
                     uncompSize = ReadLE<uint64_t>(extra.data() + ep);
                     ep += 8;
                 }
-                if (compSize == 0xFFFFFFFFu && ep + 8 <= end)
+                if (compSize == ZipSpec::Zip64Sentinel32 && ep + 8 <= end)
                 {
                     compSize = ReadLE<uint64_t>(extra.data() + ep);
                     ep += 8;
                 }
-                if (localOffset == 0xFFFFFFFFu && ep + 8 <= end)
+                if (localOffset == ZipSpec::Zip64Sentinel32 && ep + 8 <= end)
                 {
                     localOffset = ReadLE<uint64_t>(extra.data() + ep);
                 }
@@ -497,14 +548,16 @@ namespace
         const uint64_t compSize, const uint16_t method, const std::wstring_view normPath,
         const std::wstring_view fullRel, ParseContext& ctx)
     {
-        uint8_t lfh[30]{};
-        if (fileSize < 30 || localOffset > fileSize - 30 || !reader.Seek(localOffset) ||
-            !reader.ReadExact(lfh, sizeof(lfh)) || ReadLE<uint32_t>(lfh) != ZipSpec::SigLocalFile)
+        uint8_t lfh[ZipSpec::LocalHeaderSize]{};
+        if (fileSize < ZipSpec::LocalHeaderSize || localOffset > fileSize - ZipSpec::LocalHeaderSize ||
+            !reader.Seek(localOffset) || !reader.ReadExact(lfh, sizeof(lfh)) ||
+            ReadLE<uint32_t>(lfh) != ZipSpec::SigLocalFile)
         {
             return false;
         }
 
-        const ULONGLONG headerSpan = 30ull + ReadLE<uint16_t>(lfh + 26) + ReadLE<uint16_t>(lfh + 28);
+        const ULONGLONG headerSpan = ZipSpec::LocalHeaderSize +
+            ReadLE<uint16_t>(lfh + 26) + ReadLE<uint16_t>(lfh + 28);
         if (headerSpan > fileSize - localOffset) return false;
         const ULONGLONG dataOffset = localOffset + headerSpan;
         if (compSize > fileSize - dataOffset) return false;
@@ -537,11 +590,13 @@ namespace
         if (!reader.Seek(cdOffset)) return false;
 
         const ULONGLONG cdEnd = cdOffset + cdSize;
+        std::string rawName;
+        std::vector<uint8_t> extra;
         while (reader.Tell() < cdEnd)
         {
             ctx.CheckPauseOrCancel();
 
-            uint8_t hdr[46]{};
+            uint8_t hdr[ZipSpec::CentralDirHeaderSize]{};
             if (!reader.ReadExact(hdr, sizeof(hdr)) || ReadLE<uint32_t>(hdr) != ZipSpec::SigCentralDir) return false;
 
             const uint16_t flags = ReadLE<uint16_t>(hdr + 8);
@@ -556,10 +611,10 @@ namespace
             const uint32_t extAttr = ReadLE<uint32_t>(hdr + 38);
             uint64_t localOffset = ReadLE<uint32_t>(hdr + 42);
 
-            std::string rawName(nameLen, '\0');
+            rawName.resize(nameLen);
             if (nameLen > 0 && !reader.ReadExact(rawName.data(), nameLen)) return false;
 
-            std::vector<uint8_t> extra(extraLen);
+            extra.resize(extraLen);
             if (extraLen > 0 && !reader.ReadExact(extra.data(), extraLen)) return false;
 
             if (commentLen > 0 && (commentLen > reader.Size() - reader.Tell() ||
@@ -644,34 +699,35 @@ namespace
 
     bool AlignTarSize(const ULONGLONG size, ULONGLONG& alignedOut) noexcept
     {
-        if (size > UINT64_MAX - 511ull) return false;
-        alignedOut = ((size + 511ull) / 512ull) * 512ull;
+        constexpr ULONGLONG block = TarSpec::BlockSize;
+        if (size > UINT64_MAX - (block - 1)) return false;
+        alignedOut = ((size + (block - 1)) / block) * block;
         return true;
     }
 
-    bool ParseTarNumber(const uint8_t* p, const size_t len, ULONGLONG& out) noexcept
+    bool ParseTarBase256Number(const uint8_t* p, const size_t len, ULONGLONG& out) noexcept
     {
-        if (len > 0 && (p[0] & 0x80u) != 0)
+        if ((p[0] & 0x40u) != 0) return false;
+        if (len > 8)
         {
-            if ((p[0] & 0x40u) != 0) return false;
-            if (len > 8)
+            if ((p[0] & 0x3Fu) != 0) return false;
+            for (size_t i = 1; i < len - 8; ++i)
             {
-                if ((p[0] & 0x3Fu) != 0) return false;
-                for (size_t i = 1; i < len - 8; ++i)
-                {
-                    if (p[i] != 0) return false;
-                }
-                ULONGLONG val = 0;
-                for (size_t i = len - 8; i < len; ++i) val = (val << 8) | p[i];
-                out = val;
-                return true;
+                if (p[i] != 0) return false;
             }
-            ULONGLONG val = p[0] & 0x3Fu;
-            for (size_t i = 1; i < len; ++i) val = (val << 8) | p[i];
+            ULONGLONG val = 0;
+            for (size_t i = len - 8; i < len; ++i) val = (val << 8) | p[i];
             out = val;
             return true;
         }
+        ULONGLONG val = p[0] & 0x3Fu;
+        for (size_t i = 1; i < len; ++i) val = (val << 8) | p[i];
+        out = val;
+        return true;
+    }
 
+    bool ParseTarOctalNumber(const uint8_t* p, const size_t len, ULONGLONG& out) noexcept
+    {
         size_t i = 0;
         while (i < len && (p[i] == ' ' || p[i] == '\0')) ++i;
         if (i == len) { out = 0; return true; }
@@ -686,16 +742,25 @@ namespace
         return true;
     }
 
+    bool ParseTarNumber(const uint8_t* p, const size_t len, ULONGLONG& out) noexcept
+    {
+        return (len > 0 && (p[0] & 0x80u) != 0)
+            ? ParseTarBase256Number(p, len, out)
+            : ParseTarOctalNumber(p, len, out);
+    }
+
+    // Check both unsigned and legacy signed-byte sums for compatibility with older tar encoders.
     bool VerifyTarChecksum(const uint8_t* blk) noexcept
     {
         ULONGLONG expected = 0;
-        if (!ParseTarNumber(blk + 148, 8, expected)) return false;
+        if (!ParseTarNumber(blk + TarSpec::ChecksumOffset, TarSpec::ChecksumLen, expected)) return false;
 
         ULONGLONG unsignedSum = 0;
         LONGLONG signedSum = 0;
-        for (size_t i = 0; i < 512; ++i)
+        for (size_t i = 0; i < TarSpec::BlockSize; ++i)
         {
-            const uint8_t b = (i >= 148 && i < 156) ? static_cast<uint8_t>(' ') : blk[i];
+            const uint8_t b = (i >= TarSpec::ChecksumOffset && i < TarSpec::ChecksumOffset + TarSpec::ChecksumLen)
+                ? static_cast<uint8_t>(' ') : blk[i];
             unsignedSum += b;
             signedSum += static_cast<int8_t>(b);
         }
@@ -751,7 +816,7 @@ namespace
         {
             ctx.CheckPauseOrCancel();
 
-            uint8_t blk[512]{};
+            uint8_t blk[TarSpec::BlockSize]{};
             if (!src.ReadExact(blk, sizeof(blk))) break;
 
             bool allZero = true;
@@ -777,19 +842,19 @@ namespace
             ULONGLONG alignedSize = 0;
             if (!AlignTarSize(size, alignedSize)) return false;
 
-            if (type == 'L' || type == 'x' || type == 'g')
+            if (type == TarSpec::TypeGnuLongName || type == TarSpec::TypePaxHeader || type == TarSpec::TypePaxGlobal)
             {
                 if (size > MaxTarMetaBytes) return false;
                 std::string meta(static_cast<size_t>(size), '\0');
                 if (size > 0 && !src.ReadExact(meta.data(), static_cast<size_t>(size))) return false;
                 if (!src.Skip(alignedSize - size)) return false;
 
-                if (type == 'L')
+                if (type == TarSpec::TypeGnuLongName)
                 {
                     while (!meta.empty() && meta.back() == '\0') meta.pop_back();
                     gnuLongName = std::move(meta);
                 }
-                else if (type == 'x')
+                else if (type == TarSpec::TypePaxHeader)
                 {
                     ParsePaxRecords(meta, paxPath, paxSize);
                 }
@@ -801,7 +866,7 @@ namespace
                 continue;
             }
 
-            if (type == 'K')
+            if (type == TarSpec::TypeGnuLongLink)
             {
                 if (!src.Skip(alignedSize)) return false;
                 continue;
@@ -832,17 +897,16 @@ namespace
 
             if (!AlignTarSize(size, alignedSize)) return false;
 
-            const bool isEntry = type == '0' || type == '\0' || type == '5';
+            const bool isEntry = type == TarSpec::TypeRegular || type == TarSpec::TypeRegularOld || type == TarSpec::TypeDirectory;
             if (!isEntry)
             {
                 if (!src.Skip(alignedSize)) return false;
                 continue;
             }
 
-            std::wstring decoded = MultiByteToWide(rawName, CP_UTF8);
-            if (decoded.empty()) decoded = MultiByteToWide(rawName, CP_ACP);
+            const std::wstring decoded = DecodeUtf8OrAcp(rawName);
 
-            bool isDir = type == '5';
+            bool isDir = type == TarSpec::TypeDirectory;
             std::wstring normPath;
             if (!NormalizeArchivePath(decoded, normPath, isDir))
             {
@@ -853,6 +917,7 @@ namespace
             const std::wstring fullRel = JoinArchivePrefix(ctx.prefix, normPath);
             const FILETIME ft = UnixTimeToFileTime(mtime);
 
+            bool payloadConsumed = false;
             if (!isDir && ctx.CanRecurse() && size <= ctx.RemainingNestedBudget() &&
                 FinderArchive::IsArchiveName(normPath))
             {
@@ -866,19 +931,15 @@ namespace
                     {
                         continue;
                     }
-                    if (!ctx.TryReserveEntry()) return false;
-                    Entry entry;
-                    entry.path = fullRel;
-                    entry.sizePhysical = size;
-                    entry.sizeLogical = size;
-                    entry.lastWrite = ft;
-                    ctx.out.push_back(std::move(entry));
-                    continue;
+                    payloadConsumed = true;
                 }
-                return false;
+                else
+                {
+                    return false;
+                }
             }
 
-            if (!src.Skip(alignedSize)) return false;
+            if (!payloadConsumed && !src.Skip(alignedSize)) return false;
 
             if (!ctx.TryReserveEntry()) return false;
             Entry entry;
@@ -907,41 +968,40 @@ namespace
 
     bool ReadGzipHeader(ByteReader& reader, FILETIME* mtimeOut = nullptr, std::wstring* nameOut = nullptr)
     {
-        uint8_t hdr[10]{};
-        if (!reader.ReadExact(hdr, sizeof(hdr)) || hdr[0] != 0x1Fu || hdr[1] != 0x8Bu || hdr[2] != 8u) return false;
+        uint8_t hdr[GzipSpec::HeaderSize]{};
+        if (!reader.ReadExact(hdr, sizeof(hdr)) || hdr[0] != GzipSpec::Magic0 ||
+            hdr[1] != GzipSpec::Magic1 || hdr[2] != GzipSpec::MethodDeflate) return false;
 
         const uint8_t flg = hdr[3];
         if (mtimeOut != nullptr) *mtimeOut = UnixTimeToFileTime(ReadLE<uint32_t>(hdr + 4));
 
-        if ((flg & 0x04u) != 0)
+        if ((flg & GzipSpec::FlagExtra) != 0)
         {
             uint8_t xlenBuf[2]{};
             if (!reader.ReadExact(xlenBuf, 2)) return false;
             const uint16_t xlen = ReadLE<uint16_t>(xlenBuf);
             if (xlen > reader.Size() - reader.Tell() || !reader.Seek(reader.Tell() + xlen)) return false;
         }
-        if ((flg & 0x08u) != 0)
+        if ((flg & GzipSpec::FlagName) != 0)
         {
             std::string fname;
             if (!ReadCString(reader, fname)) return false;
-            if (nameOut != nullptr && !fname.empty())
-            {
-                *nameOut = MultiByteToWide(fname, CP_UTF8);
-                if (nameOut->empty()) *nameOut = MultiByteToWide(fname, CP_ACP);
-            }
+            if (nameOut != nullptr && !fname.empty()) *nameOut = DecodeUtf8OrAcp(fname);
         }
-        if ((flg & 0x10u) != 0)
+        if ((flg & GzipSpec::FlagComment) != 0)
         {
             std::string comment;
             if (!ReadCString(reader, comment, 65536)) return false;
         }
-        if ((flg & 0x02u) != 0 && (2 > reader.Size() - reader.Tell() || !reader.Seek(reader.Tell() + 2)))
+        if ((flg & GzipSpec::FlagHeaderCrc) != 0 && (2 > reader.Size() - reader.Tell() || !reader.Seek(reader.Tell() + 2)))
         {
             return false;
         }
         return true;
     }
 
+    // Stream all members to compute the true uncompressed size (32-bit ISIZE wraps at 4 GiB
+    // and only covers the final member of concatenated gzip streams).
     bool ParseGzip(ByteReader& reader, const std::wstring_view containerName, const ArchiveKind kind,
         ParseContext& ctx, bool& isSolidStream)
     {
@@ -954,7 +1014,7 @@ namespace
 
         while (reader.Tell() < reader.Size())
         {
-            if (reader.Size() - reader.Tell() < 10) return parsedMember;
+            if (reader.Size() - reader.Tell() < GzipSpec::HeaderSize) return parsedMember;
             if (totalUncompressed >= MaxGzipInflateBytes) return false;
             if (!ReadGzipHeader(reader, !parsedMember ? &mtime : nullptr, !parsedMember ? &innerName : nullptr))
             {
@@ -1013,8 +1073,8 @@ namespace
             parsedMember = true;
 
             const ULONGLONG consumed = inflate.ConsumedInputBytes();
-            if (consumed > reader.Size() - streamStart || 8ull > reader.Size() - streamStart - consumed ||
-                !reader.Seek(streamStart + consumed + 8ull))
+            if (consumed > reader.Size() - streamStart || GzipSpec::TrailerSize > reader.Size() - streamStart - consumed ||
+                !reader.Seek(streamStart + consumed + GzipSpec::TrailerSize))
             {
                 break;
             }
@@ -1099,14 +1159,15 @@ bool FinderArchive::IsArchivePath(const std::wstring_view path) noexcept
     return IsArchiveName(ExtractFileName(path));
 }
 
-bool FinderArchive::IsArchiveFile(const std::wstring_view path) noexcept
+bool FinderArchive::IsArchiveFile(const std::wstring_view path)
 {
     if (!IsArchivePath(path)) return false;
     const DWORD attrs = GetFileAttributesW(Finder::MakeLongPathCompatible(std::wstring(path)).c_str());
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-bool FinderArchive::IsValidArchive(const std::wstring_view path) noexcept
+// Lightweight Phase 1 header/footer check before promoting a file to an expandable archive node.
+bool FinderArchive::IsValidArchive(const std::wstring_view path)
 {
     const ArchiveKind kind = DetectArchiveKind(ExtractFileName(path));
     if (kind == ArchiveKind::None) return false;
@@ -1131,12 +1192,12 @@ bool FinderArchive::IsValidArchive(const std::wstring_view path) noexcept
     }
     case ArchiveKind::Tar:
     {
-        uint8_t blk[512]{};
+        uint8_t blk[TarSpec::BlockSize]{};
         if (totalSize < sizeof(blk) || !reader.ReadExact(blk, sizeof(blk)) || !VerifyTarChecksum(blk)) return false;
         ULONGLONG size = 0;
         ULONGLONG alignedSize = 0;
-        return ParseTarNumber(blk + 124, 12, size) && AlignTarSize(size, alignedSize) &&
-            alignedSize <= totalSize - sizeof(blk);
+        return ParseTarNumber(blk + 124, 12, size) &&
+            AlignTarSize(size, alignedSize) && alignedSize <= totalSize - sizeof(blk);
     }
     case ArchiveKind::Gzip:
     case ArchiveKind::TarGz:

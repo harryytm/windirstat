@@ -452,6 +452,7 @@ void CTreeMap::ClearLayout()
     m_itemToVisibleIndex.clear();
     m_hitTestCellOffsets.clear();
     m_hitTestEntries.clear();
+    m_fileLikeContainerIndices.clear();
 }
 
 void CTreeMap::TrimMemory()
@@ -462,6 +463,7 @@ void CTreeMap::TrimMemory()
     decltype(m_itemToVisibleIndex){}.swap(m_itemToVisibleIndex);
     decltype(m_hitTestCellOffsets){}.swap(m_hitTestCellOffsets);
     decltype(m_hitTestEntries){}.swap(m_hitTestEntries);
+    decltype(m_fileLikeContainerIndices){}.swap(m_fileLikeContainerIndices);
     decltype(m_bitmapBits){}.swap(m_bitmapBits);
 }
 
@@ -487,6 +489,7 @@ void CTreeMap::BuildHitTestIndex()
     const int rows = (m_layoutArea.Height() - 1) / HitTestCellSize + 1;
     m_hitTestCellOffsets.assign(static_cast<std::size_t>(m_hitTestColumns) * rows + 1, 0);
     m_itemToVisibleIndex.assign(std::bit_ceil(2 * m_visibleItems.size()), SIZE_MAX);
+    m_fileLikeContainerIndices.clear();
 
     // Visit only the cells where this item can be the deepest match.
     const auto visitExposedCells = [this](const VisibleItem& visible, auto&& visit)
@@ -509,6 +512,8 @@ void CTreeMap::BuildHitTestIndex()
         auto& index = m_itemToVisibleIndex[VisibleSlot(visible.item)];
         assert(index == SIZE_MAX);
         index = i;
+        if (visible.childTopInset && visible.item->IsFileLike())
+            m_fileLikeContainerIndices.push_back(i);
         visitExposedCells(visible, [this](const std::size_t cell) { ++m_hitTestCellOffsets[cell]; });
     }
 
