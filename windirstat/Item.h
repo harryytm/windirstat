@@ -168,13 +168,25 @@ public:
     CItem* GetVolumeRoot() const noexcept;
     bool IsScanRoot() const noexcept;
     bool IsMtpRoot() const noexcept;
-    bool IsArchiveEntry() const noexcept
+    // Standalone file addressable by the OS/shell (excludes virtual files/nested archives inside an archive).
+    bool IsRealFile() const noexcept
     {
-        return IsTypeOrFlag(ITF_ARCHIVE) && GetParent() != nullptr && GetParent()->IsTypeOrFlag(ITF_ARCHIVE);
+        return (IsTypeOrFlag(IT_FILE) && !IsArchiveEntry()) || IsArchiveContainer();
     }
-    bool IsArchiveContainer() const noexcept
+    // Real directory on disk (excludes archive containers and virtual folders inside an archive).
+    bool IsRealDirectory() const noexcept
     {
-        return IsTypeOrFlag(ITF_ARCHIVE) && !IsArchiveEntry();
+        return IsTypeOrFlag(IT_DIRECTORY) && !IsTypeOrFlag(ITF_ARCHIVE);
+    }
+    // Items treated as files by Search, Extension View, and Icons (files plus top-level and nested archives).
+    bool IsFileLike() const noexcept
+    {
+        return IsTypeOrFlag(IT_FILE) || (IsTypeOrFlag(ITF_ARCHIVE) && UsesArchiveFileIcon());
+    }
+    // Underlying file byte size on disk (archive containers store uncompressed child sum in m_sizeLogical).
+    ULONGLONG GetDiskFileSize() const noexcept
+    {
+        return IsTypeOrFlag(IT_FILE) ? GetSizeLogical() : GetSizePhysicalRaw();
     }
     bool SupportsFilesystemApis() const noexcept { return !IsTypeOrFlag(ITF_MTP, ITF_REMOTE) && !IsArchiveEntry(); }
     bool IsOpaqueDirectory() const noexcept
@@ -185,7 +197,6 @@ public:
     {
         return !IsTypeOrFlag(ITF_REMOTE, ITF_ARCHIVE);
     }
-    bool UsesArchiveFileIcon() const noexcept;
     // The top of a WSL tree: a scan root or the folder that replaced a distribution's virtual disk
     bool IsWslRoot() const noexcept
     {
@@ -234,7 +245,7 @@ public:
         {
             Self* const item = stack.back();
             stack.pop_back();
-            if (item->IsTypeOrFlag(IT_FILE) || item->UsesArchiveFileIcon())
+            if (item->IsFileLike())
                 onFile(item);
             if (item->IsTypeOrFlag(IT_MYCOMPUTER, IT_DIRECTORY, IT_DRIVE))
                 stack.append_range(item->GetChildren());
@@ -428,6 +439,16 @@ private:
     auto ScanFlat(FinderType& finder, BlockingQueue<CItem*>* queue, GetRelativeFn&& getRelative, MakeDirFn&& makeDir);
     void ScanRemoteFlat(FinderRemote& finder, BlockingQueue<CItem*>* queue);
     void ScanArchiveFlat(FinderArchive& finder, BlockingQueue<CItem*>* queue);
+
+    bool IsArchiveEntry() const noexcept
+    {
+        return IsTypeOrFlag(ITF_ARCHIVE) && GetParent() != nullptr && GetParent()->IsTypeOrFlag(ITF_ARCHIVE);
+    }
+    bool IsArchiveContainer() const noexcept
+    {
+        return IsTypeOrFlag(ITF_ARCHIVE) && !IsArchiveEntry();
+    }
+    bool UsesArchiveFileIcon() const noexcept;
 
     // Child information for container items, stored between the item and its name buffer
     struct CHILDINFO

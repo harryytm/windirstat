@@ -621,17 +621,17 @@ ULONGLONG CItem::GetItemsCount() const noexcept
 
 void CItem::ExtensionDataAdd()
 {
-    if ((!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) || IsTypeOrFlag(ITF_EXTDATA)) return;
+    if (!IsFileLike() || IsTypeOrFlag(ITF_EXTDATA)) return;
     const auto record = CWinDirStatModel::Get()->GetExtensionDataRecord(GetExtension());
-    record->AddFile(IsTypeOrFlag(IT_FILE) ? GetSizeLogical() : GetSizePhysicalRaw());
+    record->AddFile(GetDiskFileSize());
     SetFlag(ITF_EXTDATA);
 }
 
 void CItem::ExtensionDataRemove()
 {
-    if ((!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) || !IsTypeOrFlag(ITF_EXTDATA)) return;
+    if (!IsFileLike() || !IsTypeOrFlag(ITF_EXTDATA)) return;
     const auto record = CWinDirStatModel::Get()->GetExtensionDataRecord(GetExtension());
-    record->RemoveFile(IsTypeOrFlag(IT_FILE) ? GetSizeLogical() : GetSizePhysicalRaw());
+    record->RemoveFile(GetDiskFileSize());
     if (record->GetFiles() == 0) CWinDirStatModel::Get()->GetExtensionData()->erase(GetExtension());
     SetFlag(ITF_EXTDATA, true);
 }
@@ -785,7 +785,7 @@ std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
 
 bool CItem::HasExtension(const std::wstring_view extension) const noexcept
 {
-    if (extension.empty() || (!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon())) return false;
+    if (extension.empty() || !IsFileLike()) return false;
 
     const auto name = GetNameView();
     if (extension.size() > name.size()) return false;
@@ -796,7 +796,7 @@ bool CItem::HasExtension(const std::wstring_view extension) const noexcept
 
 std::wstring CItem::GetExtension() const
 {
-    if (!IsTypeOrFlag(IT_FILE) && !UsesArchiveFileIcon()) return GetName();
+    if (!IsFileLike()) return GetName();
     const auto name = GetNameView();
 
     // Detect extensions that need case conversion while looking for the final dot.
@@ -949,7 +949,7 @@ std::wstring CItem::GetFolderPath() const
         return IsTypeOrFlag(IT_FILE) && GetParent() != nullptr ? GetParent()->GetPath() : GetPath();
 
     std::wstring path = GetPath();
-    if (IsTypeOrFlag(IT_FILE) || IsArchiveContainer())
+    if (IsRealFile())
     {
         const auto i = path.find_last_of(wds::chrBackslash);
         assert(i != std::wstring::npos);
@@ -968,7 +968,7 @@ std::wstring CItem::GetIconPath() const
 {
     // Items without a filesystem path resolve their icon by file type through a synthetic path.
     return SupportsFilesystemApis() || IsMtpRoot() ? GetPath() :
-        L"C:\\~" + (IsTypeOrFlag(IT_FILE) || UsesArchiveFileIcon() ? GetExtension() : std::wstring{});
+        L"C:\\~" + (IsFileLike() ? GetExtension() : std::wstring{});
 }
 
 bool CItem::HasUncPath() const
@@ -1416,7 +1416,7 @@ void CItem::ScanArchiveFlat(FinderArchive& finder, BlockingQueue<CItem*>* queue)
 
     for (auto* directory : directories | std::views::values)
     {
-        if (directory->UsesArchiveFileIcon()) directory->ExtensionDataAdd();
+        if (directory->IsFileLike()) directory->ExtensionDataAdd();
     }
 }
 

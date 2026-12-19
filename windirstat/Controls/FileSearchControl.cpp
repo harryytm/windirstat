@@ -70,9 +70,9 @@ bool SearchCriteria::MatchesSize(const CItem* item) const
 bool SearchCriteria::Matches(const CItem* item) const
 {
     // Apply type and size filters before decoding remote names or matching a pattern.
-    const bool isArchiveFile = item->UsesArchiveFileIcon();
-    const bool typeWanted = (includeFiles && (item->IsTypeOrFlag(IT_FILE) || isArchiveFile)) ||
-        (includeFolders && item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY) && !isArchiveFile);
+    const bool fileLike = item->IsFileLike();
+    const bool typeWanted = (includeFiles && fileLike) ||
+        (includeFolders && item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY) && !fileLike);
     [[msvc::forceinline_calls]] if (!typeWanted || !MatchesSize(item)) return false;
 
     if (!term.empty())

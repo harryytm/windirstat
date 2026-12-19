@@ -329,7 +329,7 @@ void CTreeListControl::OnItemDoubleClick(const int i)
     const auto* item = treeItem->GetLinkedItem();
 
     // If it's a file or archive container, open it unless deletions still run
-    if (item != nullptr && ((item->IsTypeOrFlag(IT_FILE) && !item->IsArchiveEntry()) || item->IsArchiveContainer()))
+    if (item != nullptr && item->IsRealFile())
     {
         if (!CWinDirStatModel::Get()->IsDeleting()) CWinDirStatModel::OpenItem(item);
     }

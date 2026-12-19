@@ -10,6 +10,7 @@
 #include "FileTopControl.h"
 #include "FileSearchControl.h"
 #include "FilePermsControl.h"
+#include "FinderArchive.h"
 #include "FinderBasic.h"
 #include "FinderMtp.h"
 #include "FinderRemote.h"
@@ -85,20 +86,18 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     };
     static bool (*isFilesystemFile)(CItem*) = [](CItem* item)
     {
-        return item != nullptr && (item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) &&
-            item->SupportsFilesystemApis();
+        return item != nullptr && item->IsRealFile() && item->SupportsFilesystemApis();
     };
     static bool (*isHashableFile)(CItem*) = [](CItem* item)
     {
-        return item != nullptr && (item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) &&
-            item->HasShellIdentity();
+        return item != nullptr && item->IsRealFile() && item->HasShellIdentity();
     };
     static bool (*isRefreshable)(CItem*) = [](CItem* item)
     {
-        if (item != nullptr && item->IsArchiveEntry()) return false;
-        if (item != nullptr && item->IsTypeOrFlag(ITF_REMOTE)) return !item->IsTypeOrFlag(IT_FILE);
-        return item != nullptr && (!item->IsTypeOrFlag(ITF_MTP) ||
-            (item->HasShellIdentity() && !item->IsTypeOrFlag(IT_FILE)));
+        if (item == nullptr) return false;
+        if (item->SupportsFilesystemApis()) return true;
+        return !item->IsTypeOrFlag(IT_FILE) &&
+            (item->IsTypeOrFlag(ITF_REMOTE) || (item->IsTypeOrFlag(ITF_MTP) && item->HasShellIdentity()));
     };
     static bool (*hasRecycleBin)(CItem*) = [](CItem* i)
     {
@@ -300,7 +299,7 @@ void CWinDirStatModel::OnCleanupSparsifyFile()
     ULONGLONG totalProgress = 0;
     for (const auto* item : itemsSelected)
     {
-        const ULONGLONG fileSize = item->IsArchiveContainer() ? item->GetSizePhysical() : item->GetSizeLogical();
+        const ULONGLONG fileSize = item->GetDiskFileSize();
         totalProgress += (fileSize + wds::Mi - 1) / wds::Mi;
     }
 
@@ -941,7 +940,7 @@ void CWinDirStatModel::OnComputeHash()
     // Compute the hashes in a worker thread
     std::wstring hashResult;
     CItem* const item = GetAllSelected().front();
-    const ULONGLONG fileSize = item->IsArchiveContainer() ? item->GetSizePhysical() : item->GetSizeLogical();
+    const ULONGLONG fileSize = item->GetDiskFileSize();
     const ULONGLONG totalBlocks = fileSize / wds::Mi + (fileSize % wds::Mi != 0);
     CProgressDlg(totalBlocks, CProgressDlg::Flags::PercentageOnly | CProgressDlg::Flags::ShowMiBRate, GetMainWindow(), [&](CProgressDlg* pdlg)
     {
@@ -1293,6 +1292,18 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         if (directory ? CFiltering::IsFilteredOut(item->GetPath()) : CFiltering::IsFilteredOut(entry.name,
             CFiltering::HasDirectoryIncludes() ? item->GetPath() : std::wstring{}, entry.logical, entry.modified))
             return false;
+
+        if (item->IsRealFile() && !item->IsLeaf() && !directory &&
+            (item->IsScanRoot() || COptions::ScanArchives) &&
+            FinderArchive::IsValidArchive(item->GetPath()))
+        {
+            item->SetReparseType(ITRP_NONE);
+            item->SetReparseTag(entry.reparseTag);
+            item->SetAttributes(entry.attributes);
+            item->SetLastChange(entry.modified);
+            item->SetIndex(entry.index);
+            return true;
+        }
 
         // A directory owns inline child storage, so a change of kind needs a new item.
         if (directory != item->IsTypeOrFlag(IT_DIRECTORY))
@@ -1927,7 +1938,7 @@ void CWinDirStatModel::OnCleanupRemoveEmpty()
         if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
 
         const DWORD attributes = item->GetAttributes();
-        return item->IsTypeOrFlag(ITF_ARCHIVE) || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        return item->IsOpaqueDirectory() || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
             (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
 

@@ -24,9 +24,12 @@ struct InflateCancel
     void (*check)(void* context) = nullptr;
 };
 
+// Standalone streaming RFC 1951 (raw DEFLATE) decompressor with zero WinDirStat dependencies.
 class InflateStream final
 {
 public:
+    static constexpr size_t WindowSize = 32768;
+
     InflateStream(InflateSource src, uint64_t compressedLimit,
         InflateCancel cancel = {}, uint64_t maxOutputBytes = UINT64_MAX) noexcept;
 
@@ -40,7 +43,6 @@ private:
     struct HuffTable
     {
         std::array<uint16_t, 16> counts{};
-        std::array<uint16_t, 16> offsets{};
         std::array<uint16_t, 288> symbols{};
         int maxBits = 0;
     };
@@ -71,7 +73,7 @@ private:
     size_t m_matchDist = 0;
     HuffTable m_litTable;
     HuffTable m_distTable;
-    std::array<uint8_t, 32768> m_window{};
+    std::array<uint8_t, WindowSize> m_window{};
     size_t m_winPos = 0;
     uint64_t m_totalOut = 0;
 };
