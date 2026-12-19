@@ -418,10 +418,10 @@ HICON CItem::GetIcon()
     // Supply synthetic filesystem paths for remote file-type icons.
     const CItem* refItem = GetLinkedItem();
     const bool remote = !refItem->SupportsFilesystemApis();
-    const bool archiveFileIcon = refItem->UsesArchiveFileIcon();
+    const bool fileLike = refItem->IsFileLike();
     const DWORD attributes = remote ?
-        (refItem->IsTypeOrFlag(IT_DIRECTORY) && !archiveFileIcon ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
-        (archiveFileIcon ? (refItem->GetAttributes() & ~FILE_ATTRIBUTE_DIRECTORY) : refItem->GetAttributes());
+        (refItem->IsTypeOrFlag(IT_DIRECTORY) && !fileLike ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL) :
+        (fileLike ? (refItem->GetAttributes() & ~FILE_ATTRIBUTE_DIRECTORY) : refItem->GetAttributes());
     GetIconHandler()->DoAsyncShellInfoLookup(std::make_tuple(this,
         viewState->control, refItem->GetIconPath(), attributes, &viewState->icon, nullptr));
 
@@ -915,7 +915,7 @@ void CItem::DoHardlinkAdjustment()
         for (const auto& child : qitem->GetChildren())
         {
             // Add for duplicate index detection
-            if (const auto index = child->GetIndex(); (child->IsTypeOrFlag(IT_FILE) || child->IsArchiveContainer()) && index > 0)
+            if (const auto index = child->GetIndex(); child->IsRealFile() && index > 0)
             {
                 if (const auto [it, inserted] = indexMapInitial.try_emplace(index, child); !inserted)
                 {
@@ -926,7 +926,7 @@ void CItem::DoHardlinkAdjustment()
             }
             // Do not descend into reparse points, WSL trees, or archive internals since indexes may be from other volumes
             else if (!child->IsLeaf() && (child->GetAttributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
-                !child->IsTypeOrFlag(ITF_WSL, ITF_ARCHIVE))
+                !child->IsTypeOrFlag(ITF_WSL) && !child->IsOpaqueDirectory())
             {
                 queue.push_back(child);
             }

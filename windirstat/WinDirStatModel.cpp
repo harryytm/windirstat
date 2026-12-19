@@ -304,8 +304,8 @@ bool CWinDirStatModel::CanRunUserDefinedCleanup(const size_t index)
         // Restrict command-based cleanups to items addressable by filesystem APIs.
         return item && item->SupportsFilesystemApis() && (
             (item->IsTypeOrFlag(IT_DRIVE) && cleanup.WorksForDrives.Obj()) ||
-            (item->IsTypeOrFlag(IT_DIRECTORY) && !item->IsArchiveContainer() && cleanup.WorksForDirectories.Obj()) ||
-            ((item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) && cleanup.WorksForFiles.Obj()) ||
+            (item->IsRealDirectory() && cleanup.WorksForDirectories.Obj()) ||
+            (item->IsRealFile() && cleanup.WorksForFiles.Obj()) ||
             (item->HasUncPath() && cleanup.WorksForUncPaths.Obj()));
     });
 }
@@ -313,7 +313,7 @@ bool CWinDirStatModel::CanRunUserDefinedCleanup(const size_t index)
 bool CWinDirStatModel::TryOpenFileInExplorer(const CItem* item, const std::wstring& verb)
 {
     if (!verb.empty() && _wcsicmp(verb.c_str(), L"open") != 0) return false;
-    if (!IsElevationActive() || !(item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer()) ||
+    if (!IsElevationActive() || !item->IsRealFile() ||
         item->IsTypeOrFlag(ITF_RESERVED) || !item->SupportsFilesystemApis()) return false;
 
     // Find the desktop Explorer that would launch the file.
@@ -855,8 +855,8 @@ void CWinDirStatModel::PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const 
     const std::wstring path = item->GetPath();
 
     // Verify that the selected filesystem path still exists.
-    const bool directory = item->IsTypeOrFlag(IT_DIRECTORY, IT_DRIVE) && !item->IsArchiveContainer();
-    assert(directory || item->IsTypeOrFlag(IT_FILE) || item->IsArchiveContainer());
+    const bool directory = item->IsRealDirectory() || item->IsTypeOrFlag(IT_DRIVE);
+    assert(directory || item->IsRealFile());
     if (directory ? !FolderExists(path) && !DriveExists(path) : !::PathFileExists(path.c_str()))
     {
         DisplayError(Localization::Format(IDS_PATHs_NOT_EXIST, path));
