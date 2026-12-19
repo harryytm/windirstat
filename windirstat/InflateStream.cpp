@@ -10,6 +10,18 @@
 #include <algorithm>
 #include <cstring>
 
+namespace
+{
+    enum class BlockType : uint8_t { Stored = 0, FixedHuffman = 1, DynamicHuffman = 2 };
+
+    constexpr size_t WindowMask = InflateStream::WindowSize - 1;
+    constexpr int EndOfBlockSymbol = 256;
+    constexpr int MaxLiteralLengthSymbol = 285;
+    constexpr int RepeatPrevLenSymbol = 16;
+    constexpr int RepeatZeroShortSymbol = 17;
+    constexpr uint64_t CancelCheckIntervalMask = 0xFFFFull;
+}
+
 InflateStream::InflateStream(const InflateSource src, const uint64_t compressedLimit,
     const InflateCancel cancel, const uint64_t maxOutputBytes) noexcept
     : m_src(src), m_compressedLimit(compressedLimit), m_cancel(cancel), m_maxOutputBytes(maxOutputBytes)
@@ -31,7 +43,7 @@ bool InflateStream::Read(uint8_t* out, const size_t maxBytes, size_t& outRead, b
         }
         if (m_state == State::Error) return false;
 
-        if (m_cancel.check != nullptr && (m_totalOut & 0xFFFFull) == 0)
+        if (m_cancel.check != nullptr && (m_totalOut & CancelCheckIntervalMask) == 0)
         {
             m_cancel.check(m_cancel.context);
         }
@@ -59,7 +71,7 @@ bool InflateStream::Read(uint8_t* out, const size_t maxBytes, size_t& outRead, b
         case State::CopyMatch:
             while (m_matchLen > 0 && outRead < maxBytes)
             {
-                const uint8_t b = m_window[(m_winPos - m_matchDist) & 0x7FFFu];
+                const uint8_t b = m_window[(m_winPos - m_matchDist) & WindowMask];
                 if (!EmitByte(b, out, outRead)) { m_state = State::Error; return false; }
                 --m_matchLen;
             }
@@ -90,15 +102,16 @@ bool InflateStream::Skip(const uint64_t bytes, uint64_t& outSkipped)
     return true;
 }
 
+// Subtract whole bytes still buffered in m_bitBuf so callers can seek directly to a GZIP trailer.
 uint64_t InflateStream::ConsumedInputBytes() const noexcept
 {
     return m_srcConsumed - static_cast<uint64_t>(m_bitCount / 8);
 }
 
+// Build canonical Huffman table sorted by code length (RFC 1951 §3.2.2).
 bool InflateStream::BuildTable(const std::span<const uint8_t> lengths, HuffTable& table) noexcept
 {
     table.counts.fill(0);
-    table.offsets.fill(0);
     table.maxBits = 0;
 
     for (const uint8_t len : lengths)
@@ -121,24 +134,18 @@ bool InflateStream::BuildTable(const std::span<const uint8_t> lengths, HuffTable
         if (left < 0) return false;
     }
 
+    std::array<uint16_t, 16> offsets{};
     uint16_t sum = 0;
     for (int bits = 1; bits <= 15; ++bits)
     {
-        table.offsets[bits] = sum;
+        offsets[bits] = sum;
         sum = static_cast<uint16_t>(sum + table.counts[bits]);
     }
 
     for (size_t sym = 0; sym < lengths.size(); ++sym)
     {
         const uint8_t len = lengths[sym];
-        if (len != 0) table.symbols[table.offsets[len]++] = static_cast<uint16_t>(sym);
-    }
-
-    sum = 0;
-    for (int bits = 1; bits <= 15; ++bits)
-    {
-        table.offsets[bits] = sum;
-        sum = static_cast<uint16_t>(sum + table.counts[bits]);
+        if (len != 0) table.symbols[offsets[len]++] = static_cast<uint16_t>(sym);
     }
     return true;
 }
@@ -180,6 +187,7 @@ void InflateStream::AlignToByte() noexcept
     m_bitCount -= drop;
 }
 
+// Bit-by-bit canonical decode without a lookup table (keeps state small and auditable).
 bool InflateStream::DecodeSymbol(const HuffTable& table, int& outSym)
 {
     if (table.maxBits == 0) return false;
@@ -204,6 +212,7 @@ bool InflateStream::DecodeSymbol(const HuffTable& table, int& outSym)
     return false;
 }
 
+// Read 3-bit RFC 1951 block header: BFINAL (bit 0) and BTYPE (bits 1-2).
 bool InflateStream::BeginBlock()
 {
     if (m_cancel.check != nullptr) m_cancel.check(m_cancel.context);
@@ -211,9 +220,9 @@ bool InflateStream::BeginBlock()
     uint32_t hdr = 0;
     if (!ReadBits(3, hdr)) return false;
     m_finalBlock = (hdr & 1u) != 0;
-    const uint32_t btype = hdr >> 1;
+    const auto btype = static_cast<BlockType>(hdr >> 1);
 
-    if (btype == 0)
+    if (btype == BlockType::Stored)
     {
         AlignToByte();
         uint8_t lenBytes[4]{};
@@ -237,7 +246,7 @@ bool InflateStream::BeginBlock()
         return true;
     }
 
-    if (btype == 1)
+    if (btype == BlockType::FixedHuffman)
     {
         std::array<uint8_t, 288> litLen{};
         for (size_t i = 0; i <= 143; ++i) litLen[i] = 8;
@@ -251,10 +260,11 @@ bool InflateStream::BeginBlock()
         return true;
     }
 
-    if (btype == 2) return ReadDynamicTables();
+    if (btype == BlockType::DynamicHuffman) return ReadDynamicTables();
     return false;
 }
 
+// Decode dynamic literal/length and distance Huffman tables (RFC 1951 §3.2.7).
 bool InflateStream::ReadDynamicTables()
 {
     static constexpr std::array<uint8_t, 19> clOrder{
@@ -286,7 +296,7 @@ bool InflateStream::ReadDynamicTables()
     {
         int sym = 0;
         if (!DecodeSymbol(clTable, sym)) return false;
-        if (sym < 16)
+        if (sym < RepeatPrevLenSymbol)
         {
             lengths[idx++] = static_cast<uint8_t>(sym);
         }
@@ -295,13 +305,13 @@ bool InflateStream::ReadDynamicTables()
             uint8_t val = 0;
             size_t repeat = 0;
             uint32_t extra = 0;
-            if (sym == 16)
+            if (sym == RepeatPrevLenSymbol)
             {
                 if (idx == 0 || !ReadBits(2, extra)) return false;
                 val = lengths[idx - 1];
                 repeat = 3 + extra;
             }
-            else if (sym == 17)
+            else if (sym == RepeatZeroShortSymbol)
             {
                 if (!ReadBits(3, extra)) return false;
                 repeat = 3 + extra;
@@ -316,7 +326,7 @@ bool InflateStream::ReadDynamicTables()
         }
     }
 
-    if (lengths[256] == 0) return false;
+    if (lengths[EndOfBlockSymbol] == 0) return false;
     if (!BuildTable(std::span(lengths.data(), nLit), m_litTable)) return false;
     if (!BuildTable(std::span(lengths.data() + nLit, nDist), m_distTable)) return false;
     m_state = State::HuffmanLoop;
@@ -347,17 +357,17 @@ bool InflateStream::StepHuffman(uint8_t* out, const size_t maxBytes, size_t& out
         int sym = 0;
         if (!DecodeSymbol(m_litTable, sym)) return false;
 
-        if (sym < 256)
+        if (sym < EndOfBlockSymbol)
         {
             if (!EmitByte(static_cast<uint8_t>(sym), out, outRead)) return false;
             continue;
         }
-        if (sym == 256)
+        if (sym == EndOfBlockSymbol)
         {
             m_state = m_finalBlock ? State::Finished : State::BlockHeader;
             return true;
         }
-        if (sym > 285) return false;
+        if (sym > MaxLiteralLengthSymbol) return false;
 
         const size_t lenIdx = static_cast<size_t>(sym - 257);
         uint32_t extra = 0;
@@ -370,7 +380,7 @@ bool InflateStream::StepHuffman(uint8_t* out, const size_t maxBytes, size_t& out
         if (!ReadBits(distExtra[distSym], distBits)) return false;
         m_matchDist = distBase[distSym] + distBits;
 
-        if (m_matchDist == 0 || m_matchDist > 32768 || m_matchDist > m_totalOut) return false;
+        if (m_matchDist == 0 || m_matchDist > WindowSize || m_matchDist > m_totalOut) return false;
         m_state = State::CopyMatch;
         return true;
     }
@@ -381,7 +391,7 @@ bool InflateStream::EmitByte(const uint8_t b, uint8_t* out, size_t& outRead) noe
 {
     if (m_totalOut >= m_maxOutputBytes) return false;
     m_window[m_winPos] = b;
-    m_winPos = (m_winPos + 1) & 0x7FFFu;
+    m_winPos = (m_winPos + 1) & WindowMask;
     ++m_totalOut;
     out[outRead++] = b;
     return true;
