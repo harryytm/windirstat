@@ -103,7 +103,7 @@ std::optional<CSettingsPage::ValidationError> CPageFiltering::PrepareSettings()
     const auto patterns = ReadBinds(FilterBindings).value();
 
     bool patternsChanged = false;
-    std::vector<std::wstring> invalidFilters;
+    CMessageBoxDlg::List invalidFilters{ .sort = false };
     HWND firstInvalidControl = nullptr;
     for (const auto& pattern : patterns)
     {
@@ -122,13 +122,13 @@ std::optional<CSettingsPage::ValidationError> CPageFiltering::PrepareSettings()
             const std::wstring section = Localization::Lookup(sectionId);
             for (const auto& error : errors)
             {
-                invalidFilters.push_back(CFiltering::FormatFilterError(
+                invalidFilters.rows.push_back(CFiltering::FormatFilterError(
                     section, error.line, error.token, error.detail));
             }
         }
         patternsChanged |= pattern.Changed();
     }
-    if (!invalidFilters.empty())
+    if (!invalidFilters.rows.empty())
     {
         return ValidationError{ firstInvalidControl,
             Localization::Lookup(IDS_PAGE_FILTERING_INVALID_FILTER), std::move(invalidFilters) };

@@ -251,12 +251,12 @@ void CSettingsSheet::ApplyPages(const UINT command)
         if (const auto error = page.dialog->PrepareApply())
         {
             SelectPage(static_cast<int>(index));
-            if (error->items.empty())
+            if (error->items.rows.empty())
                 ShowMessageBox(m_hWnd, error->message, Localization::Lookup(IDS_WINDIRSTAT_SETTINGS),
                     MB_OK | MB_ICONWARNING);
             else
                 CMessageBoxDlg::Show(error->message, error->items, {}, false, MB_OK | MB_ICONERROR,
-                    WindowRef(m_hWnd), { 640, 380 }, Localization::Lookup(IDS_WINDIRSTAT_SETTINGS));
+                    WindowRef(m_hWnd), { 640, 0 }, Localization::Lookup(IDS_WINDIRSTAT_SETTINGS));
             ::SetFocus(error->control);
             return;
         }

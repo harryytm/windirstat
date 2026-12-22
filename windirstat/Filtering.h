@@ -53,11 +53,11 @@ public:
 
     static int MaximumSize(int units);
     static int MaximumAgeDays();
-    static std::vector<std::wstring> CompileFilters();
+    static CMessageBoxDlg::List CompileFilters();
     static void UpdateAgeCutoff();
     static std::vector<FilterError> ValidateFilters(std::wstring_view text, bool useRegex, bool pathFilter);
-    static std::wstring FormatFilterError(std::wstring_view section, size_t line,
-        std::wstring_view token, std::wstring_view detail = {});
+    static std::vector<std::wstring> FormatFilterError(std::wstring_view section, size_t line,
+        std::wstring_view token, std::wstring_view detail);
     static bool IsFilterActive() { return FilterActive; }
     static bool HasDirectoryIncludes() { return !IncludeDirsRegex.empty(); }
     static bool HasDirectoryFilters() { return HasDirectoryIncludes() || !ExcludeDirsRegex.empty(); }

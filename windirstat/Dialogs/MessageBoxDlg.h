@@ -19,8 +19,18 @@ class CMessageBoxDlg final : public MessageTarget<CMessageBoxDlg, CLayoutDialog>
 public:
     using IconPainter = void (*)(Gdiplus::Graphics&);
 
+    struct List
+    {
+        std::vector<std::vector<std::wstring>> rows;
+        bool sort = true; // false preserves caller order
+    };
+
     CMessageBoxDlg(const std::wstring& message, const std::wstring& title, UINT type,
         WindowRef pParent = nullptr, std::vector<std::wstring> listViewItems = {},
+        const std::wstring& checkBoxText = {}, bool checkBoxValue = false,
+        const std::wstring& heading = {}, IconPainter iconPainter = nullptr);
+    CMessageBoxDlg(const std::wstring& message, const std::wstring& title, UINT type,
+        WindowRef pParent, List listViewItems,
         const std::wstring& checkBoxText = {}, bool checkBoxValue = false,
         const std::wstring& heading = {}, IconPainter iconPainter = nullptr);
     ~CMessageBoxDlg() override = default;
@@ -28,12 +38,17 @@ public:
     static int Show(const std::wstring& message, UINT type = MB_OK, WindowRef pParent = nullptr,
         const CSize& initialSize = {}, const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE),
         const std::wstring& heading = {}, IconPainter iconPainter = nullptr)
-    { return Show(message, {}, {}, false, type, pParent, initialSize, title, heading, iconPainter).nID; }
+    { return Show(message, List{}, {}, false, type, pParent, initialSize, title, heading, iconPainter).nID; }
     static WdsMessageBoxResult Show(const std::wstring& message, const std::wstring& checkboxText,
         bool checkboxValue = false, UINT type = MB_YESNO | MB_ICONQUESTION, WindowRef pParent = nullptr,
         const CSize& initialSize = {}, const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE))
-    { return Show(message, {}, checkboxText, checkboxValue, type, pParent, initialSize, title); }
+    { return Show(message, List{}, checkboxText, checkboxValue, type, pParent, initialSize, title); }
     static WdsMessageBoxResult Show(const std::wstring& message, std::vector<std::wstring> listViewItems,
+        const std::wstring& checkboxText, bool checkboxValue = false, UINT type = MB_YESNO | MB_ICONWARNING,
+        WindowRef pParent = nullptr, const CSize& initialSize = {},
+        const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE),
+        const std::wstring& heading = {}, IconPainter iconPainter = nullptr);
+    static WdsMessageBoxResult Show(const std::wstring& message, List listViewItems,
         const std::wstring& checkboxText, bool checkboxValue = false, UINT type = MB_YESNO | MB_ICONWARNING,
         WindowRef pParent = nullptr, const CSize& initialSize = {},
         const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE),
@@ -111,7 +126,8 @@ private:
     CButton m_checkbox;
     CListCtrl m_listView;
     std::wstring m_checkboxText;
-    std::vector<std::wstring> m_listViewItems;
+    List m_list;
+    std::vector<int> m_columnWidths;
     bool m_checkboxChecked = false;
 };
 
