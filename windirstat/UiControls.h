@@ -282,6 +282,7 @@ public:
     bool SetColumn(const int nCol, const LVCOLUMNW* p) { return static_cast<bool>(SendNativeMessage(LVM_SETCOLUMN, static_cast<WPARAM>(nCol), p)); }
     int  GetColumnWidth(const int nCol) const { return static_cast<int>(SendNativeMessage(LVM_GETCOLUMNWIDTH, static_cast<WPARAM>(nCol))); }
     bool SetColumnWidth(const int nCol, const int cx) { return static_cast<bool>(SendNativeMessage(LVM_SETCOLUMNWIDTH, static_cast<WPARAM>(nCol), (LPARAM)cx)); }
+    int  GetStringWidth(const std::wstring& text) const { return static_cast<int>(SendNativeMessage(LVM_GETSTRINGWIDTHW, 0, text.c_str())); }
     bool GetColumnOrder(std::span<int> order) const
     {
         return static_cast<bool>(SendNativeMessage(LVM_GETCOLUMNORDERARRAY, order.size(), order.data()));

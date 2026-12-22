@@ -6,13 +6,27 @@
 
 #include "pch.h"
 
+static CMessageBoxDlg::List ToList(std::vector<std::wstring> items)
+{
+    CMessageBoxDlg::List list;
+    list.rows.reserve(items.size());
+    for (auto& item : items) list.rows.push_back({ std::move(item) });
+    return list;
+}
+
 CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& title, const UINT type, WindowRef pParent,
     std::vector<std::wstring> listViewItems, const std::wstring& checkBoxText, const bool checkBoxValue)
+    : CMessageBoxDlg(message, title, type, pParent, ToList(std::move(listViewItems)), checkBoxText, checkBoxValue)
+{
+}
+
+CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& title, const UINT type, WindowRef pParent,
+    List listViewItems, const std::wstring& checkBoxText, const bool checkBoxValue)
     : MessageTarget(IDD_MESSAGEBOX, &m_windowRect, pParent)
     , m_message(message)
     , m_title(title)
     , m_checkboxText(checkBoxText)
-    , m_listViewItems(std::move(listViewItems))
+    , m_list(std::move(listViewItems))
     , m_checkboxChecked(checkBoxValue)
 {
     static constexpr auto buttonTypes = []
@@ -53,6 +67,13 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
 }
 
 WdsMessageBoxResult CMessageBoxDlg::Show(const std::wstring& message, std::vector<std::wstring> listViewItems,
+    const std::wstring& checkboxText, const bool checkboxValue, const UINT type, WindowRef pParent,
+    const CSize& initialSize, const std::wstring& title)
+{
+    return Show(message, ToList(std::move(listViewItems)), checkboxText, checkboxValue, type, pParent, initialSize, title);
+}
+
+WdsMessageBoxResult CMessageBoxDlg::Show(const std::wstring& message, List listViewItems,
     const std::wstring& checkboxText, const bool checkboxValue, const UINT type, WindowRef pParent,
     const CSize& initialSize, const std::wstring& title)
 {
@@ -144,16 +165,37 @@ bool CMessageBoxDlg::OnInitDialog()
     m_iconCtrl.SetIcon(m_icon.IsValid() ? m_icon.Get() : LoadIconW(nullptr, m_iconName));
 
     // Configure optional owner-data list view
-    m_listView.ShowWindow(m_listViewItems.empty() ? SW_HIDE : SW_SHOW);
-    if (!m_listViewItems.empty())
+    m_listView.ShowWindow(m_list.rows.empty() ? SW_HIDE : SW_SHOW);
+    if (!m_list.rows.empty())
     {
-        std::ranges::sort(m_listViewItems, [](const auto& a, const auto& b)
+        if (m_list.sort)
         {
-            return StrCmpLogicalW(a.c_str(), b.c_str()) < 0;
-        });
-        m_listView.SetExtendedStyle(m_listView.GetExtendedStyle() | LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT);
-        m_listView.InsertColumn(0, L"");
-        m_listView.SetItemCountEx(static_cast<int>(m_listViewItems.size()), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
+            std::ranges::sort(m_list.rows, [](const auto& a, const auto& b)
+            {
+                const size_t count = std::min(a.size(), b.size());
+                for (size_t i = 0; i < count; ++i)
+                {
+                    if (const int cmp = StrCmpLogicalW(a[i].c_str(), b[i].c_str()); cmp != 0)
+                        return cmp < 0;
+                }
+                return a.size() < b.size();
+            });
+        }
+        size_t columnCount = 0;
+        for (const auto& row : m_list.rows) columnCount = std::max(columnCount, row.size());
+        if (columnCount > 0)
+        {
+            m_listView.SetExtendedStyle(m_listView.GetExtendedStyle() | LVS_EX_DOUBLEBUFFER | LVS_EX_FULLROWSELECT);
+            for (size_t col = 0; col < columnCount; ++col) m_listView.InsertColumn(static_cast<int>(col), L"");
+            m_columnWidths.assign(columnCount, 0);
+            const int padding = ScaleForDpi(18);
+            for (const auto& row : m_list.rows)
+            {
+                for (size_t col = 0; col < row.size(); ++col)
+                    m_columnWidths[col] = std::max(m_columnWidths[col], m_listView.GetStringWidth(row[col]) + padding);
+            }
+            m_listView.SetItemCountEx(static_cast<int>(m_list.rows.size()), LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
+        }
     }
 
     // Hide checkbox if no text set
@@ -209,6 +251,23 @@ bool CMessageBoxDlg::OnInitDialog()
         ShiftControls({ &m_listView, &m_checkbox, &m_buttons[0], &m_buttons[1], &m_buttons[2] }, shift);
     }
 
+    // Fit the list height to its rows when the caller did not request a fixed height.
+    if (!m_list.rows.empty() && m_initialSize.cy == 0)
+    {
+        const CRect listRect = GetChildWindowRect(m_listView.Handle());
+        RECT itemRect{};
+        const int rowHeight = m_listView.GetItemRect(0, itemRect, LVIR_BOUNDS) && itemRect.bottom > itemRect.top
+            ? (itemRect.bottom - itemRect.top) : ScaleForDpi(18);
+        const int visibleRows = std::clamp(static_cast<int>(m_list.rows.size()), 1, 10);
+        const int borders = listRect.Height() - m_listView.GetClientRect().Height();
+        const int desiredHeight = visibleRows * rowHeight + GetSystemMetrics(SM_CYHSCROLL) + borders;
+        if (const int delta = desiredHeight - listRect.Height(); delta != 0)
+        {
+            m_listView.SetWindowPos(nullptr, 0, 0, listRect.Width(), desiredHeight, SWP_NOMOVE | SWP_NOZORDER);
+            ShiftControls({ &m_checkbox, &m_buttons[0], &m_buttons[1], &m_buttons[2] }, delta);
+        }
+    }
+
     // Activate automatic layout management (snapshots current positions)
     m_layout.AddControl(IDC_MESSAGE_ICON, 0, 0, 0, 0);
     m_layout.AddControl(IDC_MESSAGE_TEXT, 0, 0, 1, 0);
@@ -243,12 +302,21 @@ bool CMessageBoxDlg::OnInitDialog()
 
 void CMessageBoxDlg::UpdateListViewColumnWidth()
 {
-    if (m_listViewItems.empty() || !m_listView.Handle()) return;
-    LVCOLUMN column{ .mask = LVCF_WIDTH };
-    if (!m_listView.GetColumn(0, &column)) return;
+    if (m_columnWidths.empty() || !m_listView.Handle()) return;
 
-    const int width = m_listView.GetClientRect().Width();
-    if (column.cx != width) m_listView.SetColumnWidth(0, width);
+    int remaining = m_listView.GetClientRect().Width();
+    const size_t last = m_columnWidths.size() - 1;
+    for (size_t col = 0; col < last; ++col)
+    {
+        const int width = m_columnWidths[col];
+        if (m_listView.GetColumnWidth(static_cast<int>(col)) != width)
+            m_listView.SetColumnWidth(static_cast<int>(col), width);
+        remaining -= width;
+    }
+
+    const int lastWidth = last == 0 ? remaining : std::max(m_columnWidths[last], remaining);
+    if (m_listView.GetColumnWidth(static_cast<int>(last)) != lastWidth)
+        m_listView.SetColumnWidth(static_cast<int>(last), lastWidth);
 }
 
 void CMessageBoxDlg::OnSize(const UINT nType, const int cx, const int cy)
@@ -281,13 +349,16 @@ void CMessageBoxDlg::OnListViewGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult) cons
     *pResult = false;
 
     const auto& item = reinterpret_cast<const NMLVDISPINFO*>(pNMHDR)->item;
-    if (!(item.mask & LVIF_TEXT) || item.iSubItem != 0 || item.iItem < 0 ||
-        static_cast<size_t>(item.iItem) >= m_listViewItems.size() || !item.pszText || item.cchTextMax <= 0)
+    if (!(item.mask & LVIF_TEXT) || item.iItem < 0 ||
+        static_cast<size_t>(item.iItem) >= m_list.rows.size() || !item.pszText || item.cchTextMax <= 0)
     {
         return;
     }
 
-    wcsncpy_s(item.pszText, item.cchTextMax, m_listViewItems[item.iItem].c_str(), _TRUNCATE);
+    const auto& row = m_list.rows[item.iItem];
+    if (item.iSubItem < 0 || static_cast<size_t>(item.iSubItem) >= row.size()) return;
+
+    wcsncpy_s(item.pszText, item.cchTextMax, row[item.iSubItem].c_str(), _TRUNCATE);
 }
 
 void CMessageBoxDlg::OnListViewItemChanging(NMHDR* pNMHDR, LRESULT* pResult)

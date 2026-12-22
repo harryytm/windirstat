@@ -481,11 +481,11 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     }
 
     // An unattended export must never prompt or silently omit a malformed filter.
-    if (const auto invalid = CFiltering::CompileFilters(); !invalid.empty())
+    if (const auto invalid = CFiltering::CompileFilters(); !invalid.rows.empty())
     {
         if (hideApp) ExitProcess(1);
         CMessageBoxDlg::Show(Localization::Lookup(IDS_PAGE_FILTERING_INVALID_FILTER),
-            invalid, {}, false, MB_OK | MB_ICONERROR, nullptr, { 640, 380 });
+            invalid, {}, false, MB_OK | MB_ICONERROR, nullptr, { 640, 0 });
     }
 
     // A quiet export requires valid targets. Only a duplicate report needs duplicate detection.
