@@ -462,9 +462,13 @@ void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 
     m_lButtonDownOnPlusMinusRect = false;
     if (CItem* hardlink = HitTestHardlink(point); hardlink != nullptr && NavigateHardlink(hardlink)) return;
+    if (CItem* dupe = HitTestDuplicate(point); dupe != nullptr && CFileDupeControl::Get() != nullptr &&
+        CFileDupeControl::Get()->SelectDuplicateItem(dupe))
+    {
+        m_lButtonDownItem = -1;
+        return;
+    }
     CListCtrl::OnLButtonDown(nFlags, point);
-    if (CItem* dupe = HitTestDuplicate(point); dupe && CFileDupeControl::Get())
-        CFileDupeControl::Get()->SelectDuplicateItem(dupe);
 }
 
 CTreeListItem* CTreeListControl::HitTestSubitem(const CPoint point, const int subitem) const

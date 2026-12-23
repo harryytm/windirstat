@@ -29,11 +29,7 @@ std::wstring CItemDupe::GetText(const int subitem) const
     }
 
     if (m_kind == NodeKind::FolderFile)
-    {
-        if (subitem == COL_ITEMDUP_NAME) return m_item->GetText(COL_NAME);
-        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
-        return GetLinkedText(subitem, columns);
-    }
+        return subitem == COL_ITEMDUP_NAME ? m_item->GetText(COL_NAME) : GetLinkedText(subitem, columns);
 
     if (m_kind == NodeKind::Folder)
     {

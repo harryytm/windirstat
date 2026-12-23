@@ -24,16 +24,17 @@ public:
     CItemDupe* GetDuplicateGroup(const CItem* item) const;
     bool HasPartiallyDuplicatedFolderSelection();
     void ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queue);
-    void RemoveItems(std::span<CItem* const> items);
+    void RemoveItems(std::span<CItem* const> items, bool deferFolderRebuild = false);
     void SortItems() override;
     void AfterDeleteAllItems() override;
     size_t GetDuplicateCount(const CItem* item) const;
-    void SelectDuplicateItem(const CItem* item);
+    bool SelectDuplicateItem(const CItem* item);
     std::vector<CItemDupe*> GetVerifiableSelectedGroups();
     void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
 
 private:
     int GetHardlinkSubitem() const override { return COL_ITEMDUP_SIZE_PHYSICAL; }
+    int GetDuplicateLinkSubitem() const override { return m_groupByFolder ? COL_ITEMDUP_SIZE_LOGICAL : -1; }
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
     using HashTracker = std::map<HashKey, std::vector<CItem*>>;
     std::mutex m_trackerMutex;

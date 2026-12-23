@@ -463,7 +463,7 @@ void CFileDupeControl::SortItems()
     CTreeListControl::SortItems();
 }
 
-void CFileDupeControl::RemoveItems(std::span<CItem* const> items)
+void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool deferFolderRebuild)
 {
     // Exit immediately if duplicate detection is disabled
     if (!COptions::ScanForDuplicates || items.empty()) return;
@@ -569,11 +569,17 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items)
         return;
     }
 
+    for (auto* parent : changed) parent->RemoveDupeItemChildren(removed);
+    m_rootItem->RemoveDupeItemChildren(removed);
+    if (deferFolderRebuild)
+    {
+        m_folderTreeDirty = true;
+        return;
+    }
+
     const auto expandedFolders = CollectExpandedFolders();
     auto selected = GetAllSelected<CItem>();
     std::erase_if(selected, removedFile);
-    for (auto* parent : changed) parent->RemoveDupeItemChildren(removed);
-    m_rootItem->RemoveDupeItemChildren(removed);
     DisplayRoot(true, expandedFolders, selected);
     if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
 }
@@ -618,19 +624,16 @@ size_t CFileDupeControl::GetDuplicateCount(const CItem* item) const
     return countIt != m_groupCounts.end() ? countIt->second : 0;
 }
 
-void CFileDupeControl::SelectDuplicateItem(const CItem* item)
+bool CFileDupeControl::SelectDuplicateItem(const CItem* item)
 {
     auto* const tabbedView = CMainFrame::Get()->GetFileTabbedView();
-    if (tabbedView == nullptr || !tabbedView->IsTabVisible(FileTab::Duplicates)) return;
+    if (tabbedView == nullptr || !tabbedView->IsTabVisible(FileTab::Duplicates)) return false;
 
-    CItemDupe* group = nullptr;
-    {
-        std::scoped_lock lock(m_nodeTrackerMutex);
-        if (const auto it = m_itemToGroup.find(item); it != m_itemToGroup.end()) group = it->second;
-    }
-    if (group == nullptr) return;
+    CItemDupe* const group = GetDuplicateGroup(item);
+    if (group == nullptr) return false;
 
-    // Switching tabs flushes pending duplicate nodes via SortItems().
+    // Switch out of folder mode before activating the tab so OnChangeActiveTab doesn't rebuild a stale folder tree.
+    if (m_groupByFolder) SetGroupByFolder(false);
     tabbedView->SetActiveTab(FileTab::Duplicates);
 
     const auto& children = group->GetChildren();
@@ -640,6 +643,7 @@ void CFileDupeControl::SelectDuplicateItem(const CItem* item)
     ExpandPathToItem(target);
     SelectItem(target, true, true, true);
     SetFocus();
+    return true;
 }
 
 std::vector<CItemDupe*> CFileDupeControl::GetVerifiableSelectedGroups()
@@ -652,19 +656,40 @@ std::vector<CItemDupe*> CFileDupeControl::GetVerifiableSelectedGroups()
             result.push_back(group);
     };
 
-    for (auto* node : GetAllSelected<CItemDupe>(true))
+    const auto rows = GetAllSelected<CItemDupe>(true);
+    std::scoped_lock lock(m_nodeTrackerMutex);
+    const auto addItemGroup = [&](const CItem* item)
     {
-        if (node->GetParent() == nullptr)
+        if (const auto it = m_itemToGroup.find(item); it != m_itemToGroup.end()) addGroup(it->second);
+    };
+    for (auto* node : rows)
+    {
+        switch (node->GetKind())
         {
+        case CItemDupe::NodeKind::Root:
             for (CItemDupe* group : m_rootItem->GetChildren()) addGroup(group);
-        }
-        else if (node->GetLinkedItem() != nullptr)
-        {
-            addGroup(static_cast<CItemDupe*>(node->GetParent()));
-        }
-        else
-        {
+            break;
+        case CItemDupe::NodeKind::HashGroup:
             addGroup(node);
+            break;
+        case CItemDupe::NodeKind::HashFile:
+            addGroup(static_cast<CItemDupe*>(node->GetParent()));
+            break;
+        case CItemDupe::NodeKind::FolderFile:
+            addItemGroup(node->GetLinkedItem());
+            break;
+        case CItemDupe::NodeKind::Folder:
+        {
+            std::vector<CItemDupe*> stack(node->GetChildren().begin(), node->GetChildren().end());
+            while (!stack.empty())
+            {
+                CItemDupe* desc = stack.back();
+                stack.pop_back();
+                if (desc->IsFolderNode()) stack.append_range(desc->GetChildren());
+                else if (desc->GetKind() == CItemDupe::NodeKind::FolderFile) addItemGroup(desc->GetLinkedItem());
+            }
+            break;
+        }
         }
     }
     return result;
@@ -761,21 +786,56 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
 
     if (completedGroups.empty()) return;
 
-    std::vector<CItemDupe*> toExpand;
-    for (const auto& result : completedGroups)
+    struct PendingGroup
     {
-        RemoveItems(result.files);
-        for (const auto& [key, bucketItems] : result.buckets)
+        HashKey key;
+        std::vector<CItem*> items;
+        bool expanded = false;
+    };
+    std::vector<CItem*> filesToRemove;
+    std::vector<PendingGroup> pendingGroups;
+    for (auto& result : completedGroups)
+    {
+        filesToRemove.append_range(result.files);
+        for (auto& [key, bucketItems] : result.buckets)
+            if (bucketItems.size() >= 2)
+                pendingGroups.push_back({ key, std::move(bucketItems), result.expanded });
+    }
+    if (filesToRemove.empty()) return;
+
+    std::unordered_set<const CItem*> expandedFolders;
+    std::vector<CItem*> selected;
+    if (m_groupByFolder)
+    {
+        expandedFolders = CollectExpandedFolders();
+        selected = GetAllSelected<CItem>();
+    }
+
+    // Batch removal across all verified snapshots so folder mode rebuilds at most once.
+    RemoveItems(filesToRemove, m_groupByFolder);
+
+    std::vector<CItemDupe*> toExpand;
+    if (!pendingGroups.empty())
+    {
         {
-            if (bucketItems.size() < 2) continue;
-            {
-                std::scoped_lock lock(m_trackerMutex);
-                for (CItem* file : bucketItems)
+            std::scoped_lock lock(m_trackerMutex);
+            for (const auto& pending : pendingGroups)
+                for (CItem* file : pending.items)
                     m_sizeTracker[file->GetSizeLogical()].emplace_back(file);
-            }
-            CItemDupe* const newGroup = PublishMatch(key, bucketItems, false);
-            if (result.expanded && newGroup != nullptr) toExpand.push_back(newGroup);
         }
+        for (const auto& pending : pendingGroups)
+        {
+            CItemDupe* const newGroup = PublishMatch(pending.key, pending.items, false);
+            if (pending.expanded && newGroup != nullptr) toExpand.push_back(newGroup);
+        }
+    }
+
+    if (m_groupByFolder)
+    {
+        DrainPendingAdds();
+        DisplayRoot(true, expandedFolders, selected);
+        if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
+        return;
     }
 
     SortItems();
