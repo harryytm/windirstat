@@ -228,6 +228,7 @@ void CMainFrame::UpdateProgress()
         if (root->IsDone()) return;
         m_workingItem = root;
         m_progressPos = 0;
+        m_lastDisplayPhase = ScanPhase::Idle;
         m_unifiedHighWaterPercent = 0;
         m_progressRange = COptions::ExcludeVolumeMountPoints && COptions::ExcludeJunctions &&
             COptions::ExcludeSymbolicLinksDirectory ? root->GetProgressRange() : 0;
@@ -245,7 +246,14 @@ void CMainFrame::UpdateProgress()
     static const std::wstring scanningString = Localization::Lookup(IDS_SCANNING);
     static const std::wstring suspendString = Localization::Lookup(IDS_SUSPENDED);
 
+    // Keep tooltip activation aligned with live setting changes even mid-scan.
     const bool verbose = m_progress != nullptr && COptions::VerboseScanProgress;
+    if (m_progress != nullptr && IsWindow(m_progressToolTip.Handle()) && m_progressToolTipActive != verbose)
+    {
+        m_progressToolTipActive = verbose;
+        if (!verbose) m_progressToolTip.Pop();
+        m_progressToolTip.Activate(verbose);
+    }
 
     bool marquee = false;
     int barPercent = 0;
@@ -277,6 +285,7 @@ void CMainFrame::UpdateProgress()
             rawPhase == ScanPhase::HashingDuplicates ? ScanPhase::HashingDuplicates :
             mftPending > 0 ? ScanPhase::ReadingMft :
             ScanPhase::Scanning;
+        m_lastDisplayPhase = displayPhase;
 
         const bool heavyLane = telemetry.heavyLaneEnabled.load(std::memory_order_relaxed);
         const bool hasActiveNtfs = mftPending > 0 || std::ranges::any_of(telemetry.drives, [](const auto& d)
@@ -457,6 +466,140 @@ void CMainFrame::UpdateProgress()
     model->SetScanTitlePrefix(titlePrefix);
 }
 
+std::wstring CMainFrame::FormatProgressToolTip() const
+{
+    const auto* model = CWinDirStatModel::Get();
+    if (model == nullptr) return {};
+
+    const auto& telemetry = model->GetScanProgress();
+    const ULONGLONG nowMs = CItem::GetScanTickCountMs();
+    const ULONGLONG startMs = telemetry.scanStartTick.load(std::memory_order_relaxed);
+    const ULONGLONG elapsedMs = (startMs > 0 && nowMs > startMs) ? (nowMs - startMs) : 0;
+
+    std::wstring phaseLabel;
+    switch (m_lastDisplayPhase)
+    {
+    case ScanPhase::ReadingMft: phaseLabel = Localization::Lookup(IDS_SCAN_STATUS_READING_MFT); break;
+    case ScanPhase::HashingDuplicates: phaseLabel = Localization::Lookup(IDS_SCAN_STATUS_HASHING_DUPLICATES); break;
+    case ScanPhase::Finalizing: phaseLabel = Localization::Lookup(IDS_SCAN_STATUS_FINALIZING); break;
+    default: phaseLabel = Localization::Lookup(IDS_SCANNING); break;
+    }
+    if (m_scanSuspend) phaseLabel += L" " + Localization::Lookup(IDS_SUSPENDED);
+
+    std::wstring text = std::format(L"{} \u2014 {}", phaseLabel, FormatMilliseconds(elapsedMs));
+
+    const std::wstring doneLabel = Localization::Lookup(IDS_SCAN_STATUS_DONE);
+    const std::wstring readingMftLabel = Localization::Lookup(IDS_SCAN_STATUS_READING_MFT);
+    const std::wstring scanningLabel = Localization::Lookup(IDS_SCANNING);
+
+    for (const auto& drive : telemetry.drives)
+    {
+        const bool isNtfs = drive->isNtfs.load(std::memory_order_relaxed);
+        const bool mftDone = drive->mftDone.load(std::memory_order_relaxed);
+        const bool mftFallback = drive->mftFallback.load(std::memory_order_relaxed);
+
+        if (isNtfs && !mftDone)
+        {
+            const ULONGLONG planned = drive->plannedMftBytes.load(std::memory_order_relaxed);
+            const ULONGLONG read = drive->readMftBytes.load(std::memory_order_relaxed);
+            const ULONGLONG inlineSkipped = drive->skippedMftBytes.load(std::memory_order_relaxed);
+            const ULONGLONG mftStart = drive->mftStartTick.load(std::memory_order_relaxed);
+            const ULONGLONG mftElapsed = (mftStart > 0 && nowMs > mftStart) ? (nowMs - mftStart) : 0;
+
+            std::wstring speedSuffix;
+            if (read > 0 && mftElapsed >= 50)
+            {
+                const auto speed = static_cast<ULONGLONG>(static_cast<double>(read) * 1000.0 / static_cast<double>(mftElapsed));
+                speedSuffix = std::format(L", {}/s", FormatBytes(speed));
+            }
+
+            if (planned > 0)
+            {
+                const ULONGLONG processed = std::min(read + inlineSkipped, planned);
+                const int pct = static_cast<int>(std::clamp(ComputeMftDriveFraction(*drive), 0.0, 1.0) * 100.0);
+                text += std::format(L"\n{}  {}  {}%  ({} / {}{})",
+                    drive->label, readingMftLabel, pct, FormatBytes(processed), FormatBytes(planned), speedSuffix);
+            }
+            else
+            {
+                text += std::format(L"\n{}  {}", drive->label, readingMftLabel);
+            }
+            continue;
+        }
+
+        const bool driveDone = drive->root != nullptr && drive->root->IsDone();
+        const ULONG readJobs = drive->root != nullptr ? drive->root->GetReadJobs() : 0;
+        const ULONGLONG range = drive->root != nullptr ? drive->root->GetProgressRange() : 0;
+        const ULONGLONG pos = drive->root != nullptr ? std::min(drive->root->GetProgressPos(), range) : 0;
+
+        text += std::format(L"\n{}  {}", drive->label, driveDone ? doneLabel : scanningLabel);
+        const ULONGLONG entriesTotal = drive->ntfsEntriesTotal.load(std::memory_order_relaxed);
+        if (isNtfs && !mftFallback && entriesTotal > 0)
+        {
+            const ULONGLONG entriesDone = driveDone ? entriesTotal :
+                std::min(drive->ntfsEntriesProcessed.load(std::memory_order_relaxed), entriesTotal);
+            const int pct = static_cast<int>(std::min<ULONGLONG>(100, entriesDone * 100ull / entriesTotal));
+            text += std::format(L"  {}%  ({} / {})", pct, FormatCount(entriesDone), FormatCount(entriesTotal));
+        }
+        else if (range > 0)
+        {
+            const int pct = static_cast<int>(std::min<ULONGLONG>(100, pos * 100ull / range));
+            text += std::format(L"  {}%  ({} / {})", pct, FormatBytes(pos), FormatBytes(range));
+        }
+
+        if (!driveDone && readJobs > 0)
+        {
+            text += L"  " + (readJobs == 1 ?
+                Localization::Lookup(IDS_ONEREADJOB) :
+                Localization::Format(IDS_sREADJOBS, FormatCount(readJobs)));
+        }
+    }
+
+    if (COptions::ScanForDuplicates)
+    {
+        const auto snap = CFileDupeControl::GetHashProgressSnapshot();
+        if (snap.heavyFilesTotal > 0)
+        {
+            const ULONGLONG heavyElapsed = (snap.heavyStartTick > 0 && nowMs > snap.heavyStartTick) ?
+                (nowMs - snap.heavyStartTick) : 0;
+            std::wstring heavySpeed;
+            if (m_lastDisplayPhase == ScanPhase::HashingDuplicates && snap.heavyBytesDone > 0 && heavyElapsed >= 50)
+            {
+                const auto speed = static_cast<ULONGLONG>(
+                    static_cast<double>(snap.heavyBytesDone) * 1000.0 / static_cast<double>(heavyElapsed));
+                heavySpeed = std::format(L", {}/s", FormatBytes(speed));
+            }
+            text += std::format(L"\n\n{}: {} / {} ({} / {}{})",
+                Localization::Lookup(IDS_SCAN_STATUS_HASHING_DUPLICATES),
+                FormatCount(std::min(snap.heavyFilesDone, snap.heavyFilesTotal)), FormatCount(snap.heavyFilesTotal),
+                FormatBytes(std::min(snap.heavyBytesDone, snap.heavyBytesTotal)), FormatBytes(snap.heavyBytesTotal),
+                heavySpeed);
+        }
+        else if (snap.heavyRemaining > 0)
+        {
+            text += std::format(L"\n\n{}: {}",
+                Localization::Lookup(IDS_SCAN_STATUS_HASHING_DUPLICATES),
+                FormatCount(snap.heavyRemaining));
+        }
+    }
+
+    return text;
+}
+
+void CMainFrame::OnProgressToolTipGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (pNMHDR->hwndFrom != m_progressToolTip.Handle() || !COptions::VerboseScanProgress)
+    {
+        *pResult = 0;
+        return;
+    }
+
+    m_progressToolTipText = FormatProgressToolTip();
+    auto* info = reinterpret_cast<NMTTDISPINFOW*>(pNMHDR);
+    info->lpszText = m_progressToolTipText.empty() ? nullptr : m_progressToolTipText.data();
+    *pResult = 0;
+}
+
 void CMainFrame::CreateStatusProgress()
 {
     UpdatePaneText();
@@ -470,6 +613,16 @@ void CMainFrame::CreateStatusProgress()
         m_progress.Create(WS_CHILD | WS_VISIBLE, rc, &m_wndStatusBar, ID_WDS_CONTROL);
         m_progress.ModifyStyle(WS_BORDER, 0);
         m_progress.SetTextAlign(DT_LEFT);
+
+        if (m_progressToolTip.m_hWnd == nullptr && m_progressToolTip.Create(this))
+        {
+            m_progressToolTip.SetFont(GetAppFont(Handle()));
+            m_progressToolTip.AddTool(WindowRef(m_progress.Handle()), LPSTR_TEXTCALLBACKW, WindowRef(Handle()));
+            m_progressToolTip.SetMaxTipWidth(ScaleForDpi(1000));
+            m_progressToolTip.SendNativeMessage(TTM_SETDELAYTIME, TTDT_AUTOPOP, MAKELPARAM(30000, 0));
+            m_progressToolTipActive = COptions::VerboseScanProgress;
+            m_progressToolTip.Activate(m_progressToolTipActive);
+        }
 
         OnAppearanceChanged();
     }
@@ -488,6 +641,15 @@ void CMainFrame::CreatePacmanProgress()
 
 void CMainFrame::DestroyProgress()
 {
+    if (IsWindow(m_progressToolTip.Handle()))
+    {
+        m_progressToolTip.Pop();
+        m_progressToolTip.DestroyWindow();
+        m_progressToolTip.m_hWnd = nullptr;
+    }
+    m_progressToolTipText.clear();
+    m_progressToolTipActive = false;
+    m_lastDisplayPhase = ScanPhase::Idle;
     m_unifiedHighWaterPercent = 0;
 
     if (IsWindow(m_progress))
@@ -896,6 +1058,12 @@ void CMainFrame::OnTimer(const UINT_PTR nIDEvent)
         {
             CFileTopControl::Get()->SortItems();
         }
+    }
+
+    if (doInfrequentUpdate && COptions::VerboseScanProgress &&
+        IsWindow(m_progressToolTip.Handle()) && m_progressToolTip.IsWindowVisible())
+    {
+        m_progressToolTip.SendNativeMessage(TTM_UPDATE);
     }
 
     // Refresh once after the scan exits, even if no input arrives.

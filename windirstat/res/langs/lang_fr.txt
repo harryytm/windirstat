@@ -374,6 +374,7 @@ IDS_S3_REGION=Ré&gion :
 IDS_S3_SECRET=Clé &secrète :
 IDS_S3_TOKEN=&Jeton de session (facultatif) :
 IDS_SCAN_INCOMPLETE=Analyse incomplète
+IDS_SCAN_STATUS_DONE=Terminé
 IDS_SCAN_STATUS_FINALIZING=Finalisation
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Hachage des doublons
 IDS_SCAN_STATUS_READING_MFT=Lecture de la MFT

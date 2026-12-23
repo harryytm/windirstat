@@ -374,6 +374,7 @@ IDS_S3_REGION=क्षेत्र (&G):
 IDS_S3_SECRET=गुप्त कुंजी (&K):
 IDS_S3_TOKEN=सत्र टोकन (वैकल्पिक) (&T):
 IDS_SCAN_INCOMPLETE=स्कैन अधूरा है
+IDS_SCAN_STATUS_DONE=पूर्ण
 IDS_SCAN_STATUS_FINALIZING=अंतिम रूप दिया जा रहा है
 IDS_SCAN_STATUS_HASHING_DUPLICATES=डुप्लिकेट हैश किए जा रहे हैं
 IDS_SCAN_STATUS_READING_MFT=MFT पढ़ा जा रहा है

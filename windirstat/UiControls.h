@@ -150,12 +150,12 @@ class CToolTipCtrl final : public CWnd
 {
 public:
     bool Create(CWnd* pParentWnd);
-    bool AddTool(WindowRef window, const LPCWSTR lpszText)
+    bool AddTool(WindowRef window, const LPCWSTR lpszText, WindowRef owner = nullptr)
     {
         if (window == nullptr) return false;
         TTTOOLINFOW ti{}; ti.cbSize = sizeof(ti);
         ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
-        ti.hwnd = window.Handle();
+        ti.hwnd = owner != nullptr ? owner.Handle() : window.Handle();
         ti.uId = reinterpret_cast<UINT_PTR>(window.Handle());
         ti.lpszText = const_cast<LPWSTR>(lpszText);
         return static_cast<bool>(SendNativeMessage(TTM_ADDTOOLW, 0, &ti));
@@ -182,7 +182,7 @@ public:
         ti.lpszText = const_cast<LPWSTR>(text.c_str());
         SendNativeMessage(TTM_UPDATETIPTEXTW, 0, &ti);
     }
-    void Activate() { SendNativeMessage(TTM_ACTIVATE, true); }
+    void Activate(const bool activate = true) { SendNativeMessage(TTM_ACTIVATE, activate); }
     void Pop() { SendNativeMessage(TTM_POP); }
     void SetToolRect(WindowRef window, const UINT_PTR id, const RECT& rect)
     {

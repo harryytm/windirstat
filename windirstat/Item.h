@@ -298,6 +298,7 @@ public:
     void ResetScanStartTime() const noexcept;
     static void SuspendScanClock() noexcept;
     static void ResumeScanClock() noexcept;
+    static ULONGLONG GetScanTickCountMs() noexcept;
     void SortItemsBySize(bool logical) const;
     void UpdateStatsFromDisk();
     static void ScanItems(BlockingQueue<CItem*>*, FinderNtfsContext& contextNtfs, FinderBasicContext& contextBasic,

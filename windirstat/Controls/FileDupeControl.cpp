@@ -1048,6 +1048,7 @@ void CFileDupeControl::StartHashing()
     self.m_heavyFilesTotal.store(0, std::memory_order_relaxed);
     self.m_heavyBytesDone.store(0, std::memory_order_relaxed);
     self.m_heavyBytesTotal.store(0, std::memory_order_relaxed);
+    self.m_heavyStartTick.store(0, std::memory_order_relaxed);
     self.m_hashingActive.store(COptions::ScanForDuplicates, std::memory_order_release);
 }
 
@@ -1176,6 +1177,7 @@ int CFileDupeControl::RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopRe
     m_heavyFilesTotal.store(entryByItem.size(), std::memory_order_relaxed);
     m_heavyBytesDone.store(0, std::memory_order_relaxed);
     m_heavyFilesDone.store(0, std::memory_order_relaxed);
+    m_heavyStartTick.store(CItem::GetScanTickCountMs(), std::memory_order_relaxed);
     if (auto* model = CWinDirStatModel::Get()) model->SetScanPhase(ScanPhase::HashingDuplicates);
 
     for (auto& group : byDisk | std::views::values)
@@ -1235,10 +1237,12 @@ CFileDupeControl::HashProgressSnapshot CFileDupeControl::GetHashProgressSnapshot
     if (m_singleton == nullptr) return {};
     const auto& self = *m_singleton;
     return {
+        .heavyRemaining = self.m_heavyRemaining.load(std::memory_order_relaxed),
         .heavyFilesDone = self.m_heavyFilesDone.load(std::memory_order_relaxed),
         .heavyFilesTotal = self.m_heavyFilesTotal.load(std::memory_order_relaxed),
         .heavyBytesDone = self.m_heavyBytesDone.load(std::memory_order_relaxed),
         .heavyBytesTotal = self.m_heavyBytesTotal.load(std::memory_order_relaxed),
+        .heavyStartTick = self.m_heavyStartTick.load(std::memory_order_relaxed),
     };
 }
 

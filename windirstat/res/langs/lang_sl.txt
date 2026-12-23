@@ -374,6 +374,7 @@ IDS_S3_REGION=Re&gija:
 IDS_S3_SECRET=Sk&rivni ključ:
 IDS_S3_TOKEN=Žeton seje (&neobvezno):
 IDS_SCAN_INCOMPLETE=Pregledovanje ni dokončano
+IDS_SCAN_STATUS_DONE=Končano
 IDS_SCAN_STATUS_FINALIZING=Zaključevanje
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Zgoščevanje dvojnikov
 IDS_SCAN_STATUS_READING_MFT=Branje MFT

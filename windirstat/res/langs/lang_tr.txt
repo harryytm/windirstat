@@ -374,6 +374,7 @@ IDS_S3_REGION=Böl&ge:
 IDS_S3_SECRET=Gizli &anahtar:
 IDS_S3_TOKEN=&Oturum belirteci (isteğe bağlı):
 IDS_SCAN_INCOMPLETE=Tarama tamamlanmadı
+IDS_SCAN_STATUS_DONE=Tamamlandı
 IDS_SCAN_STATUS_FINALIZING=Sonlandırılıyor
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Yinelenenler karmalanıyor
 IDS_SCAN_STATUS_READING_MFT=MFT Okunuyor

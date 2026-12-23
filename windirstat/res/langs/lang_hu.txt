@@ -374,6 +374,7 @@ IDS_S3_REGION=Ré&gió:
 IDS_S3_SECRET=&Titkos kulcs:
 IDS_S3_TOKEN=M&unkamenettoken (opcionális):
 IDS_SCAN_INCOMPLETE=A vizsgálat nem teljes
+IDS_SCAN_STATUS_DONE=Kész
 IDS_SCAN_STATUS_FINALIZING=Befejezés
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Duplikátumok hashelése
 IDS_SCAN_STATUS_READING_MFT=MFT olvasása

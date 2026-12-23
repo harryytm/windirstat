@@ -38,10 +38,12 @@ public:
     static void CancelHashing(int stopReason);
     struct HashProgressSnapshot
     {
+        size_t heavyRemaining = 0;
         size_t heavyFilesDone = 0;
         size_t heavyFilesTotal = 0;
         ULONGLONG heavyBytesDone = 0;
         ULONGLONG heavyBytesTotal = 0;
+        ULONGLONG heavyStartTick = 0;
     };
     static bool HasPendingHashes() noexcept;
     static HashProgressSnapshot GetHashProgressSnapshot() noexcept;
@@ -169,6 +171,7 @@ private:
     std::atomic<size_t> m_heavyFilesTotal = 0;
     std::atomic<ULONGLONG> m_heavyBytesDone = 0;
     std::atomic<ULONGLONG> m_heavyBytesTotal = 0;
+    std::atomic<ULONGLONG> m_heavyStartTick = 0;
     int m_heavyStopReason = 0;
 
     std::unordered_set<ULONGLONG> m_seenLargeSizes;

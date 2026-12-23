@@ -374,6 +374,7 @@ IDS_S3_REGION=Re&gion:
 IDS_S3_SECRET=&Tajny klucz:
 IDS_S3_TOKEN=Token &sesji (opcjonalny):
 IDS_SCAN_INCOMPLETE=Skanowanie niekompletne
+IDS_SCAN_STATUS_DONE=Gotowe
 IDS_SCAN_STATUS_FINALIZING=Finalizowanie
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Haszowanie duplikatów
 IDS_SCAN_STATUS_READING_MFT=Odczyt MFT

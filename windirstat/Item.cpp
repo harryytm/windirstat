@@ -1267,12 +1267,16 @@ void CItem::ResetScanStartTime() const noexcept
     info->m_tstart = GetScanTickCount();
 }
 
-ULONG CItem::GetScanTickCount() noexcept
+ULONGLONG CItem::GetScanTickCountMs() noexcept
 {
     const ULONGLONG state = scanClockState.load(std::memory_order_relaxed);
-    const ULONGLONG activeMilliseconds = (state & SCAN_CLOCK_SUSPENDED) != 0 ?
+    return (state & SCAN_CLOCK_SUSPENDED) != 0 ?
         state & ~SCAN_CLOCK_SUSPENDED : GetTickCount64() - state;
-    return static_cast<ULONG>(activeMilliseconds / 1000ull);
+}
+
+ULONG CItem::GetScanTickCount() noexcept
+{
+    return static_cast<ULONG>(GetScanTickCountMs() / 1000ull);
 }
 
 void CItem::SuspendScanClock() noexcept

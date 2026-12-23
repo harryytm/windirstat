@@ -374,6 +374,7 @@ IDS_S3_REGION=&Alue:
 IDS_S3_SECRET=Sa&lainen avain:
 IDS_S3_TOKEN=Istuntotunnus (&valinnainen):
 IDS_SCAN_INCOMPLETE=Skannaus on kesken
+IDS_SCAN_STATUS_DONE=Valmis
 IDS_SCAN_STATUS_FINALIZING=Viimeistellään
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Lasketaan kaksoiskappaleiden tiivisteitä
 IDS_SCAN_STATUS_READING_MFT=Luetaan MFT:tä

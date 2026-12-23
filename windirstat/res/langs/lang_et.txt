@@ -374,6 +374,7 @@ IDS_S3_REGION=P&iirkond:
 IDS_S3_SECRET=Salajane &võti:
 IDS_S3_TOKEN=S&eansitõend (valikuline):
 IDS_SCAN_INCOMPLETE=Skannimine on lõpetamata
+IDS_SCAN_STATUS_DONE=Valmis
 IDS_SCAN_STATUS_FINALIZING=Lõpetamine
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Duplikaatide räsimine
 IDS_SCAN_STATUS_READING_MFT=MFT lugemine

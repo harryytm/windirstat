@@ -77,6 +77,7 @@ enum class ScanPhase : uint8_t
 struct DriveTelemetry
 {
     const CItem* root = nullptr;
+    std::wstring label;
     std::wstring volumePath; // Non-empty for pre-classified NTFS queues (\\?\Volume{...})
     std::atomic<bool> isNtfs{ false };
     std::atomic<bool> mftRegistered{ false };
@@ -85,6 +86,7 @@ struct DriveTelemetry
     std::atomic<ULONGLONG> plannedMftBytes{ 0 };
     std::atomic<ULONGLONG> readMftBytes{ 0 };
     std::atomic<ULONGLONG> skippedMftBytes{ 0 };
+    std::atomic<ULONGLONG> mftStartTick{ 0 };
     std::atomic<ULONGLONG> totalPartitions{ 0 };
     std::atomic<ULONGLONG> mergedPartitions{ 0 };
     std::atomic<ULONGLONG> ntfsEntriesTotal{ 0 };
@@ -94,6 +96,7 @@ struct DriveTelemetry
 struct ScanProgressTelemetry
 {
     std::atomic<ScanPhase> phase{ ScanPhase::Idle };
+    std::atomic<ULONGLONG> scanStartTick{ 0 };
     std::atomic<uint32_t> mftPendingDrives{ 0 };
     std::atomic<uint32_t> mftUnregisteredDrives{ 0 };
     std::atomic<bool> heavyLaneEnabled{ false };
@@ -103,6 +106,7 @@ struct ScanProgressTelemetry
     void Reset() noexcept
     {
         phase.store(ScanPhase::Idle, std::memory_order_release);
+        scanStartTick.store(0, std::memory_order_relaxed);
         mftPendingDrives.store(0, std::memory_order_release);
         mftUnregisteredDrives.store(0, std::memory_order_release);
         heavyLaneEnabled.store(false, std::memory_order_relaxed);

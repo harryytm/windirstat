@@ -1001,6 +1001,11 @@ void CMainFrame::OnFontSizeChanged(const int oldPercent, const int newPercent)
     ApplyAppFont(m_hWnd, previousPercent);
     RebuildToolBar(toolBarChanged);
     UpdatePaneText();
+    if (IsWindow(m_progressToolTip.Handle()))
+    {
+        m_progressToolTip.Pop();
+        m_progressToolTip.SetMaxTipWidth(ScaleForDpi(1000));
+    }
     RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE | RDW_ALLCHILDREN);
 }
 

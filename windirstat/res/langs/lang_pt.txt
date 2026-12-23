@@ -374,6 +374,7 @@ IDS_S3_REGION=Re&gião:
 IDS_S3_SECRET=C&have secreta:
 IDS_S3_TOKEN=&Token de sessão (opcional):
 IDS_SCAN_INCOMPLETE=Verificação incompleta
+IDS_SCAN_STATUS_DONE=Concluído
 IDS_SCAN_STATUS_FINALIZING=Finalizando
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Calculando hashes de duplicados
 IDS_SCAN_STATUS_READING_MFT=Lendo MFT

@@ -374,6 +374,7 @@ IDS_S3_REGION=Регион (&G):
 IDS_S3_SECRET=Секретный ключ (&K):
 IDS_S3_TOKEN=Токен сеанса (необяз.) (&T):
 IDS_SCAN_INCOMPLETE=Сканирование не завершено
+IDS_SCAN_STATUS_DONE=Готово
 IDS_SCAN_STATUS_FINALIZING=Завершение
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Хэширование дубликатов
 IDS_SCAN_STATUS_READING_MFT=Чтение MFT

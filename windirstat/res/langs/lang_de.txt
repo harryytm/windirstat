@@ -374,6 +374,7 @@ IDS_S3_REGION=Re&gion:
 IDS_S3_SECRET=Ge&heimer Schlüssel:
 IDS_S3_TOKEN=S&itzungstoken (optional):
 IDS_SCAN_INCOMPLETE=Scan unvollständig
+IDS_SCAN_STATUS_DONE=Fertig
 IDS_SCAN_STATUS_FINALIZING=Abschließen
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Duplikate werden gehasht
 IDS_SCAN_STATUS_READING_MFT=MFT wird gelesen

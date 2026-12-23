@@ -374,6 +374,7 @@ IDS_S3_REGION=Ob&last:
 IDS_S3_SECRET=&Tajný klíč:
 IDS_S3_TOKEN=Token &relace (volitelný):
 IDS_SCAN_INCOMPLETE=Prohledávání není dokončeno
+IDS_SCAN_STATUS_DONE=Hotovo
 IDS_SCAN_STATUS_FINALIZING=Dokončování
 IDS_SCAN_STATUS_HASHING_DUPLICATES=Hashování duplicit
 IDS_SCAN_STATUS_READING_MFT=Čtení MFT
