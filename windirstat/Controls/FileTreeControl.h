@@ -30,12 +30,7 @@ protected:
     CItem* GatherFiles(CItem* folder, std::vector<CWdsListItem*>* others = nullptr);
     void RefreshFilesNodes();
     void DiscardHiddenFilesNodes();
-    CItem* HitTestHardlink(CPoint point) const
-    {
-        auto* const item = static_cast<CItem*>(HitTestSubitem(point, COL_SIZE_PHYSICAL));
-        return item != nullptr && item->IsTypeOrFlag(ITF_HARDLINK, IT_HLINKS_FILE) ? item : nullptr;
-    }
-    bool HasLinkAt(CPoint point) const override { return HitTestHardlink(point) != nullptr || CTreeListControl::HasLinkAt(point); }
+    int GetHardlinkSubitem() const override { return COL_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return COL_SIZE_LOGICAL; }
     bool GetPortionToolTip(CPoint point, CRect& rect, std::wstring& text) const;
     void ClearPortionToolTip();

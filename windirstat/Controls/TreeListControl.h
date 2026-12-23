@@ -141,9 +141,12 @@ protected:
     void CollapseItem(int i);
     void ExpandItem(int i, bool scroll = true);
     void ToggleExpansion(int i);
+    virtual int GetHardlinkSubitem() const { return -1; }
     virtual int GetDuplicateLinkSubitem() const { return -1; }
-    virtual bool HasLinkAt(CPoint point) const { return HitTestDuplicate(point) != nullptr; }
+    virtual bool HasLinkAt(CPoint point) const { return HitTestHardlink(point) != nullptr || HitTestDuplicate(point) != nullptr; }
     CTreeListItem* HitTestSubitem(CPoint point, int subitem) const;
+    CItem* HitTestHardlink(CPoint point) const;
+    bool NavigateHardlink(CItem* item);
     CItem* HitTestDuplicate(CPoint point) const;
 
     //

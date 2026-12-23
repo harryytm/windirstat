@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "TreeListControl.h"
 #include "FileDupeControl.h"
+#include "FileTreeControl.h"
 
 HICON CTreeListItem::GetIcon()
 {
@@ -441,6 +442,7 @@ void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
     }
 
     m_lButtonDownOnPlusMinusRect = false;
+    if (CItem* hardlink = HitTestHardlink(point); hardlink != nullptr && NavigateHardlink(hardlink)) return;
     CListCtrl::OnLButtonDown(nFlags, point);
     if (CItem* dupe = HitTestDuplicate(point); dupe && CFileDupeControl::Get())
         CFileDupeControl::Get()->SelectDuplicateItem(dupe);
@@ -452,6 +454,44 @@ CTreeListItem* CTreeListControl::HitTestSubitem(const CPoint point, const int su
     if (row < 0) return nullptr;
     const int column = SubItemToColumn(subitem);
     return column >= 0 && GetWholeSubitemRect(row, column).Contains(point) ? GetItem(row) : nullptr;
+}
+
+CItem* CTreeListControl::HitTestHardlink(const CPoint point) const
+{
+    const int subitem = GetHardlinkSubitem();
+    if (subitem < 0) return nullptr;
+    const auto* model = CWinDirStatModel::Get();
+    if (model == nullptr || !model->IsScanSettled()) return nullptr;
+    CTreeListItem* const treeItem = HitTestSubitem(point, subitem);
+    if (treeItem == nullptr) return nullptr;
+    // Keep raw CItem* in All Files so IT_HLINKS_FILE retains its identity instead of unwrapping.
+    CItem* const item = m_logicalFocus == LF_FILETREE ? static_cast<CItem*>(treeItem) : treeItem->GetLinkedItem();
+    return item != nullptr && item->IsTypeOrFlag(ITF_HARDLINK, IT_HLINKS_FILE) ? item : nullptr;
+}
+
+bool CTreeListControl::NavigateHardlink(CItem* item)
+{
+    // A file leads to its expanded hardlink index; an index entry leads back to the file.
+    const bool toIndex = item->IsTypeOrFlag(ITF_HARDLINK);
+    CItem* target = toIndex ? item->FindHardlinksIndexItem() : item->GetLinkedItem();
+    auto* tree = CFileTreeControl::Get();
+    if (target == nullptr || tree == nullptr || (!toIndex && target == item)) return false;
+
+    m_lButtonDownItem = -1;
+
+    auto* model = CWinDirStatModel::Get();
+    model->ClearReselectChildStack();
+    CMainFrame::Get()->MoveFocus(LF_FILETREE);
+    tree->ExpandPathToItem(target);
+    if (toIndex)
+    {
+        tree->ExpandItem(target);
+        if (const int pos = tree->FindTreeItem(target), count = target->GetTreeListChildCount(); pos >= 0 && count > 0)
+            tree->EnsureVisible(std::min(pos + count, tree->GetItemCount() - 1), false);
+    }
+    tree->SelectItem(target, true, true, true);
+    model->NotifyPanes(MODEL_CHANGE_SELECTION_REFRESH);
+    return true;
 }
 
 CItem* CTreeListControl::HitTestDuplicate(const CPoint point) const

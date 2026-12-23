@@ -263,18 +263,6 @@ void CFileTreeControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 {
     ClearPortionToolTip();
     CTreeListControl::OnLButtonDown(nFlags, point);
-
-    if (!CWinDirStatModel::Get()->IsScanSettled()) return;
-    CItem* item = HitTestHardlink(point);
-    if (!item) return;
-
-    // A file leads to its expanded hardlink index. An index entry leads back to the file.
-    const bool toIndex = item->IsTypeOrFlag(ITF_HARDLINK);
-    auto* target = toIndex ? item->FindHardlinksIndexItem() : item->GetLinkedItem();
-    if (!target || (!toIndex && target == item)) return;
-
-    CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_SELECTION_ACTION, target);
-    if (toIndex) ExpandItem(target);
 }
 
 void CFileTreeControl::OnMouseMove(const UINT nFlags, const CPoint point)

@@ -27,6 +27,7 @@ public:
     void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
 
 private:
+    int GetHardlinkSubitem() const override { return COL_ITEMDUP_SIZE_PHYSICAL; }
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
     using HashTracker = std::map<HashKey, std::vector<CItem*>>;
     std::mutex m_trackerMutex;
