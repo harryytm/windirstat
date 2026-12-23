@@ -1029,6 +1029,7 @@ void CMainFrame::OnConfigure()
 
     // Save settings in case the application exits abnormally
     PersistedSetting::WritePersistedProperties();
+    if (m_progress.Handle() != nullptr) UpdateProgress();
 
     if (restart)
     {

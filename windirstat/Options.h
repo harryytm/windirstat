@@ -174,6 +174,7 @@ public:
     inline static Setting<bool> GroupDriveStatsFirst{ OptionsGeneral, L"GroupDriveStatsFirst", true };
     inline static Setting<bool> GroupFoldersBeforeFiles{ OptionsGeneral, L"GroupFoldersBeforeFiles", true };
     inline static Setting<bool> PacmanAnimation{ OptionsGeneral, L"PacmanAnimation", true };
+    inline static Setting<bool> VerboseScanProgress{ OptionsGeneral, L"VerboseScanProgress", false };
     inline static Setting<bool> ScanArchives{ OptionsGeneral, L"ScanArchives", false };
     inline static Setting<int> ArchiveMaxNestDepth{ OptionsGeneral, L"ArchiveMaxNestDepth", 4, 0, 32 };
     inline static Setting<bool> ScanForDuplicates{ OptionsDupeTree, L"ScanForDuplicates", false };

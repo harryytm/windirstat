@@ -1528,6 +1528,8 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
         if (filterDirectories && item->IsTypeOrFlag(IT_DRIVE, IT_DIRECTORY) &&
             CFiltering::IsFilteredOut(item->GetPath(), item->IsTypeOrFlag(ITF_REMOTE) && item->IsScanRoot()))
         {
+            if (contextNtfs.IsLoaded() && !item->IsTypeOrFlag(ITF_BASIC, ITF_WSL))
+                contextNtfs.SkipSubtree(item->GetIndex());
             item->SetScanResult({ ScanOutcome::Complete, {} });
             item->UpwardSubtractReadJobs(1);
             item->UpwardDrivePacman();
@@ -1622,6 +1624,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
                         COptions::ExcludeDropboxIgnored && finder->HasIgnoredStream() ||
                         filterDirectories && CFiltering::IsFilteredOut(childPath()))
                     {
+                        if (finder == &finderNtfs) contextNtfs.SkipSubtree(finder->GetIndex());
                         continue;
                     }
 

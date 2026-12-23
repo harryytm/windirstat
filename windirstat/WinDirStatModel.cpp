@@ -42,6 +42,7 @@ void CWinDirStatModel::ClearScanState()
 
     // Stop scan workers before releasing data they can access.
     StopScanningEngine(Abort);
+    m_scanProgress.Reset();
 
     // Stop watchers
     if (auto* watcher = CFileWatcherControl::Get()) watcher->StopMonitoring();
