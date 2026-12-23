@@ -151,6 +151,7 @@ public:
     int m_watcherAutoScrollOnImage = -1;
     int m_watcherAutoScrollOffImage = -1;
     CWdsProgressCtrl m_progress;  // Progress control. Is Create()ed and Destroy()ed again every time.
+    int m_unifiedHighWaterPercent = 0;
     CPacmanControl m_pacman;      // Static control for Pacman
     LOGICAL_FOCUS m_logicalFocus = LF_NONE; // Which view has the logical focus
 

@@ -201,6 +201,42 @@ using STANDARD_INFORMATION = struct STANDARD_INFORMATION
 
 static constexpr std::wstring_view s_volumeGuidPrefix = L"\\\\?\\Volume{";
 
+struct MftLoadScope
+{
+    ScanProgressTelemetry* telemetry = nullptr;
+    DriveTelemetry* drive = nullptr;
+    bool loaded = false;
+
+    explicit MftLoadScope(const std::wstring_view volumePath) noexcept
+    {
+        if (auto* model = CWinDirStatModel::Get())
+        {
+            telemetry = &model->GetScanProgress();
+            drive = telemetry->FindByVolume(volumePath);
+        }
+    }
+
+    ~MftLoadScope()
+    {
+        if (telemetry != nullptr && drive != nullptr)
+            telemetry->FinishMft(*drive, loaded);
+    }
+
+    MftLoadScope(const MftLoadScope&) = delete;
+    MftLoadScope& operator=(const MftLoadScope&) = delete;
+};
+
+FinderNtfsContext::~FinderNtfsContext()
+{
+    if (!m_volumePath.starts_with(s_volumeGuidPrefix)) return;
+    if (auto* model = CWinDirStatModel::Get())
+    {
+        auto& progress = model->GetScanProgress();
+        if (auto* drive = progress.FindByVolume(m_volumePath); drive != nullptr)
+            progress.FinishMft(*drive, IsLoaded());
+    }
+}
+
 static bool CanLoadNtfs(const CItem* item)
 {
     return COptions::UseFastScanEngine && item != nullptr && item->IsScanRoot() &&
@@ -256,19 +292,30 @@ std::wstring FinderNtfsContext::GetQueueKey(const CItem* item)
 
 bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
 {
-    if (!CanLoadNtfs(driveitem) || !m_volumePath.starts_with(s_volumeGuidPrefix)) return false;
+    const auto failTelemetry = [this]
+    {
+        if (IsLoaded() || !m_volumePath.starts_with(s_volumeGuidPrefix)) return;
+        if (auto* model = CWinDirStatModel::Get())
+        {
+            auto& progress = model->GetScanProgress();
+            if (auto* drive = progress.FindByVolume(m_volumePath); drive != nullptr)
+                progress.FinishMft(*drive, false);
+        }
+    };
+    if (!CanLoadNtfs(driveitem) || !m_volumePath.starts_with(s_volumeGuidPrefix)) { failTelemetry(); return false; }
     queue->WaitIfSuspended();
 
     const auto rootIndex = ResolveNtfsIndex(driveitem->GetPathLong());
     if (!rootIndex || (*rootIndex != NtfsNodeRoot && !COptions::UseFastScanForFolders))
     {
         if (IsLoaded()) driveitem->SetFlag(ITF_BASIC);
+        failTelemetry();
         return false;
     }
 
     std::call_once(m_loadOnce, [&]
     {
-        const bool loaded = LoadVolume(driveitem, queue);
+        const bool loaded = LoadVolume(driveitem, *rootIndex, queue);
         if (!loaded)
         {
             m_recordPages.clear();
@@ -279,6 +326,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
             m_indexAllocationBytes = 0;
             m_residentFiles = 0;
             m_residentBytes = 0;
+            m_telemetry = nullptr;
         }
         m_isLoaded.store(loaded, std::memory_order_release);
     });
@@ -627,8 +675,48 @@ public:
     }
 };
 
-bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>* queue)
+void FinderNtfsContext::AddProcessedEntries(const ULONGLONG count) const noexcept
 {
+    if (m_telemetry != nullptr && count > 0)
+        m_telemetry->ntfsEntriesProcessed.fetch_add(count, std::memory_order_relaxed);
+}
+
+ULONGLONG FinderNtfsContext::CountSubtreeEntries(const ULONGLONG fileReference) const
+{
+    const ULONGLONG start = fileReference & NtfsRecordMask;
+    ULONGLONG total = 0;
+    std::vector<ULONGLONG> stack{ start };
+    std::unordered_set<ULONGLONG> visited{ start };
+    while (!stack.empty())
+    {
+        const ULONGLONG dir = stack.back();
+        stack.pop_back();
+        const auto it = m_parentToChildMap.find(dir);
+        if (it == m_parentToChildMap.end()) continue;
+        total += it->second.size();
+        for (const auto& entry : it->second)
+        {
+            const ULONGLONG child = entry.FileReference & NtfsRecordMask;
+            const auto page = child / RecordsPerPage;
+            const auto* records = page < m_recordPages.size() ? m_recordPages[static_cast<size_t>(page)].get() : nullptr;
+            if (records == nullptr) continue;
+            const auto& rec = (*records)[child % RecordsPerPage];
+            if (rec.IsPresent && (rec.Attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 && visited.insert(child).second)
+                stack.push_back(child);
+        }
+    }
+    return total;
+}
+
+void FinderNtfsContext::SkipSubtree(const ULONGLONG fileReference) const
+{
+    if (m_telemetry != nullptr && IsLoaded())
+        AddProcessedEntries(CountSubtreeEntries(fileReference));
+}
+
+bool FinderNtfsContext::LoadVolume(const CItem* driveitem, const ULONGLONG rootIndex, BlockingQueue<CItem*>* queue)
+{
+    MftLoadScope scope(m_volumePath);
     queue->WaitIfSuspended();
 
     // Open volume handle with FILE_FLAG_OVERLAPPED for asynchronous I/O
@@ -668,6 +756,14 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     }
     const NtfsMftPlan mftPlan = NtfsMftPlan::Create(m_volumePath, volumeHandle, volumeInfo, queue);
     mftPlan.PrepareRuns(dataRuns);
+    if (scope.drive != nullptr)
+    {
+        ULONGLONG plannedMftBytes = 0;
+        for (const auto& run : dataRuns)
+            if (run.lcnStart >= 0) plannedMftBytes += run.clusterCount * volumeInfo.BytesPerCluster;
+        scope.drive->plannedMftBytes.store(plannedMftBytes, std::memory_order_relaxed);
+        scope.telemetry->MarkMftRegistered(*scope.drive);
+    }
 
     // Allocate record pages on demand. Only pages crossing run boundaries can have multiple writers.
     const auto recordAt = [&](const ULONGLONG vcn)
@@ -747,6 +843,8 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
             const auto window = mftPlan.NextReadWindow(mftRunOffset + bytesReadFromRun, bytesToRead, bufferSize);
             if (window.skipBytes > 0)
             {
+                if (scope.drive != nullptr)
+                    scope.drive->skippedMftBytes.fetch_add(window.skipBytes, std::memory_order_relaxed);
                 bytesReadFromRun += window.skipBytes;
                 bytesToRead -= window.skipBytes;
                 fileOffset.QuadPart += static_cast<LONGLONG>(window.skipBytes);
@@ -758,6 +856,8 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                 if (!queue->IsPauseOrCancelRequested()) readFailed = true;
                 return;
             }
+            if (scope.drive != nullptr && bytesRead > 0)
+                scope.drive->readMftBytes.fetch_add(bytesRead, std::memory_order_relaxed);
 
             for (ULONG offset = 0; offset + volumeInfo.BytesPerFileRecordSegment <= bytesRead; offset += volumeInfo.BytesPerFileRecordSegment)
             {
@@ -966,6 +1066,9 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
         return run.bytesRead < run.clusterCount * volumeInfo.BytesPerCluster;
     }));
 
+    if (scope.drive != nullptr)
+        scope.drive->totalPartitions.store(partitions.size(), std::memory_order_relaxed);
+
     // Adopt the largest partition's child map outright to avoid rehashing it during merges.
     m_nameArenas.resize(partitions.size());
     if (!partitions.empty())
@@ -1011,6 +1114,8 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
 
         // Release each run's storage as soon as it has been combined.
         partition = {};
+        if (scope.drive != nullptr)
+            scope.drive->mergedPartitions.fetch_add(1, std::memory_order_relaxed);
     }
 
     for (const auto& page : m_recordPages)
@@ -1030,7 +1135,29 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     // Verify volume root record and its child list exist
     if (!rootReference || !m_parentToChildMap.contains(NtfsNodeRoot)) return false;
     m_rootReference = rootReference;
+    m_telemetry = scope.drive;
+    if (scope.drive != nullptr)
+    {
+        ULONGLONG totalEntries = 0;
+        if (rootIndex == NtfsNodeRoot)
+        {
+            for (const auto& children : m_parentToChildMap | std::views::values)
+                totalEntries += children.size();
+        }
+        else
+        {
+            totalEntries = CountSubtreeEntries(rootIndex);
+        }
+        scope.drive->ntfsEntriesTotal.store(totalEntries, std::memory_order_relaxed);
+    }
+    scope.loaded = true;
     return true;
+}
+
+void FinderNtfs::FlushProcessed() noexcept
+{
+    if (m_pendingProcessed > 0 && m_master != nullptr)
+        m_master->AddProcessedEntries(std::exchange(m_pendingProcessed, 0));
 }
 
 bool FinderNtfs::FindNext()
@@ -1039,6 +1166,7 @@ bool FinderNtfs::FindNext()
     while (m_recordIterator != m_recordIteratorEnd)
     {
         m_currentRecordName = &(*m_recordIterator++);
+        if (++m_pendingProcessed >= 256) FlushProcessed();
         m_index = m_currentRecordName->FileReference & FinderNtfsContext::NtfsRecordMask;
         constexpr auto count = FinderNtfsContext::RecordsPerPage;
         const auto page = m_index / count;
@@ -1053,6 +1181,7 @@ bool FinderNtfs::FindNext()
         m_currentRecord = &(*records)[m_index % count];
         return true;
     }
+    FlushProcessed();
     return false;
 }
 

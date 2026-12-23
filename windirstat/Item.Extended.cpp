@@ -1330,7 +1330,8 @@ void CItem::DoHardlinkAdjustment()
 }
 
 std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueue<CItem*>* queue, const uint32_t sampleCount,
-    bool* const fromCache, const bool bypassCache, CProgressDlg* const progress)
+    bool* const fromCache, const bool bypassCache, CProgressDlg* const progress,
+    std::atomic<ULONGLONG>* const hashedBytesOut)
 {
     if (fromCache != nullptr) *fromCache = false;
     const bool sampled = sampleCount > 0;
@@ -1339,8 +1340,10 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
     ULONGLONG totalBytesHashed = 0;
     const auto creditRemaining = [&]
     {
-        if (progress != nullptr && expectedBytes > totalBytesHashed)
-            progress->Add(expectedBytes - totalBytesHashed);
+        if (expectedBytes <= totalBytesHashed) return;
+        const ULONGLONG delta = expectedBytes - totalBytesHashed;
+        if (progress != nullptr) progress->Add(delta);
+        if (hashedBytesOut != nullptr) hashedBytesOut->fetch_add(delta, std::memory_order_relaxed);
     };
 
     if (IsTypeOrFlag(ITF_REMOTE)) { creditRemaining(); return {}; }
@@ -1424,6 +1427,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
         {
             UpwardDrivePacman();
             if (progress != nullptr) progress->Add(size);
+            if (hashedBytesOut != nullptr) hashedBytesOut->fetch_add(size, std::memory_order_relaxed);
             if (useXxHash) { XXH3_64bits_update(xxHasher, data, size); return true; }
             return (iHashResult = BCryptHashData(hashHandle, const_cast<BYTE*>(data), size, 0)) == 0;
         });
@@ -1458,6 +1462,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
         // Stop if we've reached the hash size limit
         totalBytesHashed += iReadBytes;
         if (progress != nullptr) progress->Add(iReadBytes);
+        if (hashedBytesOut != nullptr) hashedBytesOut->fetch_add(iReadBytes, std::memory_order_relaxed);
         if (totalBytesHashed >= bytesToHash || iReadResult == S_FALSE) break;
 
         queue->WaitIfSuspended();
@@ -1506,6 +1511,7 @@ std::vector<BYTE> CItem::GetFileHash(const ULONGLONG hashSizeLimit, BlockingQueu
             }
         }
     }
+    creditRemaining();
     return result;
 }
 

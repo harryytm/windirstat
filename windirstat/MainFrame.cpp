@@ -198,6 +198,24 @@ void CMainFrame::SuspendState(const bool suspend)
     UpdateProgress();
 }
 
+static double ComputeMftDriveFraction(const DriveTelemetry& drive) noexcept
+{
+    if (drive.mftDone.load(std::memory_order_relaxed)) return 1.0;
+    const ULONGLONG planned = drive.plannedMftBytes.load(std::memory_order_relaxed);
+    if (planned == 0) return 0.0;
+    const ULONGLONG processed = std::min(
+        drive.readMftBytes.load(std::memory_order_relaxed) +
+        drive.skippedMftBytes.load(std::memory_order_relaxed),
+        planned);
+    const double readFrac = static_cast<double>(processed) / static_cast<double>(planned);
+    const ULONGLONG totalParts = drive.totalPartitions.load(std::memory_order_relaxed);
+    const ULONGLONG mergedParts = drive.mergedPartitions.load(std::memory_order_relaxed);
+    const double mergeFrac = totalParts > 0
+        ? std::min(1.0, static_cast<double>(mergedParts) / static_cast<double>(totalParts))
+        : 0.0;
+    return 0.90 * readFrac + 0.10 * mergeFrac;
+}
+
 void CMainFrame::UpdateProgress()
 {
     auto* model = CWinDirStatModel::Get();
@@ -210,6 +228,7 @@ void CMainFrame::UpdateProgress()
         if (root->IsDone()) return;
         m_workingItem = root;
         m_progressPos = 0;
+        m_unifiedHighWaterPercent = 0;
         m_progressRange = COptions::ExcludeVolumeMountPoints && COptions::ExcludeJunctions &&
             COptions::ExcludeSymbolicLinksDirectory ? root->GetProgressRange() : 0;
         if (m_progressRange) CreateStatusProgress();
@@ -217,38 +236,224 @@ void CMainFrame::UpdateProgress()
     }
 
     // Hard links can count more than once until the scan finishes, and hold at 99% while duplicate hashes remain.
-    m_progressPos = m_progressRange ? CFileDupeControl::AdjustProgressPos(root->GetProgressPos(), m_progressPos) : 0;
+    const ULONGLONG rawPos = m_progressRange ? root->GetProgressPos() : 0;
+    m_progressPos = m_progressRange ? CFileDupeControl::AdjustProgressPos(rawPos, m_progressPos) : 0;
     const bool hashingPending = CFileDupeControl::HasPendingHashes();
-    const int percent = m_progressRange ? static_cast<int>(
+    const int legacyPercent = m_progressRange ? static_cast<int>(
         std::min(hashingPending ? 99.0 : 100.0, static_cast<double>(m_progressPos) * 100 / m_progressRange)) : 0;
 
-    // Keep the bar moving while drive metadata loads before the first percent.
-    if (m_progress == nullptr) m_pacman.Drive();
-    else if (percent > 0) m_progress.SetPercentage(percent);
-    else if (!m_scanSuspend) m_progress.AdvanceMarquee();
+    static const std::wstring scanningString = Localization::Lookup(IDS_SCANNING);
+    static const std::wstring suspendString = Localization::Lookup(IDS_SUSPENDED);
+
+    const bool verbose = m_progress != nullptr && COptions::VerboseScanProgress;
+
+    bool marquee = false;
+    int barPercent = 0;
+    ULONGLONG taskbarPos = 0;
+    ULONGLONG taskbarRange = 100;
+    bool taskbarMeasured = false;
+    std::wstring overlayText;
+    std::wstring titlePrefix;
+
+    if (!verbose)
+    {
+        barPercent = legacyPercent;
+        marquee = barPercent == 0;
+        taskbarMeasured = barPercent > 0 && barPercent < 100;
+        taskbarPos = (hashingPending && m_progressRange > 0) ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos;
+        taskbarRange = m_progressRange;
+        titlePrefix = barPercent > 0 ? std::to_wstring(barPercent) + L"%" : scanningString;
+        if (m_scanSuspend) titlePrefix += L" " + suspendString;
+        overlayText = titlePrefix;
+    }
+    else
+    {
+        // Resolve phase with MFT-first precedence so multi-drive overlap never jumps backward mid-MFT.
+        const auto& telemetry = model->GetScanProgress();
+        const ScanPhase rawPhase = telemetry.phase.load(std::memory_order_acquire);
+        const uint32_t mftPending = telemetry.mftPendingDrives.load(std::memory_order_acquire);
+        const ScanPhase displayPhase =
+            rawPhase == ScanPhase::Finalizing ? ScanPhase::Finalizing :
+            rawPhase == ScanPhase::HashingDuplicates ? ScanPhase::HashingDuplicates :
+            mftPending > 0 ? ScanPhase::ReadingMft :
+            ScanPhase::Scanning;
+
+        const bool heavyLane = telemetry.heavyLaneEnabled.load(std::memory_order_relaxed);
+        const bool hasActiveNtfs = mftPending > 0 || std::ranges::any_of(telemetry.drives, [](const auto& d)
+        {
+            return d->isNtfs.load(std::memory_order_relaxed) && !d->mftFallback.load(std::memory_order_relaxed);
+        });
+        const int mftWeight = hasActiveNtfs ? (heavyLane ? 15 : 25) : 0;
+        const int hashWeight = heavyLane ? 30 : 0;
+        constexpr int finalizeWeight = 5;
+        const int scanWeight = 100 - mftWeight - hashWeight - finalizeWeight;
+        const int hashStart = mftWeight + scanWeight;
+        constexpr int finalizeStart = 95;
+
+        switch (displayPhase)
+        {
+        case ScanPhase::ReadingMft:
+        {
+            const std::wstring label = Localization::Lookup(IDS_SCAN_STATUS_READING_MFT);
+            ULONGLONG plannedTotal = 0;
+            ULONGLONG processedTotal = 0;
+            double mftWorkSum = 0.0;
+            for (const auto& drive : telemetry.drives)
+            {
+                if (!drive->isNtfs.load(std::memory_order_relaxed)) continue;
+                const ULONGLONG planned = drive->plannedMftBytes.load(std::memory_order_relaxed);
+                plannedTotal += planned;
+                processedTotal += std::min(
+                    drive->readMftBytes.load(std::memory_order_relaxed) +
+                    drive->skippedMftBytes.load(std::memory_order_relaxed),
+                    planned);
+                mftWorkSum += static_cast<double>(planned) * ComputeMftDriveFraction(*drive);
+            }
+            if (telemetry.mftUnregisteredDrives.load(std::memory_order_acquire) > 0 || plannedTotal == 0)
+            {
+                if (m_unifiedHighWaterPercent == 0)
+                {
+                    marquee = true;
+                    overlayText = label;
+                }
+                else
+                {
+                    barPercent = m_unifiedHighWaterPercent;
+                    overlayText = std::format(L"{}% \u2014 {}", barPercent, label);
+                }
+            }
+            else
+            {
+                const int computed = static_cast<int>(
+                    std::clamp(mftWorkSum / static_cast<double>(plannedTotal), 0.0, 1.0) * mftWeight);
+                m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, computed);
+                barPercent = m_unifiedHighWaterPercent;
+                overlayText = std::format(L"{}% \u2014 {} ({} / {})", barPercent, label,
+                    FormatBytes(std::min(processedTotal, plannedTotal)), FormatBytes(plannedTotal));
+            }
+            break;
+        }
+        case ScanPhase::HashingDuplicates:
+        {
+            const std::wstring label = Localization::Lookup(IDS_SCAN_STATUS_HASHING_DUPLICATES);
+            const auto snap = CFileDupeControl::GetHashProgressSnapshot();
+            if (snap.heavyBytesTotal == 0)
+            {
+                m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, hashStart);
+                barPercent = m_unifiedHighWaterPercent;
+                overlayText = std::format(L"{}% \u2014 {}", barPercent, label);
+            }
+            else
+            {
+                const ULONGLONG doneBytes = std::min(snap.heavyBytesDone, snap.heavyBytesTotal);
+                const double hashFrac = static_cast<double>(doneBytes) / static_cast<double>(snap.heavyBytesTotal);
+                const int computed = hashStart + static_cast<int>(std::clamp(hashFrac, 0.0, 1.0) * hashWeight);
+                m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, computed);
+                barPercent = m_unifiedHighWaterPercent;
+                overlayText = std::format(L"{}% \u2014 {} ({} / {}, {} / {})", barPercent, label,
+                    FormatCount(std::min(snap.heavyFilesDone, snap.heavyFilesTotal)), FormatCount(snap.heavyFilesTotal),
+                    FormatBytes(doneBytes), FormatBytes(snap.heavyBytesTotal));
+            }
+            break;
+        }
+        case ScanPhase::Finalizing:
+        {
+            const int step = std::min<int>(finalizeWeight, telemetry.finalizingStep.load(std::memory_order_relaxed));
+            const int computed = finalizeStart + step;
+            m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, computed);
+            barPercent = m_unifiedHighWaterPercent;
+            overlayText = std::format(L"{}% \u2014 {}", barPercent, Localization::Lookup(IDS_SCAN_STATUS_FINALIZING));
+            break;
+        }
+        default:
+        {
+            const bool allNtfsLoaded = !telemetry.drives.empty() &&
+                std::ranges::all_of(telemetry.drives, [](const auto& d)
+                {
+                    return d->isNtfs.load(std::memory_order_relaxed) &&
+                        !d->mftFallback.load(std::memory_order_relaxed) &&
+                        d->ntfsEntriesTotal.load(std::memory_order_relaxed) > 0;
+                });
+            if (allNtfsLoaded)
+            {
+                ULONGLONG entriesTotal = 0;
+                ULONGLONG entriesProcessed = 0;
+                for (const auto& drive : telemetry.drives)
+                {
+                    const ULONGLONG total = drive->ntfsEntriesTotal.load(std::memory_order_relaxed);
+                    const bool driveDone = drive->root != nullptr && drive->root->IsDone();
+                    entriesTotal += total;
+                    entriesProcessed += driveDone ? total :
+                        std::min(drive->ntfsEntriesProcessed.load(std::memory_order_relaxed), total);
+                }
+                const double scanFrac = entriesTotal > 0
+                    ? static_cast<double>(entriesProcessed) / static_cast<double>(entriesTotal)
+                    : 0.0;
+                const int computed = mftWeight + static_cast<int>(std::clamp(scanFrac, 0.0, 1.0) * scanWeight);
+                m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, computed);
+                barPercent = m_unifiedHighWaterPercent;
+                overlayText = std::format(L"{}% \u2014 {} ({} / {})", barPercent, scanningString,
+                    FormatCount(std::min(entriesProcessed, entriesTotal)), FormatCount(entriesTotal));
+            }
+            else
+            {
+                // Avoid subtracting deferred heavy-hash bytes so Scanning stays independent of the Hashing band.
+                const double scanFrac = m_progressRange > 0
+                    ? static_cast<double>(rawPos) / static_cast<double>(m_progressRange)
+                    : 0.0;
+                const int computed = mftWeight + static_cast<int>(std::clamp(scanFrac, 0.0, 1.0) * scanWeight);
+                m_unifiedHighWaterPercent = std::max(m_unifiedHighWaterPercent, computed);
+                barPercent = m_unifiedHighWaterPercent;
+                if (barPercent > 0)
+                {
+                    overlayText = std::format(L"{}% \u2014 {}", barPercent, scanningString);
+                }
+                else
+                {
+                    marquee = true;
+                    overlayText = scanningString;
+                }
+            }
+            break;
+        }
+        }
+
+        if (m_scanSuspend) overlayText += L" " + suspendString;
+        taskbarMeasured = !marquee && barPercent > 0;
+        taskbarPos = static_cast<ULONGLONG>(barPercent);
+        taskbarRange = 100;
+        titlePrefix = !marquee ? std::to_wstring(barPercent) + L"%" : scanningString;
+        if (m_scanSuspend) titlePrefix += L" " + suspendString;
+    }
 
     // Derive the taskbar state from the same reading on every transition, including resume.
     if (m_taskbarList)
     {
-        const bool measured = percent > 0 && percent < 100;
         auto state = TBPF_NOPROGRESS;
         if (m_scanSuspend) state = TBPF_PAUSED;
-        else if (measured) state = TBPF_NORMAL;
+        else if (taskbarMeasured) state = TBPF_NORMAL;
         else if (m_progress != nullptr) state = TBPF_INDETERMINATE;
         if (state != m_taskbarButtonState && SUCCEEDED(m_taskbarList->SetProgressState(*this, state)))
             m_taskbarButtonState = state;
-        if (measured) m_taskbarList->SetProgressValue(*this, hashingPending ? std::min(m_progressPos, m_progressRange - 1) : m_progressPos, m_progressRange);
+        if (taskbarMeasured) m_taskbarList->SetProgressValue(*this, taskbarPos, taskbarRange);
     }
 
-    // Show the scan target with either its percentage or the localized scanning label.
-    static const std::wstring scanningString = Localization::Lookup(IDS_SCANNING);
-    std::wstring titlePrefix = percent > 0 ? std::to_wstring(percent) + L"%" : scanningString;
-    if (m_scanSuspend)
+    if (m_progress == nullptr)
     {
-        static const std::wstring suspendString = Localization::Lookup(IDS_SUSPENDED);
-        titlePrefix += L" " + suspendString;
+        m_pacman.Drive();
+        model->SetScanTitlePrefix(titlePrefix);
+        return;
     }
-    if (m_progress != nullptr && m_progress.GetText() != titlePrefix) m_progress.SetText(titlePrefix);
+
+    if (marquee)
+    {
+        if (!m_scanSuspend) m_progress.AdvanceMarquee();
+    }
+    else
+    {
+        m_progress.SetPercentage(barPercent);
+    }
+    if (m_progress.GetText() != overlayText) m_progress.SetText(overlayText);
     model->SetScanTitlePrefix(titlePrefix);
 }
 
@@ -283,6 +488,8 @@ void CMainFrame::CreatePacmanProgress()
 
 void CMainFrame::DestroyProgress()
 {
+    m_unifiedHighWaterPercent = 0;
+
     if (IsWindow(m_progress))
     {
         m_progress.DestroyWindow();

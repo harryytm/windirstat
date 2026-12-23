@@ -922,7 +922,8 @@ void CFileDupeControl::EnqueueHashLocked(CItem* item, const size_t level, const 
     }
 }
 
-void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<CItem*>* queue)
+void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<CItem*>* queue,
+    std::atomic<ULONGLONG>* const hashedBytesOut)
 {
     static constexpr std::array hashLevels{ ITHASH_SMALL, ITHASH_MEDIUM, ITHASH_LARGE };
     const ITEMTYPE hashLevel = hashLevels[level];
@@ -966,8 +967,12 @@ void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<C
     const auto publish = [&] { if (publishKey != nullptr) PublishMatch(*publishKey, publishItems, sampleCount > 0, publishCached); };
 
     // Reuse a hardlinked sibling's result at this level, or wait for it
+    const auto creditSize = [&]
+    {
+        if (hashedBytesOut != nullptr) hashedBytesOut->fetch_add(size, std::memory_order_relaxed);
+    };
     std::unique_lock lock(m_trackerMutex);
-    if (item->IsTypeOrFlag(ITHASH_SKIP, hashLevel)) return;
+    if (item->IsTypeOrFlag(ITHASH_SKIP, hashLevel)) { creditSize(); return; }
     item->SetFlag(hashLevel);
     if (inodeKey.idx != 0)
     {
@@ -975,6 +980,7 @@ void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<C
         if (!first && !it->second.done)
         {
             it->second.waiters.push_back(item);
+            creditSize();
             return;
         }
         if (!first)
@@ -982,6 +988,7 @@ void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<C
             record(it->second.entry, item, it->second.cached);
             lock.unlock();
             publish();
+            creditSize();
             return;
         }
     }
@@ -990,7 +997,7 @@ void CFileDupeControl::HashItem(CItem* item, const size_t level, BlockingQueue<C
     // Compute the hash for the file outside tracker locks
     bool fromCache = false;
     std::vector<BYTE> hash;
-    try { hash = item->GetFileHash(HashThreshold(hashLevel), queue, sampleCount, &fromCache); }
+    try { hash = item->GetFileHash(HashThreshold(hashLevel), queue, sampleCount, &fromCache, false, nullptr, hashedBytesOut); }
     catch (...)
     {
         lock.lock();
@@ -1037,6 +1044,10 @@ void CFileDupeControl::StartHashing()
         self.ClearDeferredLocked();
     }
     self.m_heavyRemaining.store(0, std::memory_order_relaxed);
+    self.m_heavyFilesDone.store(0, std::memory_order_relaxed);
+    self.m_heavyFilesTotal.store(0, std::memory_order_relaxed);
+    self.m_heavyBytesDone.store(0, std::memory_order_relaxed);
+    self.m_heavyBytesTotal.store(0, std::memory_order_relaxed);
     self.m_hashingActive.store(COptions::ScanForDuplicates, std::memory_order_release);
 }
 
@@ -1159,6 +1170,14 @@ int CFileDupeControl::RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopRe
     }
 
     // BlockingQueue::Push is LIFO, so push largest->smallest to pop smallest->largest
+    ULONGLONG totalBytes = 0;
+    for (const CItem* file : entryByItem | std::views::keys) totalBytes += file->GetSizeLogical();
+    m_heavyBytesTotal.store(totalBytes, std::memory_order_relaxed);
+    m_heavyFilesTotal.store(entryByItem.size(), std::memory_order_relaxed);
+    m_heavyBytesDone.store(0, std::memory_order_relaxed);
+    m_heavyFilesDone.store(0, std::memory_order_relaxed);
+    if (auto* model = CWinDirStatModel::Get()) model->SetScanPhase(ScanPhase::HashingDuplicates);
+
     for (auto& group : byDisk | std::views::values)
     {
         std::ranges::sort(group.items, std::ranges::greater{}, &CItem::GetSizeLogical);
@@ -1179,7 +1198,8 @@ int CFileDupeControl::RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopRe
                 for (auto itemOpt = q->Pop(); itemOpt.has_value(); itemOpt = q->Pop())
                 {
                     CItem* const file = itemOpt.value();
-                    HashItem(file, 2, q.get());
+                    HashItem(file, 2, q.get(), &m_heavyBytesDone);
+                    m_heavyFilesDone.fetch_add(1, std::memory_order_relaxed);
                     if (m_deferredBytes.load(std::memory_order_relaxed) > 0)
                     {
                         std::scoped_lock trackerLock(m_trackerMutex);
@@ -1208,6 +1228,18 @@ bool CFileDupeControl::HasPendingHashes() noexcept
         m_singleton->m_hashingActive.load(std::memory_order_acquire) &&
         !m_singleton->m_heavyCancelled.load(std::memory_order_relaxed) &&
         m_singleton->m_heavyRemaining.load(std::memory_order_relaxed) > 0;
+}
+
+CFileDupeControl::HashProgressSnapshot CFileDupeControl::GetHashProgressSnapshot() noexcept
+{
+    if (m_singleton == nullptr) return {};
+    const auto& self = *m_singleton;
+    return {
+        .heavyFilesDone = self.m_heavyFilesDone.load(std::memory_order_relaxed),
+        .heavyFilesTotal = self.m_heavyFilesTotal.load(std::memory_order_relaxed),
+        .heavyBytesDone = self.m_heavyBytesDone.load(std::memory_order_relaxed),
+        .heavyBytesTotal = self.m_heavyBytesTotal.load(std::memory_order_relaxed),
+    };
 }
 
 void CFileDupeControl::DeferProgressBatch(std::span<CItem* const> items) noexcept

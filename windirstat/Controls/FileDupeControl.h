@@ -36,7 +36,15 @@ public:
     static void SuspendHashing();
     static void ResumeHashing();
     static void CancelHashing(int stopReason);
+    struct HashProgressSnapshot
+    {
+        size_t heavyFilesDone = 0;
+        size_t heavyFilesTotal = 0;
+        ULONGLONG heavyBytesDone = 0;
+        ULONGLONG heavyBytesTotal = 0;
+    };
     static bool HasPendingHashes() noexcept;
+    static HashProgressSnapshot GetHashProgressSnapshot() noexcept;
     static void DeferProgressBatch(std::span<CItem* const> items) noexcept;
     static ULONGLONG AdjustProgressPos(ULONGLONG rawPos, ULONGLONG prevPos) noexcept;
 
@@ -119,7 +127,7 @@ private:
     static void ReleaseReadJob(CItem* owner);
     static void MarkFolderCancelled(CItem* item);
     static void SetHashingSuspended(bool suspended);
-    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue);
+    void HashItem(CItem* item, size_t level, BlockingQueue<CItem*>* queue, std::atomic<ULONGLONG>* hashedBytesOut = nullptr);
     void EnqueueHashLocked(CItem* item, size_t level, ULONGLONG size);
     int RunHeavyHashing(std::vector<HeavyEntry>& heavy, int stopReason);
     CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled, bool cached = false);
@@ -157,6 +165,10 @@ private:
     std::atomic<bool> m_heavySuspended = false;
     std::atomic<bool> m_heavyCancelled = false;
     std::atomic<size_t> m_heavyRemaining = 0;
+    std::atomic<size_t> m_heavyFilesDone = 0;
+    std::atomic<size_t> m_heavyFilesTotal = 0;
+    std::atomic<ULONGLONG> m_heavyBytesDone = 0;
+    std::atomic<ULONGLONG> m_heavyBytesTotal = 0;
     int m_heavyStopReason = 0;
 
     std::unordered_set<ULONGLONG> m_seenLargeSizes;

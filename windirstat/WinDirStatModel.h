@@ -65,6 +65,76 @@ enum MODEL_CHANGE : std::uint8_t
     MODEL_CHANGE_SIZE_MODE            // Options: Size mode (logical vs physical) changed
 };
 
+enum class ScanPhase : uint8_t
+{
+    Idle,
+    ReadingMft,
+    Scanning,
+    HashingDuplicates,
+    Finalizing,
+};
+
+struct DriveTelemetry
+{
+    const CItem* root = nullptr;
+    std::wstring volumePath; // Non-empty for pre-classified NTFS queues (\\?\Volume{...})
+    std::atomic<bool> isNtfs{ false };
+    std::atomic<bool> mftRegistered{ false };
+    std::atomic<bool> mftDone{ false };
+    std::atomic<bool> mftFallback{ false };
+    std::atomic<ULONGLONG> plannedMftBytes{ 0 };
+    std::atomic<ULONGLONG> readMftBytes{ 0 };
+    std::atomic<ULONGLONG> skippedMftBytes{ 0 };
+    std::atomic<ULONGLONG> totalPartitions{ 0 };
+    std::atomic<ULONGLONG> mergedPartitions{ 0 };
+    std::atomic<ULONGLONG> ntfsEntriesTotal{ 0 };
+    std::atomic<ULONGLONG> ntfsEntriesProcessed{ 0 };
+};
+
+struct ScanProgressTelemetry
+{
+    std::atomic<ScanPhase> phase{ ScanPhase::Idle };
+    std::atomic<uint32_t> mftPendingDrives{ 0 };
+    std::atomic<uint32_t> mftUnregisteredDrives{ 0 };
+    std::atomic<bool> heavyLaneEnabled{ false };
+    std::atomic<uint8_t> finalizingStep{ 0 };
+    std::vector<std::unique_ptr<DriveTelemetry>> drives; // Immutable once workers start
+
+    void Reset() noexcept
+    {
+        phase.store(ScanPhase::Idle, std::memory_order_release);
+        mftPendingDrives.store(0, std::memory_order_release);
+        mftUnregisteredDrives.store(0, std::memory_order_release);
+        heavyLaneEnabled.store(false, std::memory_order_relaxed);
+        finalizingStep.store(0, std::memory_order_relaxed);
+        drives.clear();
+    }
+
+    DriveTelemetry* FindByVolume(const std::wstring_view path) const noexcept
+    {
+        if (path.empty()) return nullptr;
+        for (const auto& drive : drives)
+            if (drive->volumePath == path) return drive.get();
+        return nullptr;
+    }
+
+    void MarkMftRegistered(DriveTelemetry& drive) noexcept
+    {
+        if (!drive.mftRegistered.exchange(true, std::memory_order_acq_rel))
+            mftUnregisteredDrives.fetch_sub(1, std::memory_order_acq_rel);
+    }
+
+    void FinishMft(DriveTelemetry& drive, const bool loaded) noexcept
+    {
+        MarkMftRegistered(drive);
+        if (!drive.mftDone.exchange(true, std::memory_order_acq_rel))
+        {
+            drive.mftFallback.store(!loaded, std::memory_order_relaxed);
+            mftPendingDrives.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+};
+
 //
 // CWinDirStatModel. The application model.
 // Owner of the root item and various other data (see data members).
@@ -98,6 +168,9 @@ public:
     bool IsRootDone() const;
     bool IsScanRunning() const;
     bool IsScanSettled() const;
+    ScanProgressTelemetry& GetScanProgress() noexcept { return m_scanProgress; }
+    const ScanProgressTelemetry& GetScanProgress() const noexcept { return m_scanProgress; }
+    void SetScanPhase(const ScanPhase phase) noexcept { m_scanProgress.phase.store(phase, std::memory_order_release); }
     void RunPendingHeapCleanup();
     CItem* GetRootItem() const { return m_rootItem; }
     CItem* GetZoomItem() const { return m_zoomItem; }
@@ -195,6 +268,7 @@ private:
     std::vector<CItem*> m_reselectChildStack; // Stack for the "Re-select Child"-Feature
 
     std::unordered_map<std::wstring, BlockingQueue<CItem*>> m_queues; // The scanning and thread queue
+    ScanProgressTelemetry m_scanProgress;
     std::atomic_bool m_heapMinPending = false;
     std::future<void> m_heapMinTask; // Heap cleanup that does not extend scan state
     std::jthread m_thread; // Wrapper thread so we do not occupy the UI thread

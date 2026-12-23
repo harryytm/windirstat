@@ -1101,6 +1101,7 @@ void CWinDirStatModel::StopScanningEngine(StopReason stopReason)
         m_thread = {};
         m_queues.clear();
     }
+    m_scanProgress.Reset();
 
     // Resume the shared clock if a scan is stopped or replaced while suspended.
     CItem::ResumeScanClock();
@@ -1209,8 +1210,11 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
         if (item->IsDone()) doneItems.insert(item);
 
     // Paint scan feedback before pruning results and keep it visible through final sorting.
+    m_scanProgress.Reset();
     if (!items.empty())
     {
+        m_scanProgress.heavyLaneEnabled.store(COptions::ScanForDuplicates && !COptions::SampleLargeFiles, std::memory_order_relaxed);
+        m_scanProgress.phase.store(ScanPhase::Scanning, std::memory_order_release);
         GetRootItem()->UpwardSetUndone();
         CMainFrame::Get()->UpdateProgress();
         CMainFrame::Get()->RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
@@ -1477,6 +1481,9 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
     InvalidateSelectionCache();
 
     std::unordered_map<const CItem*, FinderBasicContext> folderContexts;
+    std::unordered_set<std::wstring> registeredNtfsVolumes;
+    std::unordered_set<const CItem*> registeredDriveRoots;
+    uint32_t ntfsPendingCount = 0;
 
     // Publish every queue before the coordinator starts so Stop and Suspend see a stable collection.
     for (const auto & item : items)
@@ -1498,11 +1505,35 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
         // Share a bounded worker pool for folder roots while keeping volume metadata separate.
         const CItem* volumeRoot = item->GetVolumeRoot();
         std::wstring queueKey = FinderNtfsContext::GetQueueKey(item);
+        const bool isNtfsQueue = queueKey.starts_with(L"\\\\?\\Volume{");
+        const bool ownsNtfsLoad = isNtfsQueue && registeredNtfsVolumes.insert(queueKey).second;
+        if (ownsNtfsLoad || (!isNtfsQueue && registeredDriveRoots.insert(volumeRoot).second))
+        {
+            if (ownsNtfsLoad) registeredDriveRoots.insert(volumeRoot);
+            auto drive = std::make_unique<DriveTelemetry>();
+            drive->root = volumeRoot;
+            if (ownsNtfsLoad)
+            {
+                drive->volumePath = queueKey;
+                drive->isNtfs.store(true, std::memory_order_relaxed);
+                ++ntfsPendingCount;
+            }
+            m_scanProgress.drives.push_back(std::move(drive));
+        }
+
         const bool basicFolder = queueKey.empty() && volumeRoot->IsTypeOrFlag(IT_DIRECTORY) &&
             volumeRoot->SupportsFilesystemApis() && !volumeRoot->IsTypeOrFlag(ITF_WSL);
         if (basicFolder) folderContexts.try_emplace(volumeRoot, volumeRoot);
         else if (queueKey.empty()) queueKey = volumeRoot->GetPath();
         m_queues[queueKey].Push(item);
+    }
+
+    m_scanProgress.mftPendingDrives.store(ntfsPendingCount, std::memory_order_release);
+    m_scanProgress.mftUnregisteredDrives.store(ntfsPendingCount, std::memory_order_release);
+    if (ntfsPendingCount > 0)
+    {
+        m_scanProgress.phase.store(ScanPhase::ReadingMft, std::memory_order_release);
+        CMainFrame::Get()->UpdateProgress();
     }
 
     // Discover WSL disks and start the workers off the UI thread.
@@ -1611,6 +1642,14 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
             return;
         }
 
+        // Paint Finalizing before hardlink adjustment and ScanItemsFinalize mark root done.
+        if (!items.empty())
+        {
+            m_scanProgress.finalizingStep.store(0, std::memory_order_relaxed);
+            SetScanPhase(ScanPhase::Finalizing);
+            CMainFrame::Get()->InvokeInMessageThread([] { CMainFrame::Get()->UpdateProgress(); });
+        }
+
         // Recalculate each refreshed folder after workers have supplied the final child timestamps.
         for (CItem* parent : recalcParents) parent->UpwardRecalcLastChange(folderContexts);
 
@@ -1674,9 +1713,11 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
         // Using GetProgressRange() (GetFreeDiskSpace) here would still be a mismatch.
         {
             const ULONGLONG correctedRange = GetRootItem()->GetProgressPos();
+            m_scanProgress.finalizingStep.store(2, std::memory_order_relaxed);
             CMainFrame::Get()->InvokeInMessageThread([correctedRange]
             {
                 CMainFrame::Get()->UpdateProgressRange(correctedRange);
+                CMainFrame::Get()->UpdateProgress();
             });
         }
 
@@ -1707,6 +1748,8 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
 
         // Sorting and other finalization tasks
         CItem::ScanItemsFinalize(GetRootItem());
+        m_scanProgress.finalizingStep.store(4, std::memory_order_relaxed);
+        CMainFrame::Get()->InvokeInMessageThread([] { CMainFrame::Get()->UpdateProgress(); });
         if (spinner) spinner->Stop(CDirStatApp::Get()->IsStdout());
 
         // Export partial results too, but return failure for an incomplete scan.
@@ -1720,8 +1763,10 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
 
         // Prepare extension colors only when the scan will be displayed.
         Get()->RebuildExtensionData();
+        m_scanProgress.finalizingStep.store(5, std::memory_order_relaxed);
         CMainFrame::Get()->InvokeInMessageThread([adjustedWsl]
         {
+            CMainFrame::Get()->UpdateProgress();
             // WSL moves the allocation between links. Pending groups will read the settled sizes when published.
             if (adjustedWsl && COptions::ScanForDuplicates)
             {

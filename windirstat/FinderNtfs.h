@@ -9,6 +9,8 @@
 #include "pch.h"
 #include "Finder.h"
 
+struct DriveTelemetry;
+
 class FinderNtfsContext final
 {
     friend class FinderNtfs;
@@ -62,10 +64,12 @@ class FinderNtfsContext final
     ULONGLONG m_indexAllocationBytes = 0;
     ULONGLONG m_residentFiles = 0;
     ULONGLONG m_residentBytes = 0;
+    DriveTelemetry* m_telemetry = nullptr;
     std::once_flag m_loadOnce;
     std::atomic<bool> m_isLoaded = false;
 
-    bool LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>* queue);
+    bool LoadVolume(const CItem* driveitem, ULONGLONG rootIndex, BlockingQueue<CItem*>* queue);
+    ULONGLONG CountSubtreeEntries(ULONGLONG fileReference) const;
 
     std::wstring_view GetName(const FileRecordName& rec) const noexcept
     {
@@ -75,9 +79,12 @@ class FinderNtfsContext final
 public:
 
     explicit FinderNtfsContext(std::wstring volumePath = {}) : m_volumePath(std::move(volumePath)) {}
+    ~FinderNtfsContext();
     static std::wstring GetQueueKey(const CItem* item);
     bool LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue);
     bool IsLoaded() const noexcept { return m_isLoaded.load(std::memory_order_acquire); }
+    void AddProcessedEntries(ULONGLONG count) const noexcept;
+    void SkipSubtree(ULONGLONG fileReference) const;
 
     static constexpr ULONGLONG NtfsRecordMask = (1ull << 48) - 1;
     static constexpr ULONGLONG NtfsNodeRoot = 5;
@@ -96,11 +103,15 @@ class FinderNtfs final : public Finder
 
     std::wstring m_base;
     ULONGLONG m_index = 0;
+    ULONGLONG m_pendingProcessed = 0;
     ScanResult m_result{ ScanOutcome::Complete, {} };
+
+    void FlushProcessed() noexcept;
 
 public:
 
     explicit FinderNtfs(FinderNtfsContext* master) : m_master(master) {}
+    ~FinderNtfs() override { FlushProcessed(); }
 
     bool FindNext() override;
     bool FindFile(const CItem* item) override;
