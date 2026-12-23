@@ -279,6 +279,14 @@ void CWinDirStatModel::OnGroupItemTypes(const UINT commandId)
         tree->SortItems();
         tree->Invalidate();
     }
+    if (commandId == ID_GROUPFOLDERSBEFOREFILES)
+    {
+        if (auto* dupes = CFileDupeControl::Get(); dupes != nullptr && dupes->IsGroupByFolder())
+        {
+            dupes->SortItems();
+            dupes->Invalidate();
+        }
+    }
 }
 
 void CWinDirStatModel::OnUpdateGroupItemTypes(CCmdUI* pCmdUI)

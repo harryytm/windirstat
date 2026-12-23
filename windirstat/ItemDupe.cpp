@@ -29,11 +29,7 @@ std::wstring CItemDupe::GetText(const int subitem) const
     }
 
     if (m_kind == NodeKind::FolderFile)
-    {
-        if (subitem == COL_ITEMDUP_NAME) return m_item->GetText(COL_NAME);
-        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
-        return GetLinkedText(subitem, columns);
-    }
+        return subitem == COL_ITEMDUP_NAME ? m_item->GetText(COL_NAME) : GetLinkedText(subitem, columns);
 
     if (m_kind == NodeKind::Folder)
     {
@@ -63,6 +59,8 @@ int CItemDupe::CompareSibling(const CTreeListItem* tlib, const int subitem) cons
     const auto* other = static_cast<const CItemDupe*>(tlib);
     if (m_kind == NodeKind::Folder || m_kind == NodeKind::FolderFile)
     {
+        if (COptions::GroupFoldersBeforeFiles && IsFolderNode() != other->IsFolderNode())
+            return IsFolderNode() ? -2 : 2;
         if (subitem == COL_ITEMDUP_NAME) return m_item->CompareSibling(other->m_item, COL_NAME);
         if (subitem == COL_ITEMDUP_ITEMS) return usignum(IsFolderNode() ? m_dupFiles : 1ul, other->IsFolderNode() ? other->m_dupFiles : 1ul);
         if (subitem == COL_ITEMDUP_SIZE_PHYSICAL)
