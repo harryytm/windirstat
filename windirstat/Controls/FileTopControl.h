@@ -24,6 +24,7 @@ public:
     void AfterDeleteAllItems() override;
 
 protected:
+    int GetHardlinkSubitem() const override { return COL_ITEMTOP_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return COL_ITEMTOP_SIZE_LOGICAL; }
 
     // Sort largest first, using item identity to keep equal-size candidates stable across cache updates.

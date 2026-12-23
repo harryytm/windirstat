@@ -45,6 +45,7 @@ public:
     void AfterDeleteAllItems() override;
 
 protected:
+    int GetHardlinkSubitem() const override { return COL_ITEMSEARCH_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return COL_ITEMSEARCH_SIZE_LOGICAL; }
 
     inline static CFileSearchControl* m_singleton = nullptr;
