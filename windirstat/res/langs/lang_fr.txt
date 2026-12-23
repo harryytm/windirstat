@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Plat
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=Contraste &élevé
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astel
 IDS_MENU_GRAPH_PRESETS=&Préréglages de couleurs
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=Regrouper les fichiers en double par dossier
 IDS_MENU_GROUP_TYPES=Regrouper les t&ypes non enregistrés
 IDS_MENU_GROUPDRIVESTATSFIRST=&Grouper les statistiques du lecteur en premier
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&Grouper les dossiers avant les fichiers

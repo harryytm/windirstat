@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Płaskie
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Wysoki kontrast
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astelowe
 IDS_MENU_GRAPH_PRESETS=&Ustawienia kolorów
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=Grupuj powielone pliki według folderu
 IDS_MENU_GROUP_TYPES=Gr&upuj niezarejestrowane typy
 IDS_MENU_GROUPDRIVESTATSFIRST=&Grupuj statystyki napędów najpierw
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&Grupuj foldery przed plikami

@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&مسطح
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&تباين عالٍ
 IDS_MENU_GRAPH_PRESET_PASTEL=&باستيل
 IDS_MENU_GRAPH_PRESETS=&إعدادات الألوان المسبقة
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=تجميع الملفات المكررة حسب المجلد
 IDS_MENU_GROUP_TYPES=ت&جميع الأنواع غير المسجلة
 IDS_MENU_GROUPDRIVESTATSFIRST=تجميع إحصاءات ال&محرك أولاً
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&تجميع المجلدات قبل الملفات

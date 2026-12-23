@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Плаский
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Висока контрастність
 IDS_MENU_GRAPH_PRESET_PASTEL=П&астельний
 IDS_MENU_GRAPH_PRESETS=&Колірні налаштування
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=Групувати дублікати за теками
 IDS_MENU_GROUP_TYPES=Групува&ти незареєстровані типи
 IDS_MENU_GROUPDRIVESTATSFIRST=&Групувати статистику дисків першою
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&Групувати папки перед файлами

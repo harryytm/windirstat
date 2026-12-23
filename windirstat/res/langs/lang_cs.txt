@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Plochá
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Vysoký kontrast
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astelová
 IDS_MENU_GRAPH_PRESETS=&Barevné předvolby
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=Seskupit duplicitní soubory podle složky
 IDS_MENU_GROUP_TYPES=S&eskupit neregistrované typy
 IDS_MENU_GROUPDRIVESTATSFIRST=&Seskupit statistiky disků jako první
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&Seskupovat složky před soubory

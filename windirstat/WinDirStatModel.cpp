@@ -302,6 +302,7 @@ bool CWinDirStatModel::CanRunUserDefinedCleanup(const size_t index)
     // Positional menu commands bypass the frame's accelerator and deletion checks.
     if (IsDeleting() || !IsScanSettled() || index >= COptions::UserDefinedCleanups.size() ||
         !(FileTreeHasFocus() || DupeListHasFocus() || TopListHasFocus())) return false;
+    if (DupeListHasFocus() && CFileDupeControl::Get()->HasPartiallyDuplicatedFolderSelection()) return false;
 
     const auto& cleanup = COptions::UserDefinedCleanups[index];
     const auto items = GetSelectedItemsView();

@@ -189,6 +189,7 @@ protected:
     void OnUpdateViewAbsolutePercentages(CCmdUI* pCmdUI);
     void OnUpdateViewShowFileTypes(CCmdUI* pCmdUI) const;
     void OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const;
+    void OnUpdateViewGroupDuplicatesByFolder(CCmdUI* pCmdUI) const;
     void OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const;
     void OnViewShowVisualization();
     void OnViewTreeMapStyle(UINT commandId);
@@ -205,6 +206,7 @@ protected:
     void OnViewAbsolutePercentages() const;
     void OnViewShowFileTypes();
     void OnViewFileTypesOption(UINT commandId) const;
+    void OnViewGroupDuplicatesByFolder() const;
     void OnViewTreeMapOverlay(UINT commandId) const;
     void OnUpdateViewTreeMapOverlay(CCmdUI* pCmdUI) const;
     void OnViewAllFiles() const { GetFileTabbedView()->SetActiveTab(FileTab::Tree); }
@@ -251,7 +253,8 @@ public:
     void UpdateFrameTitleForScan(std::wstring_view scanName = {});
     void UpdateAllPanes(CWnd* sender, MODEL_CHANGE change, CItem* item) const;
     void RebuildToolBar(bool rebuildButtons = true);
-    void SetWatcherToolBarButtons(bool visible, bool updateLayout = true);
+    void SetWatcherToolBarButtons(const bool visible, const bool updateLayout = true) { SetToolBarGroupVisible(ID_WATCHER_LABEL, 6, visible, updateLayout); }
+    void SetDupeToolBarButtons(const bool visible, const bool updateLayout = true) { SetToolBarGroupVisible(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, 2, visible, updateLayout); }
     void RebuildLayout(bool resetPositions = false);
     void UpdateToolBarCommands() { m_wndToolBar.UpdateCommands(*this); }
     bool Create();
@@ -260,6 +263,7 @@ private:
     bool OnCreateClient();
     void UpdateLayout();
     void UpdateToolBarLayout();
+    void SetToolBarGroupVisible(UINT anchorId, int count, bool visible, bool updateLayout);
     void LayoutWatcherFilter();
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     void BuildSplitterLayout();
@@ -299,6 +303,7 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Command<&OnViewShowFileTypes>(ID_VIEW_SHOWFILETYPES),
         Route::Command<&OnViewFileTypesOption>(ID_VIEW_GROUP_TYPES),
         Route::Command<&OnViewFileTypesOption>(ID_VIEW_FILTER_TYPES),
+        Route::Command<&OnViewGroupDuplicatesByFolder>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
         Route::Command<&OnViewShowVisualization>(ID_VIEW_SHOWVISUALIZATION),
         Route::Command<&OnViewTreeMapStyle>(ID_VIEW_TREEMAP_ROWS, ID_VIEW_TREEMAP_MOORE),
         Route::Command<&OnViewGraphPreset>(ID_VIEW_GRAPH_PRESET_CLASSIC, ID_VIEW_GRAPH_PRESET_CUSTOM),
@@ -324,6 +329,7 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Update<&OnUpdateViewShowFileTypes>(ID_VIEW_SHOWFILETYPES),
         Route::Update<&OnUpdateViewFileTypesOption>(ID_VIEW_GROUP_TYPES),
         Route::Update<&OnUpdateViewFileTypesOption>(ID_VIEW_FILTER_TYPES),
+        Route::Update<&OnUpdateViewGroupDuplicatesByFolder>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
         Route::Update<&OnUpdateViewTreeMapSize>(ID_TREEMAP_LOGICAL_SIZE, ID_TREEMAP_PHYSICAL_SIZE),
         Route::Update<&OnUpdateViewAbsolutePercentages>(ID_VIEW_ABSOLUTE_PERCENTAGES),
         Route::Command<&OnViewTreeMapOverlay>(ID_TREEMAP_SHOW_EXTENSIONS, ID_TREEMAP_SHOW_FOLDER_FRAMES),

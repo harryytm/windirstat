@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Plana
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=A&lto contraste
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astel
 IDS_MENU_GRAPH_PRESETS=&Predefinições de cores
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=Agrupar ficheiros duplicados por pasta
 IDS_MENU_GROUP_TYPES=&Agrupar tipos não registrados
 IDS_MENU_GROUPDRIVESTATSFIRST=&Agrupar estatísticas da unidade primeiro
 IDS_MENU_GROUPFOLDERSBEFOREFILES=&Agrupar pastas antes dos arquivos

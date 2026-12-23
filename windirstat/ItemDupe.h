@@ -21,12 +21,18 @@ using ITEMDUPCOLUMNS = enum : std::uint8_t
 
 class CItemDupe final : public CItemWrapperNode<CItemDupe>
 {
+public:
+    enum class NodeKind : std::uint8_t { Root, HashGroup, HashFile, Folder, FolderFile };
+
+private:
     std::wstring m_hashString;
-    bool m_sampled = false;
     mutable std::wstring m_caption;
-    mutable bool m_captionDirty = true;
     ULONGLONG m_sizePhysical = 0;
     ULONGLONG m_sizeLogical = 0;
+    ULONG m_dupFiles = 0;
+    NodeKind m_kind = NodeKind::Root;
+    bool m_sampled = false;
+    mutable bool m_captionDirty = true;
 
 public:
     CItemDupe(const CItemDupe&) = delete;
@@ -35,18 +41,28 @@ public:
     CItemDupe& operator=(CItemDupe&&) = delete;
     CItemDupe() = default;
     CItemDupe(const std::vector<BYTE> & hash, bool sampled = false);
-    CItemDupe(CItem* item) : CItemWrapperNode(item) {}
+    explicit CItemDupe(CItem* item, NodeKind kind = NodeKind::HashFile) : CItemWrapperNode(item), m_kind(kind) {}
 
     // Inherited Overrides
     std::wstring GetText(int subitem) const override;
     int CompareSibling(const CTreeListItem* tlib, int subitem) const override;
     HICON GetIcon() override;
 
+    NodeKind GetKind() const { return m_kind; }
+    bool IsFolderNode() const { return m_kind == NodeKind::Folder; }
+    bool IsFullyDuplicated() const;
     std::wstring_view GetHash() const noexcept { return m_hashString; }
     bool IsSampled() const { return m_sampled; }
     std::wstring GetHashAndExtensions() const;
     const std::vector<CItemDupe*>& GetChildren() const { return m_children; }
     void RecalculatePhysicalSize();
+    void AddFolderStats(ULONGLONG logicalSize, ULONGLONG physicalSize)
+    {
+        ++m_dupFiles;
+        m_sizeLogical += logicalSize;
+        m_sizePhysical += physicalSize;
+    }
+    void AttachFolderChild(CItemDupe* child) { child->SetParent(this); m_children.push_back(child); }
     void AddDupeItemChildren(std::span<CItemDupe* const> children);
     void RemoveDupeItemChildren(const std::unordered_set<const CTreeListItem*>& children);
 };

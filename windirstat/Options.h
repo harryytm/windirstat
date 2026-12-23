@@ -173,6 +173,7 @@ public:
     inline static Setting<bool> PacmanAnimation{ OptionsGeneral, L"PacmanAnimation", true };
     inline static Setting<bool> ScanArchives{ OptionsGeneral, L"ScanArchives", false };
     inline static Setting<bool> ScanForDuplicates{ OptionsDupeTree, L"ScanForDuplicates", false };
+    inline static Setting<bool> GroupDuplicatesByFolder{ OptionsDupeTree, L"GroupDuplicatesByFolder", false };
     inline static Setting<bool> SearchWholePhrase{ OptionsSearch, L"SearchWholePhrase", false };
     inline static Setting<bool> SearchRegex{ OptionsSearch, L"SearchRegex", false };
     inline static Setting<bool> SearchCase{ OptionsSearch, L"SearchCase", false };

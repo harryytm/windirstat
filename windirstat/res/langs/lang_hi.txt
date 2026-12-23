@@ -142,6 +142,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=सपाट(&F)
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=अधिक कंट्रास्ट(&H)
 IDS_MENU_GRAPH_PRESET_PASTEL=हल्के रंग(&P)
 IDS_MENU_GRAPH_PRESETS=रंग प्रीसेट(&C)
+IDS_MENU_GROUP_DUPLICATES_BY_FOLDER=फ़ोल्डर के अनुसार डुप्लिकेट फ़ाइलों को समूह में दिखाएँ
 IDS_MENU_GROUP_TYPES=अपंजीकृत प्रकारों को समूह में दिखाएँ (&D)
 IDS_MENU_GROUPDRIVESTATSFIRST=ड्राइव आँकड़े पहले समूहित करें (&T)
 IDS_MENU_GROUPFOLDERSBEFOREFILES=फ़ाइलों से पहले फ़ोल्डर समूहित करें (&G)

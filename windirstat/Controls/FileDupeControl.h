@@ -13,10 +13,16 @@ class CFileDupeControl final : public CTreeListControl
 {
 public:
     CFileDupeControl();
-    ~CFileDupeControl() override { m_singleton = nullptr; }
+    ~CFileDupeControl() override { delete m_folderRoot; delete m_rootItem; m_singleton = nullptr; }
     bool GetAscendingDefault(int column) override;
     static CFileDupeControl* Get() { return m_singleton; }
     CItemDupe* GetRootItem() const { return m_rootItem; }
+    bool IsGroupByFolder() const { return m_groupByFolder; }
+    void SetGroupByFolder(bool enable);
+    void UpdateNameColumnHeader();
+    void MarkFolderTreeDirty() { m_folderTreeDirty = true; }
+    CItemDupe* GetDuplicateGroup(const CItem* item) const;
+    bool HasPartiallyDuplicatedFolderSelection();
     void ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queue);
     void RemoveItems(std::span<CItem* const> items);
     void SortItems() override;
@@ -51,8 +57,36 @@ private:
 
     CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled);
 
+    struct InodeKey
+    {
+        const CItem* vol = nullptr;
+        ULONGLONG idx = 0;
+        bool operator==(const InodeKey&) const noexcept = default;
+    };
+
+    struct InodeKeyHash
+    {
+        size_t operator()(const InodeKey& k) const noexcept;
+    };
+
+    static InodeKey MakeInodeKey(const CItem* item) noexcept;
+    void DrainPendingAdds();
+    void ClearFolderTree();
+    void AddFilesToFolderTree(std::span<CItem* const> files, bool publishVisible);
+    void RebuildFolderTree();
+    void ExpandNodeQuiet(CItemDupe* node);
+    void DisplayRoot(bool rebuildFolderTree, const std::unordered_set<const CItem*>& expandedFolders, std::span<CItem* const> selectedItems);
+    std::vector<CTreeListItem*> ExpandSelectionTargets(std::span<CItem* const> selectedItems);
+    std::unordered_set<const CItem*> CollectExpandedFolders() const;
+
     inline static CFileDupeControl* m_singleton = nullptr;
     CItemDupe* m_rootItem = nullptr;
+    CItemDupe* m_folderRoot = nullptr;
+    std::unordered_map<CItem*, CItemDupe*> m_folderNodes;
+    std::unordered_map<InodeKey, CItem*, InodeKeyHash> m_folderInodes;
+    std::unordered_map<InodeKey, std::vector<CItem*>, InodeKeyHash> m_folderExtraInodes;
+    bool m_groupByFolder = COptions::GroupDuplicatesByFolder;
+    bool m_folderTreeDirty = true;
     bool m_sampleLargeFiles = COptions::SampleLargeFiles;
     std::atomic<bool> m_showCloudWarningOnThisScan = false;
 

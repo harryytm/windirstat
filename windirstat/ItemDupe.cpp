@@ -7,9 +7,10 @@
 #include "pch.h"
 #include "ItemDupe.h"
 #include "FileDupeControl.h"
+#include "Filtering.h"
 
 CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled) :
-    m_hashString(FormatHex(hash, false)), m_sampled(sampled)
+    m_hashString(FormatHex(hash, false)), m_kind(NodeKind::HashGroup), m_sampled(sampled)
 {
 }
 
@@ -19,12 +20,29 @@ std::wstring CItemDupe::GetText(const int subitem) const
 {
     // Root node
     static std::wstring duplicates = Localization::Lookup(IDS_DUPLICATE_FILES);
-    if (GetParent() == nullptr) return subitem == COL_ITEMDUP_NAME ? duplicates : std::wstring{};
+    if (m_kind == NodeKind::Root) return subitem == COL_ITEMDUP_NAME ? duplicates : std::wstring{};
 
-    if (m_item != nullptr)
+    if (m_kind == NodeKind::HashFile)
     {
         if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
         return GetLinkedText(subitem, columns);
+    }
+
+    if (m_kind == NodeKind::FolderFile)
+    {
+        if (subitem == COL_ITEMDUP_NAME) return m_item->GetText(COL_NAME);
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_item->GetSizeLogical());
+        return GetLinkedText(subitem, columns);
+    }
+
+    if (m_kind == NodeKind::Folder)
+    {
+        if (subitem == COL_ITEMDUP_NAME) return m_item->GetText(COL_NAME);
+        if (subitem == COL_ITEMDUP_ITEMS) return FormatCount(m_dupFiles);
+        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL) return FormatBytes(m_sizePhysical);
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_sizeLogical);
+        if (subitem == COL_ITEMDUP_LAST_CHANGE) return m_item->GetText(COL_LAST_CHANGE);
+        return {};
     }
 
     // Hash groups display the combined sizes and file count.
@@ -38,12 +56,26 @@ std::wstring CItemDupe::GetText(const int subitem) const
 int CItemDupe::CompareSibling(const CTreeListItem* tlib, const int subitem) const
 {
     // Root node
-    if (GetParent() == nullptr) return 0;
+    if (m_kind == NodeKind::Root) return 0;
 
-    if (m_item != nullptr) return CompareLinked(tlib, subitem, columns);
+    if (m_kind == NodeKind::HashFile) return CompareLinked(tlib, subitem, columns);
+
+    const auto* other = static_cast<const CItemDupe*>(tlib);
+    if (m_kind == NodeKind::Folder || m_kind == NodeKind::FolderFile)
+    {
+        if (subitem == COL_ITEMDUP_NAME) return m_item->CompareSibling(other->m_item, COL_NAME);
+        if (subitem == COL_ITEMDUP_ITEMS) return usignum(IsFolderNode() ? m_dupFiles : 1ul, other->IsFolderNode() ? other->m_dupFiles : 1ul);
+        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL)
+            return usignum(IsFolderNode() ? m_sizePhysical : m_item->GetSizePhysicalRaw(),
+                other->IsFolderNode() ? other->m_sizePhysical : other->m_item->GetSizePhysicalRaw());
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL)
+            return usignum(IsFolderNode() ? m_sizeLogical : m_item->GetSizeLogical(),
+                other->IsFolderNode() ? other->m_sizeLogical : other->m_item->GetSizeLogical());
+        if (subitem == COL_ITEMDUP_LAST_CHANGE) return m_item->CompareSibling(other->m_item, COL_LAST_CHANGE);
+        return 0;
+    }
 
     // Hash groups compare their aggregate values. The sort direction expects -1, 0, or 1.
-    const auto* other = static_cast<const CItemDupe*>(tlib);
     if (subitem == COL_ITEMDUP_NAME) return signum(m_hashString.compare(other->m_hashString));
     if (subitem == COL_ITEMDUP_SIZE_PHYSICAL) return usignum(m_sizePhysical, other->m_sizePhysical);
     if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return usignum(m_sizeLogical, other->m_sizeLogical);
@@ -120,6 +152,16 @@ void CItemDupe::RecalculatePhysicalSize()
 {
     m_sizePhysical = 0;
     for (auto* child : m_children) m_sizePhysical += child->GetLinkedItem()->GetSizePhysicalRaw();
+}
+
+bool CItemDupe::IsFullyDuplicated() const
+{
+    // Require a complete, unfiltered subtree so hidden or skipped files are never silently deleted.
+    if (!IsFolderNode() || m_item == nullptr || !m_item->IsDone() || m_item->IsTypeOrFlag(ITF_SCANERROR)) return false;
+    if (CFiltering::IsFilterActive() || COptions::ExcludeHiddenDirectory || COptions::ExcludeHiddenFile ||
+        COptions::ExcludeProtectedDirectory || COptions::ExcludeProtectedFile || COptions::ExcludeDropboxIgnored)
+        return false;
+    return m_item->GetFilesCount() > 0 && m_dupFiles >= m_item->GetFilesCount();
 }
 
 void CItemDupe::RemoveDupeItemChildren(const std::unordered_set<const CTreeListItem*>& children)

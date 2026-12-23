@@ -107,6 +107,7 @@ namespace Icons
     void PaintFileSelect(Graphics& g);
     void PaintFiles(Graphics& g);
     void PaintFolderAppend(Graphics& g);
+    void PaintDupeFolderTree(Graphics& g);
     void PaintFilter(Graphics& g, bool active = false);
     void PaintHelp(Graphics& g);
     void PaintPause(Graphics& g);
