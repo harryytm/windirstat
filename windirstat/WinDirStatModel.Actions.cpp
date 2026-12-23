@@ -1245,6 +1245,7 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
     m_scanProgress.Reset();
     if (!items.empty())
     {
+        m_scanProgress.scanStartTick.store(CItem::GetScanTickCountMs(), std::memory_order_relaxed);
         m_scanProgress.heavyLaneEnabled.store(COptions::ScanForDuplicates, std::memory_order_relaxed);
         m_scanProgress.phase.store(ScanPhase::Scanning, std::memory_order_release);
         GetRootItem()->UpwardSetUndone();
@@ -1546,6 +1547,8 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
             if (ownsNtfsLoad) registeredDriveRoots.insert(volumeRoot);
             auto drive = std::make_unique<DriveTelemetry>();
             drive->root = volumeRoot;
+            drive->label = volumeRoot->IsTypeOrFlag(IT_DRIVE) ? GetDrive(volumeRoot->GetNameView()) : volumeRoot->GetPath();
+            if (drive->label.empty()) drive->label = volumeRoot->GetPath();
             if (ownsNtfsLoad)
             {
                 drive->volumePath = queueKey;

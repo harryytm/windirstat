@@ -762,6 +762,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, const ULONGLONG rootI
         for (const auto& run : dataRuns)
             if (run.lcnStart >= 0) plannedMftBytes += run.clusterCount * volumeInfo.BytesPerCluster;
         scope.drive->plannedMftBytes.store(plannedMftBytes, std::memory_order_relaxed);
+        scope.drive->mftStartTick.store(CItem::GetScanTickCountMs(), std::memory_order_relaxed);
         scope.telemetry->MarkMftRegistered(*scope.drive);
     }
 

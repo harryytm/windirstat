@@ -151,6 +151,10 @@ public:
     int m_watcherAutoScrollOnImage = -1;
     int m_watcherAutoScrollOffImage = -1;
     CWdsProgressCtrl m_progress;  // Progress control. Is Create()ed and Destroy()ed again every time.
+    CToolTipCtrl m_progressToolTip;
+    std::wstring m_progressToolTipText;
+    bool m_progressToolTipActive = false;
+    ScanPhase m_lastDisplayPhase = ScanPhase::Idle;
     int m_unifiedHighWaterPercent = 0;
     CPacmanControl m_pacman;      // Custom child control for Pacman
     LOGICAL_FOCUS m_logicalFocus = LF_NONE; // Which view has the logical focus
@@ -268,6 +272,8 @@ private:
     void UpdateLayout();
     void UpdateToolBarLayout();
     void LayoutWatcherFilter();
+    std::wstring FormatProgressToolTip() const;
+    void OnProgressToolTipGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     void BuildSplitterLayout();
 };
@@ -385,6 +391,7 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Update<&OnUpdateToolsTab>(ID_TOOLS_STORAGE_ANALYTICS),
         Route::Command<&OnToolsHashCache>(ID_TOOLS_HASH_CACHE_ENABLE, ID_TOOLS_HASH_CACHE_MONITOR),
         Route::Update<&OnUpdateToolsHashCache>(ID_TOOLS_HASH_CACHE_ENABLE, ID_TOOLS_HASH_CACHE_MONITOR),
+        Route::Notify<&OnProgressToolTipGetDispInfo>(TTN_GETDISPINFOW, 0, ReflectedId - 1),
         Route::Command<&OnViewWindowLayout>(ID_VIEW_WINDOW_LAYOUT),
     };
     return entries;
