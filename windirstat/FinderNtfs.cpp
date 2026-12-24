@@ -97,6 +97,28 @@ using ATTRIBUTE_RECORD = struct ATTRIBUTE_RECORD
         return Flags & 0x8000;
     }
 
+    ULONG BoundedLength(const ATTRIBUTE_RECORD* endAttribute) const noexcept
+    {
+        const auto maxLen = static_cast<ULONG>(reinterpret_cast<const UCHAR*>(endAttribute) -
+            reinterpret_cast<const UCHAR*>(this));
+        return std::min(RecordLength, maxLen);
+    }
+
+    std::wstring_view NameView(const ATTRIBUTE_RECORD* endAttribute) const noexcept
+    {
+        if (NameLength == 0 || NameOffset + NameLength * sizeof(WCHAR) > BoundedLength(endAttribute)) return {};
+        return { reinterpret_cast<const WCHAR*>(reinterpret_cast<const UCHAR*>(this) + NameOffset), NameLength };
+    }
+
+    ULONGLONG NonResidentPhysicalSize(const ATTRIBUTE_RECORD* endAttribute) const noexcept
+    {
+        const ULONG limit = BoundedLength(endAttribute);
+        if (limit < offsetof(ATTRIBUTE_RECORD, Form.Nonresident.Compressed)) return 0;
+        return (IsCompressed() || IsSparse()) && Form.Nonresident.CompressionSize > 0 &&
+            limit >= sizeof(ATTRIBUTE_RECORD) ?
+            Form.Nonresident.Compressed : Form.Nonresident.AllocatedLength;
+    }
+
     ATTRIBUTE_RECORD* next() const noexcept
     {
         return ByteOffset<ATTRIBUTE_RECORD>(const_cast<ATTRIBUTE_RECORD*>(this), RecordLength);
@@ -110,6 +132,38 @@ using ATTRIBUTE_RECORD = struct ATTRIBUTE_RECORD
         };
     }
 };
+
+static ULONGLONG SumAllocatedDataRunBytes(const ATTRIBUTE_RECORD* attr, const ATTRIBUTE_RECORD* endAttribute,
+    const ULONG bytesPerCluster) noexcept
+{
+    const ULONG limit = attr->BoundedLength(endAttribute);
+    if (bytesPerCluster == 0 || limit < offsetof(ATTRIBUTE_RECORD, Form.Nonresident.Compressed)) return 0;
+    const ULONG offset = attr->Form.Nonresident.DataRunOffset;
+    if (offset < offsetof(ATTRIBUTE_RECORD, Form.Nonresident.Compressed) || offset >= limit) return 0;
+    const auto* const base = reinterpret_cast<const UCHAR*>(attr);
+
+    const auto* p = base + offset;
+    const auto* const end = base + limit;
+    const ULONGLONG maxClusters = std::numeric_limits<ULONGLONG>::max() / bytesPerCluster;
+    ULONGLONG clusters = 0;
+    while (p < end && *p != 0)
+    {
+        const UCHAR lenBytes = *p & 0x0F;
+        const UCHAR offBytes = *p >> 4;
+        ++p;
+        if (lenBytes == 0 || lenBytes > sizeof(ULONGLONG) || offBytes > sizeof(ULONGLONG) ||
+            static_cast<size_t>(end - p) < static_cast<size_t>(lenBytes) + offBytes) break;
+        if (offBytes != 0)
+        {
+            ULONGLONG count = 0;
+            for (UCHAR i = 0; i < lenBytes; ++i) count |= static_cast<ULONGLONG>(p[i]) << (i * 8);
+            if (count >= maxClusters - clusters) return std::numeric_limits<ULONGLONG>::max();
+            clusters += count;
+        }
+        p += lenBytes + offBytes;
+    }
+    return clusters * bytesPerCluster;
+}
 
 using FILE_NAME = struct FILE_NAME
 {
@@ -462,18 +516,30 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                     else if (curAttribute->TypeCode == AttributeData)
                     {
                         // Named data streams
-                        if (const WCHAR* streamName = ByteOffset<WCHAR>(curAttribute, curAttribute->NameOffset); curAttribute->NameLength > 0)
+                        if (curAttribute->NameLength > 0)
                         {
-                            const std::wstring_view name(streamName, curAttribute->NameLength);
+                            const std::wstring_view name = curAttribute->NameView(endAttribute);
+                            if (name.empty()) continue;
 
                             // WofCompressedData: correct physical size for WOF-compressed files
-                            if (name == L"WofCompressedData" &&
-                                (!curAttribute->IsNonResident() || curAttribute->Form.Nonresident.LowestVcn == 0))
+                            if (name == L"WofCompressedData")
                             {
-                                baseRecord.PhysicalSize = curAttribute->IsNonResident() ?
-                                    curAttribute->Form.Nonresident.AllocatedLength :
-                                    (curAttribute->Form.Resident.ValueLength + 7) & ~7;
-                                baseRecord.HasWofData = true;
+                                if (!curAttribute->IsNonResident() || curAttribute->Form.Nonresident.LowestVcn == 0)
+                                {
+                                    baseRecord.PhysicalSize = curAttribute->IsNonResident() ?
+                                        curAttribute->Form.Nonresident.AllocatedLength :
+                                        (curAttribute->Form.Resident.ValueLength + 7) & ~7;
+                                    baseRecord.HasWofData = true;
+                                }
+                                continue;
+                            }
+
+                            // $BadClus:$Bad spans the full volume via sparse data runs without setting the sparse flag.
+                            if (baseRecordIndex == NtfsNodeBadClus && name == L"$Bad")
+                            {
+                                if (curAttribute->IsNonResident())
+                                    baseRecord.NamedPhysicalSize += SumAllocatedDataRunBytes(curAttribute, endAttribute, volumeInfo.BytesPerCluster);
+                                continue;
                             }
 
                             // Dropbox (and compatible tools) set this stream to mark items as ignored
@@ -482,6 +548,11 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                             {
                                 baseRecord.HasIgnoredStream = (curAttribute->IsNonResident() ?
                                     curAttribute->Form.Nonresident.FileSize : curAttribute->Form.Resident.ValueLength) != 0;
+                            }
+
+                            if (curAttribute->IsNonResident() && curAttribute->Form.Nonresident.LowestVcn == 0)
+                            {
+                                baseRecord.NamedPhysicalSize += curAttribute->NonResidentPhysicalSize(endAttribute);
                             }
 
                             continue;
@@ -494,9 +565,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Nonresident.FileSize;
 
-                            if (const ULONGLONG physSize = (curAttribute->IsCompressed() || curAttribute->IsSparse()) ?
-                                curAttribute->Form.Nonresident.Compressed :
-                                    curAttribute->Form.Nonresident.AllocatedLength;
+                            if (const ULONGLONG physSize = curAttribute->NonResidentPhysicalSize(endAttribute);
                                 !baseRecord.HasWofData && physSize > 0)
                             {
                                 baseRecord.PhysicalSize = physSize;
@@ -580,6 +649,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
             if (record.HasData) merged.LogicalSize = record.LogicalSize;
             if (record.HasWofData || !merged.HasWofData && record.HasData)
                 merged.PhysicalSize = record.PhysicalSize;
+            merged.NamedPhysicalSize += record.NamedPhysicalSize;
             merged.Attributes |= record.Attributes;
             if (record.ReparsePointTag != 0) merged.ReparsePointTag = record.ReparsePointTag;
             merged.HasIgnoredStream |= record.HasIgnoredStream;
