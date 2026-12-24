@@ -411,7 +411,11 @@ void CItem::RemoveAllChildren() const
     });
 
     auto& folderInfo = *GetFolderInfo();
-    if (folderInfo.m_volumeInfo) folderInfo.m_volumeInfo->hiddenMetadata.clear();
+    if (folderInfo.m_volumeInfo)
+    {
+        folderInfo.m_volumeInfo->hiddenMetadata.clear();
+        folderInfo.m_volumeInfo->reservedBytes = 0;
+    }
 
     auto& children = folderInfo.m_children;
     for (auto* child : children) delete child;

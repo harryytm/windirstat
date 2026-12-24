@@ -221,6 +221,7 @@ public:
         L"GraphViewZoomAnimationLength", 280, 1, 2000 };
     inline static Setting<int> ToolBarSizePercent{ OptionsGeneral, L"ToolBarSizePercent", 0, 0, 200 };
     inline static Setting<bool> ShowVisualization{ OptionsTreeMap, L"ShowVisualization", true };
+    inline static Setting<bool> ShowReservedSpace{ OptionsGeneral, L"ShowReservedSpace", false };
     inline static Setting<bool> ShowUnknown{ OptionsGeneral, L"ShowUnknown", false };
     inline static Setting<bool> UseMultiSelect{ OptionsGeneral, L"UseMultiSelect", false };
     inline static Setting<bool> SkipDupeDetectionCloudLinks{ OptionsGeneral,

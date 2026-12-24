@@ -313,6 +313,12 @@ public:
     int TmiGetChildCount() const noexcept;
     ULONGLONG TmiGetSize() const noexcept;
 
+    enum SpaceSubtype : ULONGLONG
+    {
+        SPACE_UNKNOWN = 0,
+        SPACE_RESERVED = 1,
+    };
+
     // Drive/Volume Specific
     bool IsRootItem() const noexcept { return IsTypeOrFlag(ITF_ROOTITEM); }
     bool SupportsSpaceItems() const noexcept;
@@ -323,8 +329,9 @@ public:
     ULONGLONG GetProgressPos() const;
     static int GetSizeProportionWidth() { return 105; }
     CItem* FindRecyclerItem() const;
-    void CreateSpaceItem(ITEMTYPE type);
-    CItem* FindChildByType(ITEMTYPE type) const;
+    void CreateSpaceItem(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN);
+    CItem* FindChildByType(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN) const;
+    void SetSpaceBytes(SpaceSubtype subtype, ULONGLONG bytes);
     void UpdateSpaceItems(bool updateUnknown = false);
     void RemoveSpaceItem(CItem* child);
     bool SetMetadataVisible(bool visible);
@@ -459,6 +466,7 @@ private:
             std::unique_ptr<wchar_t[]> name;
             ULONGLONG totalBytes = 0;
             ULONGLONG freeBytes = 0;
+            ULONGLONG reservedBytes = 0;
             std::vector<std::unique_ptr<CItem>> hiddenMetadata;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;
@@ -473,6 +481,14 @@ private:
     CHILDINFO* GetFolderInfo() const noexcept
     {
         return IsLeaf() ? nullptr : reinterpret_cast<CHILDINFO*>(const_cast<CItem*>(this) + 1);
+    }
+
+    CHILDINFO::VolumeInfo* EnsureVolumeInfo() const
+    {
+        if (IsLeaf()) return nullptr;
+        auto& info = GetFolderInfo()->m_volumeInfo;
+        if (!info) info = std::make_unique<CHILDINFO::VolumeInfo>();
+        return info.get();
     }
 
     std::atomic<ULONGLONG> m_sizePhysical = 0; // Total physical size of self or subtree

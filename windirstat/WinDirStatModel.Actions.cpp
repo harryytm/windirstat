@@ -189,6 +189,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_TREEMAP_ZOOMOUT,         { true,  true,  false, LF_FILETREE, ITF_ANY, canZoomOut } },
         { ID_VIEW_SHOWFREESPACE,      { true,  true,  false, LF_NONE,     ITF_ANY } },
         { ID_VIEW_SHOWUNKNOWN,        { true,  true,  false, LF_NONE,     ITF_ANY } },
+        { ID_VIEW_SHOWRESERVED,       { true,  true,  false, LF_NONE,     ITF_ANY } },
         { ID_VIEW_SHOWMETADATA,       { true,  true,  false, LF_NONE,     ITF_ANY } }
     };
 
@@ -458,18 +459,22 @@ void CWinDirStatModel::OnUpdateViewSpaceItem(CCmdUI* pCmdUI)
 {
     OnUpdateCentralHandler(pCmdUI);
     pCmdUI->SetCheck(pCmdUI->m_nID == ID_VIEW_SHOWFREESPACE ? COptions::ShowFreeSpace :
+        pCmdUI->m_nID == ID_VIEW_SHOWRESERVED ? COptions::ShowReservedSpace :
         pCmdUI->m_nID == ID_VIEW_SHOWUNKNOWN ? COptions::ShowUnknown : COptions::ShowFilesystemMetadata);
 }
 
 void CWinDirStatModel::OnViewSpaceItem(const UINT commandId)
 {
     const bool freeSpace = commandId == ID_VIEW_SHOWFREESPACE;
-    auto& visible = freeSpace ? COptions::ShowFreeSpace : COptions::ShowUnknown;
+    const bool reserved = commandId == ID_VIEW_SHOWRESERVED;
+    auto& visible = freeSpace ? COptions::ShowFreeSpace :
+        reserved ? COptions::ShowReservedSpace : COptions::ShowUnknown;
     const ITEMTYPE type = freeSpace ? IT_FREESPACE : IT_UNKNOWN;
+    const CItem::SpaceSubtype subtype = reserved ? CItem::SPACE_RESERVED : CItem::SPACE_UNKNOWN;
     for (CItem* root : GetRootItem()->GetSpaceItems())
     {
-        if (!visible) root->CreateSpaceItem(type);
-        else if (auto child = root->FindChildByType(type))
+        if (!visible) root->CreateSpaceItem(type, subtype);
+        else if (auto child = root->FindChildByType(type, subtype))
         {
             if (GetZoomItem() == child) m_zoomItem = root;
             root->RemoveSpaceItem(child);
@@ -1609,6 +1614,10 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
             if (COptions::ShowUnknown)
             {
                 item->CreateSpaceItem(IT_UNKNOWN);
+            }
+            if (COptions::ShowReservedSpace)
+            {
+                item->CreateSpaceItem(IT_UNKNOWN, CItem::SPACE_RESERVED);
             }
         }
 
