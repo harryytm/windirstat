@@ -527,8 +527,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                                 if (!curAttribute->IsNonResident() || curAttribute->Form.Nonresident.LowestVcn == 0)
                                 {
                                     baseRecord.PhysicalSize = curAttribute->IsNonResident() ?
-                                        curAttribute->Form.Nonresident.AllocatedLength :
-                                        (curAttribute->Form.Resident.ValueLength + 7) & ~7;
+                                        curAttribute->Form.Nonresident.AllocatedLength : 0;
                                     baseRecord.HasWofData = true;
                                 }
                                 continue;
@@ -575,8 +574,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                         {
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Resident.ValueLength;
-                            if (!baseRecord.HasWofData)
-                                baseRecord.PhysicalSize = (curAttribute->Form.Resident.ValueLength + 7) & ~7;
+                            if (!baseRecord.HasWofData) baseRecord.PhysicalSize = 0;
                         }
                     }
                     else if (curAttribute->TypeCode == AttributeReparsePoint)

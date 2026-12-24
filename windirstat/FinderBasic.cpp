@@ -69,6 +69,15 @@ bool FinderBasic::FindNext()
                 {
                     m_context->ClusterSize = sectorsPerCluster * bytesPerSector;
                 }
+
+                if (!m_context->IsRemoteVolume)
+                {
+                    WCHAR fsName[MAX_PATH] = {};
+                    if (GetVolumeInformationByHandleW(m_handle, nullptr, 0, nullptr, nullptr, nullptr, fsName, _countof(fsName)))
+                    {
+                        m_context->IsNtfs = _wcsicmp(fsName, L"NTFS") == 0;
+                    }
+                }
             }
         });
 
@@ -210,6 +219,14 @@ bool FinderBasic::FindNext()
                 m_currentInfo->AllocationSize.LowPart = lowPart;
                 m_currentInfo->AllocationSize.HighPart = static_cast<LONG>(highPart);
             }
+        }
+
+        // Small files stored inside the $MFT record consume no external clusters.
+        if (!m_context->IsRemoteVolume && m_context->IsNtfs && !IsDirectory() &&
+            m_context->ClusterSize >= 1024 && m_currentInfo->AllocationSize.QuadPart > 0 &&
+            static_cast<ULONGLONG>(m_currentInfo->AllocationSize.QuadPart) < m_context->ClusterSize)
+        {
+            m_currentInfo->AllocationSize.QuadPart = 0;
         }
 
         // Query the logical length only when the record reports allocated bytes but no contents.
