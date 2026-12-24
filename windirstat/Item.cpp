@@ -415,7 +415,11 @@ void CItem::RemoveAllChildren() const
     });
 
     auto& folderInfo = *GetFolderInfo();
-    if (folderInfo.m_volumeInfo) folderInfo.m_volumeInfo->hiddenMetadata.clear();
+    if (folderInfo.m_volumeInfo)
+    {
+        folderInfo.m_volumeInfo->hiddenMetadata.clear();
+        folderInfo.m_volumeInfo->reservedBytes = 0;
+    }
 
     auto& children = folderInfo.m_children;
     for (auto* child : children) delete child;
@@ -805,6 +809,7 @@ std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
         case IT_FREESPACE:  return Localization::Lookup(IDS_FREESPACE_ITEM);
         case IT_UNKNOWN:
             if (IsTypeOrFlag(ITF_ARCHIVE)) return Localization::Lookup(IDS_ARCHIVE_OVERHEAD);
+            if (GetIndex() == SPACE_RESERVED) return Localization::Lookup(IDS_RESERVED_ITEM);
             return Localization::Lookup(GetParent() && GetParent()->IsWslRoot() ? IDS_WSL_UNUSED_ITEM : IDS_UNKNOWN_ITEM);
         case IT_HLINKS:     return Localization::Lookup(IDS_HARDLINKS_ITEM);
         default: break;

@@ -273,6 +273,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
             m_nameArenas.clear();
             m_parentToChildMap.clear();
             m_rootReference = 0;
+            m_reservedBytes = 0;
         }
         m_isLoaded.store(loaded, std::memory_order_release);
     });
@@ -287,6 +288,10 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     }
 
     driveitem->SetIndex(*rootIndex == NtfsNodeRoot ? m_rootReference : *rootIndex);
+    if (*rootIndex == NtfsNodeRoot && driveitem->SupportsSpaceItems())
+    {
+        driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
+    }
     return true;
 }
 
@@ -305,6 +310,8 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     ULONG bytesReturned;
     if (!DeviceIoControl(volumeHandle, FSCTL_GET_NTFS_VOLUME_DATA, nullptr, 0, &volumeInfo, sizeof(volumeInfo), &bytesReturned, nullptr) ||
         volumeInfo.BytesPerFileRecordSegment == 0) return false;
+    m_reservedBytes = static_cast<ULONGLONG>(std::max<LONGLONG>(0, volumeInfo.TotalReserved.QuadPart)) *
+        volumeInfo.BytesPerCluster;
 
     // Get MFT retrieval pointers
     const SmartPointer fileHandle(CloseHandle, CreateFile((m_volumePath + L"\\$MFT::$DATA").c_str(), FILE_READ_ATTRIBUTES | SYNCHRONIZE,

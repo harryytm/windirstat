@@ -369,6 +369,7 @@
 #define ID_VIEW_GROUP_DUPLICATES_BY_FOLDER 32985
 #define ID_SEARCH_SELECT_ALL            32986
 #define ID_CLEANUP_SEARCH_EMPTY         32987
+#define ID_VIEW_SHOWRESERVED            32988
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
 #define IDS_FILTER_EXAMPLE_DIRS         57346
@@ -384,7 +385,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        126
-#define _APS_NEXT_COMMAND_VALUE         32988
+#define _APS_NEXT_COMMAND_VALUE         32989
 #define _APS_NEXT_CONTROL_VALUE         1208
 #define _APS_NEXT_SYMED_VALUE           126
 #endif
