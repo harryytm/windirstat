@@ -24,6 +24,7 @@ class FinderNtfsContext final
         bool HasIgnoredStream = false;
         bool HasWofData = false;
         bool HasData = false;
+        bool HasResidentData = false;
         bool HasStandardInfo = false;
         bool IsPresent = false;
     };
@@ -59,6 +60,8 @@ class FinderNtfsContext final
     ULONGLONG m_rootReference = 0;
     ULONGLONG m_reservedBytes = 0;
     ULONGLONG m_indexAllocationBytes = 0;
+    ULONGLONG m_residentFiles = 0;
+    ULONGLONG m_residentBytes = 0;
     std::once_flag m_loadOnce;
     std::atomic<bool> m_isLoaded = false;
 

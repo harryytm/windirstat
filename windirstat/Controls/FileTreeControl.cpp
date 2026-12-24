@@ -187,7 +187,18 @@ CWdsListControl::HoverToolTip CFileTreeControl::GetHoverToolTip(const CPoint poi
         }
     }
 
-    return CWdsListControl::GetHoverToolTip(point);
+    if (HoverToolTip tip = CWdsListControl::GetHoverToolTip(point); !tip.text.empty()) return tip;
+
+    if (const auto [files, bytes] = item->GetMftResidentInfo(); files > 0)
+    {
+        CRect rowRect;
+        if (!GetItemRect(index, rowRect, LVIR_BOUNDS)) return {};
+        CRect visibleRow;
+        if (!visibleRow.Intersect(rowRect, GetClientRect()) || !visibleRow.Contains(point)) return {};
+        return { visibleRow, {}, Localization::Format(IDS_MFT_RESIDENT_TOOLTIPss, FormatCount(files), FormatBytes(bytes)) };
+    }
+
+    return {};
 }
 
 // Ctrl+Left and Ctrl+Right choose the first matching row under the selected row's parent.
