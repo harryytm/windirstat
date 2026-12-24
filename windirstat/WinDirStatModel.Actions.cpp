@@ -437,6 +437,7 @@ void CWinDirStatModel::OnCleanupEmptyRecycleBin() const
     // Refresh the Recycle Bin folders visible in the scan.
     CItem* root = GetRootItem();
     if (root == nullptr) return;
+    root->ClearVolumeSnapshot();
     const auto roots = root->IsTypeOrFlag(IT_MYCOMPUTER) ? std::span(root->GetChildren()) :
         std::span<CItem* const>(&root, 1);
     std::vector<CItem*> refresh;
@@ -445,6 +446,7 @@ void CWinDirStatModel::OnCleanupEmptyRecycleBin() const
         if (CItem* bin = item->FindRecyclerItem()) refresh.push_back(bin);
     }
     if (!refresh.empty()) Get()->StartScanningEngine(std::move(refresh));
+    else if (root->IsTypeOrFlag(IT_MYCOMPUTER) || root->SupportsSpaceItems()) root->UpdateSpaceItems();
 }
 
 static void DisplayWmiError(const HRESULT status)
@@ -471,6 +473,7 @@ void CWinDirStatModel::OnRemoveShadowCopies() const
         status = RemoveWmiInstances(L"Win32_ShadowCopy", pdlg);
     }).ShowModal();
 
+    GetRootItem()->ClearVolumeSnapshot();
     GetRootItem()->UpdateSpaceItems();
     DisplayWmiError(status);
 }
@@ -795,8 +798,11 @@ void CWinDirStatModel::OnDisableHibernateFile()
     DisableHibernate();
 
     // See if there is a hibernate file on any drive to refresh
+    CItem* root = GetRootItem();
+    if (root == nullptr) return;
+    root->ClearVolumeSnapshot();
     std::vector<CItem*> refresh;
-    for (const auto& drive : GetRootItem()->GetDriveItems())
+    for (const auto& drive : root->GetDriveItems())
     {
         for (const auto& child : drive->GetChildren())
         {
@@ -807,6 +813,7 @@ void CWinDirStatModel::OnDisableHibernateFile()
         }
     }
     if (!refresh.empty()) StartScanningEngine(std::move(refresh));
+    else if (root->IsTypeOrFlag(IT_MYCOMPUTER) || root->SupportsSpaceItems()) root->UpdateSpaceItems();
 }
 
 void CWinDirStatModel::OnRemoveRoamingProfiles() const
@@ -836,6 +843,7 @@ void CWinDirStatModel::RemoveLocalProfiles(const std::wstring_view operationId, 
         status = RemoveWmiInstances(L"Win32_UserProfile", pdlg, whereClause);
     }).ShowModal();
 
+    GetRootItem()->ClearVolumeSnapshot();
     GetRootItem()->UpdateSpaceItems();
     CComHeapPtr<wchar_t> profilePath;
     if (SHGetKnownFolderPath(FOLDERID_UserProfiles, 0, nullptr, &profilePath) == S_OK && profilePath)
@@ -1247,6 +1255,12 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         if (const CItem* hardlinks = drive->FindHardlinksItem();
             hardlinks != nullptr && hardlinks->IsAncestorOf(GetZoomItem())) SetZoomItem(drive);
         drive->RemoveHardlinksItem();
+    }
+    for (CItem* item : items)
+    {
+        if (item->IsTypeOrFlag(IT_MYCOMPUTER)) item->ClearVolumeSnapshot();
+        else for (CItem* p = item; p != nullptr; p = p->GetParent())
+            if (p->SupportsSpaceItems()) p->ClearVolumeSnapshot();
     }
 
     // Remove items in UI thread so we do not conflict with the timer updates
