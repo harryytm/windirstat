@@ -133,7 +133,7 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
     if (subitem == COL_NAME)
     {
         const auto* info = !IsLeaf() ? GetFolderInfo()->m_volumeInfo.get() : nullptr;
-        if (info == nullptr || info->totalBytes == 0)
+        if (info == nullptr || info->snapshot.totalBytes == 0)
         {
             return CTreeListItem::DrawSubItem(subitem, pdc, rc, state, width, focusLeft);
         }
@@ -171,7 +171,7 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
         for (const auto* drive : GetDriveItems())
         {
             if (drive != this && !drive->IsLeaf() &&
-                drive->GetFolderInfo()->m_volumeInfo && drive->GetFolderInfo()->m_volumeInfo->totalBytes > 0)
+                drive->GetFolderInfo()->m_volumeInfo && drive->GetFolderInfo()->m_volumeInfo->snapshot.totalBytes > 0)
             {
                 maxTextWidth = std::max<int>(maxTextWidth, measureTextWidth(drive->GetText(COL_NAME)));
             }
@@ -199,11 +199,12 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
 
         if (rcBar.Width() > 0 && rcBar.Height() > 0)
         {
-            const ULONGLONG freeBytes = std::min(info->freeBytes, info->totalBytes);
-            const ULONGLONG usedBytes = info->totalBytes - freeBytes;
+            const auto& snap = info->snapshot;
+            const ULONGLONG freeBytes = std::min(snap.freeBytes, snap.totalBytes);
+            const ULONGLONG usedBytes = snap.totalBytes - freeBytes;
             const double usedFraction = std::clamp(
-                static_cast<double>(usedBytes) / static_cast<double>(info->totalBytes), 0.0, 1.0);
-            const double freePercent = 100.0 * static_cast<double>(info->freeBytes) / static_cast<double>(info->totalBytes);
+                static_cast<double>(usedBytes) / static_cast<double>(snap.totalBytes), 0.0, 1.0);
+            const double freePercent = 100.0 * static_cast<double>(snap.freeBytes) / static_cast<double>(snap.totalBytes);
             // Show <Unknown> as the muted outer remainder when enabled and non-zero
             double knownFraction = -1.0;
             if (COptions::ShowUnknown)
@@ -211,7 +212,7 @@ bool CItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state,
                 if (const CItem* unknown = FindChildByType(IT_UNKNOWN); unknown != nullptr && unknown->GetSizePhysical() > 0)
                 {
                     const ULONGLONG unknownBytes = std::min(unknown->GetSizePhysical(), usedBytes);
-                    knownFraction = static_cast<double>(usedBytes - unknownBytes) / static_cast<double>(info->totalBytes);
+                    knownFraction = static_cast<double>(usedBytes - unknownBytes) / static_cast<double>(snap.totalBytes);
                 }
             }
             // Blue normally (matching progress bar), red when free space drops below 10% (matching Windows Explorer)
@@ -782,19 +783,20 @@ void CItem::CreateSpaceItem(const ITEMTYPE type, const SpaceSubtype subtype)
     if (type == IT_FREESPACE)
     {
         label = IDS_FREESPACE_ITEM;
-        size = std::get<1>(CDirStatApp::GetFreeDiskSpace(GetPath()));
+        const auto* info = GetFolderInfo()->m_volumeInfo.get();
+        size = info && info->snapshot.isSnapshot ? info->snapshot.freeBytes : std::get<1>(CDirStatApp::GetFreeDiskSpace(GetPath()));
     }
     else if (subtype == SPACE_RESERVED)
     {
         const auto* info = GetFolderInfo()->m_volumeInfo.get();
-        size = info ? info->reservedBytes : 0;
+        size = info ? info->snapshot.reservedBytes : 0;
         if (size == 0) return;
         label = IDS_RESERVED_ITEM;
     }
     else if (subtype == SPACE_DIRECTORY_INDEXES)
     {
         const auto* info = GetFolderInfo()->m_volumeInfo.get();
-        size = info ? info->indexAllocationBytes : 0;
+        size = info ? info->snapshot.indexAllocationBytes : 0;
         if (size == 0) return;
         label = IDS_DIRECTORY_INDEXES_ITEM;
     }
@@ -821,16 +823,16 @@ void CItem::SetSpaceBytes(const SpaceSubtype subtype, const ULONGLONG bytes)
 {
     auto* info = EnsureVolumeInfo();
     if (!info) return;
-    if (subtype == SPACE_RESERVED) info->reservedBytes = bytes;
-    else if (subtype == SPACE_DIRECTORY_INDEXES) info->indexAllocationBytes = bytes;
+    if (subtype == SPACE_RESERVED) info->snapshot.reservedBytes = bytes;
+    else if (subtype == SPACE_DIRECTORY_INDEXES) info->snapshot.indexAllocationBytes = bytes;
 }
 
 void CItem::SetMftResidentInfo(const ULONGLONG files, const ULONGLONG bytes)
 {
     if (auto* info = EnsureVolumeInfo())
     {
-        info->residentFiles = files;
-        info->residentBytes = bytes;
+        info->snapshot.residentFiles = files;
+        info->snapshot.residentBytes = bytes;
     }
 }
 
@@ -841,7 +843,30 @@ std::pair<ULONGLONG, ULONGLONG> CItem::GetMftResidentInfo() const noexcept
     const CItem* parent = GetParent();
     if (parent == nullptr || !parent->SupportsSpaceItems() || parent->IsLeaf()) return {};
     const auto* info = parent->GetFolderInfo()->m_volumeInfo.get();
-    return info != nullptr ? std::pair{ info->residentFiles, info->residentBytes } : std::pair<ULONGLONG, ULONGLONG>{};
+    return info != nullptr ? std::pair{ info->snapshot.residentFiles, info->snapshot.residentBytes } : std::pair<ULONGLONG, ULONGLONG>{};
+}
+
+CItem::VolumeSnapshot CItem::GetVolumeSnapshot() const noexcept
+{
+    const auto* info = !IsLeaf() ? GetFolderInfo()->m_volumeInfo.get() : nullptr;
+    return info != nullptr ? info->snapshot : VolumeSnapshot{};
+}
+
+void CItem::SetVolumeSnapshot(const VolumeSnapshot& snapshot)
+{
+    if (auto* info = EnsureVolumeInfo()) info->snapshot = snapshot;
+}
+
+void CItem::ClearVolumeSnapshot() const noexcept
+{
+    if (IsTypeOrFlag(IT_MYCOMPUTER))
+    {
+        for (const auto* child : GetChildren())
+            if (child->SupportsSpaceItems()) child->ClearVolumeSnapshot();
+        return;
+    }
+    if (!IsLeaf() && GetFolderInfo()->m_volumeInfo)
+        GetFolderInfo()->m_volumeInfo->snapshot.isSnapshot = false;
 }
 
 void CItem::UpdateSpaceItems(const bool updateUnknown)
@@ -855,19 +880,23 @@ void CItem::UpdateSpaceItems(const bool updateUnknown)
     }
     else if (SupportsSpaceItems())
     {
-        const auto [total, free] = CDirStatApp::GetFreeDiskSpace(GetPath());
+        auto* info = EnsureVolumeInfo();
+        const bool snapshot = info->snapshot.isSnapshot;
+        const auto [total, free] = snapshot
+            ? std::tuple{ info->snapshot.totalBytes, info->snapshot.freeBytes }
+            : CDirStatApp::GetFreeDiskSpace(GetPath());
+        info->snapshot.totalBytes = total;
+        info->snapshot.freeBytes = free;
+
         const std::wstring usage = Localization::Format(IDS_DRIVE_ITEM_FREEsTOTALs, FormatBytes(free), FormatBytes(total));
         const std::wstring percentage = FormatDouble(total == 0 ? 0.0 : 100.0 * free / total);
-
-        auto* info = EnsureVolumeInfo();
-        info->totalBytes = total;
-        info->freeBytes = free;
 
         // Recreate name based on updated free space and percentage
         if (IsTypeOrFlag(IT_DRIVE))
         {
-            SetName(std::format(L"{:.2}|{} - {} ({}%)", GetNameView(),
-                FormatVolumeNameOfRootPath(GetPath()), usage, percentage));
+            const std::wstring_view driveId = GetNameView().substr(0, 2);
+            const std::wstring display = snapshot ? std::wstring(driveId) : FormatVolumeNameOfRootPath(GetPath());
+            SetName(std::format(L"{}|{} - {} ({}%)", driveId, display, usage, percentage));
         }
         else if (IsTypeOrFlag(ITRP_MOUNT))
         {

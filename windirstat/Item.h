@@ -320,6 +320,22 @@ public:
         SPACE_DIRECTORY_INDEXES = 2,
     };
 
+    struct VolumeSnapshot
+    {
+        ULONGLONG totalBytes = 0;
+        ULONGLONG freeBytes = 0;
+        ULONGLONG reservedBytes = 0;
+        ULONGLONG indexAllocationBytes = 0;
+        ULONGLONG residentFiles = 0;
+        ULONGLONG residentBytes = 0;
+        bool isSnapshot = false;
+
+        bool HasAny() const noexcept
+        {
+            return (totalBytes | freeBytes | reservedBytes | indexAllocationBytes | residentFiles | residentBytes) != 0;
+        }
+    };
+
     // Drive/Volume Specific
     bool IsRootItem() const noexcept { return IsTypeOrFlag(ITF_ROOTITEM); }
     bool SupportsSpaceItems() const noexcept;
@@ -335,6 +351,9 @@ public:
     void SetSpaceBytes(SpaceSubtype subtype, ULONGLONG bytes);
     void SetMftResidentInfo(ULONGLONG files, ULONGLONG bytes);
     std::pair<ULONGLONG, ULONGLONG> GetMftResidentInfo() const noexcept;
+    VolumeSnapshot GetVolumeSnapshot() const noexcept;
+    void SetVolumeSnapshot(const VolumeSnapshot& snapshot);
+    void ClearVolumeSnapshot() const noexcept;
     void UpdateSpaceItems(bool updateUnknown = false);
     void RemoveSpaceItem(CItem* child);
     bool SetMetadataVisible(bool visible);
@@ -467,12 +486,7 @@ private:
         struct VolumeInfo
         {
             std::unique_ptr<wchar_t[]> name;
-            ULONGLONG totalBytes = 0;
-            ULONGLONG freeBytes = 0;
-            ULONGLONG reservedBytes = 0;
-            ULONGLONG indexAllocationBytes = 0;
-            ULONGLONG residentFiles = 0;
-            ULONGLONG residentBytes = 0;
+            VolumeSnapshot snapshot;
             std::vector<std::unique_ptr<CItem>> hiddenMetadata;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;
