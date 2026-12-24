@@ -25,6 +25,7 @@ public:
     std::optional<ULONGLONG> VolumeCapacity;
     ULONG ClusterSize = 0;
     bool IsRemoteVolume = false;
+    bool IsNtfs = false;
     std::once_flag InitOnce;
 };
 
