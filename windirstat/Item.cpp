@@ -416,6 +416,8 @@ void CItem::RemoveAllChildren() const
         folderInfo.m_volumeInfo->hiddenMetadata.clear();
         folderInfo.m_volumeInfo->reservedBytes = 0;
         folderInfo.m_volumeInfo->indexAllocationBytes = 0;
+        folderInfo.m_volumeInfo->residentFiles = 0;
+        folderInfo.m_volumeInfo->residentBytes = 0;
     }
 
     auto& children = folderInfo.m_children;

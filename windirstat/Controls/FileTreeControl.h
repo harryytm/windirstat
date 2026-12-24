@@ -32,15 +32,15 @@ protected:
     void DiscardHiddenFilesNodes();
     int GetHardlinkSubitem() const override { return COL_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return COL_SIZE_LOGICAL; }
-    bool GetPortionToolTip(CPoint point, CRect& rect, std::wstring& text) const;
-    void ClearPortionToolTip();
+    bool GetHoverToolTip(CPoint point, CRect& rect, std::wstring& text) const;
+    void ClearHoverToolTip();
     void SelectFirstItemByType(ITEMTYPE itemType);
     inline static CFileTreeControl* m_singleton = nullptr;
-    static constexpr UINT PortionToolTipId = 1;
-    static constexpr int PortionToolTipWidth = 400;
+    static constexpr UINT HoverToolTipId = 1;
+    static constexpr int HoverToolTipWidth = 400;
     CToolTipCtrl m_toolTip;
-    CRect m_portionToolTipRect;
-    std::wstring m_portionToolTipText;
+    CRect m_hoverToolTipRect;
+    std::wstring m_hoverToolTipText;
 
     // Keep collapsed groups available for child reselection until the tree changes.
     std::unordered_map<const CItem*, std::unique_ptr<CItem>> m_filesNodes;
@@ -69,7 +69,7 @@ inline std::span<const RouteEntry> CFileTreeControl::Routes()
         Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
         Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
         Route::Window<&OnScroll>(WM_VSCROLL),
-        Route::Notify<&OnTtnGetDispInfo>(TTN_GETDISPINFOW, PortionToolTipId),
+        Route::Notify<&OnTtnGetDispInfo>(TTN_GETDISPINFOW, HoverToolTipId),
     };
     return entries;
 }

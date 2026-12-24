@@ -333,6 +333,8 @@ public:
     void CreateSpaceItem(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN);
     CItem* FindChildByType(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN) const;
     void SetSpaceBytes(SpaceSubtype subtype, ULONGLONG bytes);
+    void SetMftResidentInfo(ULONGLONG files, ULONGLONG bytes);
+    std::pair<ULONGLONG, ULONGLONG> GetMftResidentInfo() const noexcept;
     void UpdateSpaceItems(bool updateUnknown = false);
     void RemoveSpaceItem(CItem* child);
     bool SetMetadataVisible(bool visible);
@@ -469,6 +471,8 @@ private:
             ULONGLONG freeBytes = 0;
             ULONGLONG reservedBytes = 0;
             ULONGLONG indexAllocationBytes = 0;
+            ULONGLONG residentFiles = 0;
+            ULONGLONG residentBytes = 0;
             std::vector<std::unique_ptr<CItem>> hiddenMetadata;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;

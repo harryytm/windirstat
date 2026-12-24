@@ -277,6 +277,8 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
             m_rootReference = 0;
             m_reservedBytes = 0;
             m_indexAllocationBytes = 0;
+            m_residentFiles = 0;
+            m_residentBytes = 0;
         }
         m_isLoaded.store(loaded, std::memory_order_release);
     });
@@ -295,6 +297,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     {
         driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
         driveitem->SetSpaceBytes(CItem::SPACE_DIRECTORY_INDEXES, m_indexAllocationBytes);
+        driveitem->SetMftResidentInfo(m_residentFiles, m_residentBytes);
     }
     return true;
 }
@@ -370,6 +373,8 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     m_nameArenas.clear();
     m_parentToChildMap.clear();
     m_indexAllocationBytes = 0;
+    m_residentFiles = 0;
+    m_residentBytes = 0;
 
     // Each data run owns its extension records, child map, and contiguous filename arena.
     struct RecordPartition
@@ -542,6 +547,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                                     baseRecord.PhysicalSize = curAttribute->IsNonResident() ?
                                         curAttribute->Form.Nonresident.AllocatedLength : 0;
                                     baseRecord.HasWofData = true;
+                                    baseRecord.HasResidentData = !curAttribute->IsNonResident() && curAttribute->Form.Resident.ValueLength > 0;
                                 }
                                 continue;
                             }
@@ -577,6 +583,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Nonresident.FileSize;
 
+                            if (!baseRecord.HasWofData) baseRecord.HasResidentData = false;
                             if (const ULONGLONG physSize = curAttribute->NonResidentPhysicalSize(endAttribute);
                                 !baseRecord.HasWofData && physSize > 0)
                             {
@@ -587,7 +594,11 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                         {
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Resident.ValueLength;
-                            if (!baseRecord.HasWofData) baseRecord.PhysicalSize = 0;
+                            if (!baseRecord.HasWofData)
+                            {
+                                baseRecord.PhysicalSize = 0;
+                                baseRecord.HasResidentData = curAttribute->Form.Resident.ValueLength > 0;
+                            }
                         }
                     }
                     else if (curAttribute->TypeCode == AttributeIndexAllocation ||
@@ -667,7 +678,10 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
             if (record.HasStandardInfo) merged.LastModifiedTime = record.LastModifiedTime;
             if (record.HasData) merged.LogicalSize = record.LogicalSize;
             if (record.HasWofData || !merged.HasWofData && record.HasData)
+            {
                 merged.PhysicalSize = record.PhysicalSize;
+                merged.HasResidentData = record.HasResidentData;
+            }
             merged.NamedPhysicalSize += record.NamedPhysicalSize;
             merged.Attributes |= record.Attributes;
             if (record.ReparsePointTag != 0) merged.ReparsePointTag = record.ReparsePointTag;
@@ -687,6 +701,20 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
 
         // Release each run's storage as soon as it has been combined.
         partition = {};
+    }
+
+    for (const auto& page : m_recordPages)
+    {
+        if (!page) continue;
+        for (const auto& rec : *page)
+        {
+            if (rec.IsPresent && rec.HasResidentData &&
+                (rec.Attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && rec.LogicalSize > 0)
+            {
+                ++m_residentFiles;
+                m_residentBytes += rec.LogicalSize;
+            }
+        }
     }
 
     // Verify volume root record and its child list exist
