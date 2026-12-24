@@ -12,6 +12,8 @@ enum ATTRIBUTE_TYPE_CODE : ULONG
     AttributeStandardInformation = 0x10,
     AttributeFileName = 0x30,
     AttributeData = 0x80,
+    AttributeIndexAllocation = 0xA0,
+    AttributeBitmap = 0xB0,
     AttributeReparsePoint = 0xC0,
     AttributeEnd = 0xFFFFFFFF,
 };
@@ -274,6 +276,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
             m_parentToChildMap.clear();
             m_rootReference = 0;
             m_reservedBytes = 0;
+            m_indexAllocationBytes = 0;
         }
         m_isLoaded.store(loaded, std::memory_order_release);
     });
@@ -291,6 +294,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     if (*rootIndex == NtfsNodeRoot && driveitem->SupportsSpaceItems())
     {
         driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
+        driveitem->SetSpaceBytes(CItem::SPACE_DIRECTORY_INDEXES, m_indexAllocationBytes);
     }
     return true;
 }
@@ -365,6 +369,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     }
     m_nameArenas.clear();
     m_parentToChildMap.clear();
+    m_indexAllocationBytes = 0;
 
     // Each data run owns its extension records, child map, and contiguous filename arena.
     struct RecordPartition
@@ -372,6 +377,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
         std::vector<std::pair<ULONGLONG, FileRecordBase>> extensionRecords;
         std::unordered_map<ULONGLONG, std::vector<FileRecordName>> children;
         std::vector<wchar_t> nameArena;
+        ULONGLONG indexAllocationBytes = 0;
     };
     std::vector<RecordPartition> partitions(dataRuns.size());
     const auto runIndices = std::views::iota(size_t{}, dataRuns.size());
@@ -584,6 +590,13 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
                             if (!baseRecord.HasWofData) baseRecord.PhysicalSize = 0;
                         }
                     }
+                    else if (curAttribute->TypeCode == AttributeIndexAllocation ||
+                        curAttribute->TypeCode == AttributeBitmap)
+                    {
+                        if (!curAttribute->IsNonResident() || curAttribute->Form.Nonresident.LowestVcn != 0) continue;
+                        if (curAttribute->TypeCode == AttributeBitmap && curAttribute->NameView(endAttribute) != L"$I30") continue;
+                        partition.indexAllocationBytes += curAttribute->NonResidentPhysicalSize(endAttribute);
+                    }
                     else if (curAttribute->TypeCode == AttributeReparsePoint)
                     {
                         if (curAttribute->IsNonResident()) continue;
@@ -645,6 +658,7 @@ bool FinderNtfsContext::LoadVolume(const CItem* driveitem, BlockingQueue<CItem*>
     for (auto [i, partition] : std::views::enumerate(partitions))
     {
         m_nameArenas[i] = std::move(partition.nameArena);
+        m_indexAllocationBytes += partition.indexAllocationBytes;
 
         for (const auto& [index, record] : partition.extensionRecords)
         {

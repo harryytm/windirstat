@@ -317,6 +317,7 @@ public:
     {
         SPACE_UNKNOWN = 0,
         SPACE_RESERVED = 1,
+        SPACE_DIRECTORY_INDEXES = 2,
     };
 
     // Drive/Volume Specific
@@ -467,6 +468,7 @@ private:
             ULONGLONG totalBytes = 0;
             ULONGLONG freeBytes = 0;
             ULONGLONG reservedBytes = 0;
+            ULONGLONG indexAllocationBytes = 0;
             std::vector<std::unique_ptr<CItem>> hiddenMetadata;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;

@@ -62,6 +62,7 @@ IDS_COMPUTE_HASH=Calcola hash
 IDS_CURRENT_COST_LABEL=Costo attuale (tutto nel livello elevato)
 IDS_DELETE_TITLE=Avvertenza
 IDS_DELETE_WARNING=Verranno eliminati dal computer i file elencati qui di seguito.\nÈ tua responsabilità verificare se l'eliminazione di questi file è sicura.\nL’eliminazione di file di sistema importanti potrebbe causare un malfunzionamento del sistema.\n\nVuoi continuare?
+IDS_DIRECTORY_INDEXES_ITEM=<Indici delle directory>
 IDS_DONT_SHOW_AGAIN=Non visualizzare più questo messaggio.
 IDS_DRIVE_ITEM_FREEsTOTALs={} liberi su {}
 IDS_DRIVES_ADD_FOLDERS=Aggiungi cartelle alla selezione

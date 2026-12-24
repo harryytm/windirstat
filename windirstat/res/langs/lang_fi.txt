@@ -62,6 +62,7 @@ IDS_COMPUTE_HASH=Laske tiiviste
 IDS_CURRENT_COST_LABEL=Nykyiset kustannukset (kaikki kuumassa tasossa)
 IDS_DELETE_TITLE=Varoitus
 IDS_DELETE_WARNING=Olet poistamassa alla lueteltuja tiedostoja tietokoneeltasi. On sinun vastuullasi varmistaa, onko näiden tiedostojen poistaminen turvallista. Tärkeiden järjestelmätiedostojen poistaminen voi johtaa järjestelmän toimintahäiriöihin.\n\nHaluatko jatkaa?
+IDS_DIRECTORY_INDEXES_ITEM=<Hakemistoindeksit>
 IDS_DONT_SHOW_AGAIN=Älä näytä tätä viestiä uudelleen.
 IDS_DRIVE_ITEM_FREEsTOTALs={} vapaata, {} yhteensä
 IDS_DRIVES_ADD_FOLDERS=Lisää kansioita valintaan

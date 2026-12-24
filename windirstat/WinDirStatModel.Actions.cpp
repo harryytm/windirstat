@@ -1593,6 +1593,12 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         // Account for virtual disk space that no WSL file uses
         const bool adjustedWsl = CItem::UpdateWslDiskItems(items, std::move(affectedWslRoots), !wslDisks.empty());
 
+        // Create directory index pseudo-items before hiding reserved metadata so they follow Show Filesystem Metadata.
+        for (const auto& item : items)
+        {
+            if (item->SupportsSpaceItems()) item->CreateSpaceItem(IT_UNKNOWN, CItem::SPACE_DIRECTORY_INDEXES);
+        }
+
         // Stash reserved metadata items when hidden so toggling Show Filesystem Metadata needs no rescan.
         if (!COptions::ShowFilesystemMetadata)
         {

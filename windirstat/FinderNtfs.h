@@ -58,6 +58,7 @@ class FinderNtfsContext final
     std::wstring m_volumePath;
     ULONGLONG m_rootReference = 0;
     ULONGLONG m_reservedBytes = 0;
+    ULONGLONG m_indexAllocationBytes = 0;
     std::once_flag m_loadOnce;
     std::atomic<bool> m_isLoaded = false;
 

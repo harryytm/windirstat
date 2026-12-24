@@ -62,6 +62,7 @@ IDS_COMPUTE_HASH=Calculer le hachage
 IDS_CURRENT_COST_LABEL=Coût actuel (tout en niveau chaud)
 IDS_DELETE_TITLE=Avertissement
 IDS_DELETE_WARNING=Vous êtes sur le point de supprimer les fichiers listés ci-dessous de votre ordinateur. Il vous appartient de vérifier si la suppression de ces fichiers est sans danger. La suppression de fichiers système importants pourrait entraîner un dysfonctionnement du système.\n\nSouhaitez-vous continuer ?
+IDS_DIRECTORY_INDEXES_ITEM=<Index des répertoires>
 IDS_DONT_SHOW_AGAIN=Ne plus afficher ce message.
 IDS_DRIVE_ITEM_FREEsTOTALs={} libre sur {}
 IDS_DRIVES_ADD_FOLDERS=Ajouter des dossiers à la sélection

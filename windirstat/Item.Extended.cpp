@@ -531,8 +531,9 @@ HICON CItem::GetIcon()
         return viewState->icon;
     }
     if (IsTypeOrFlag(IT_UNKNOWN))    {
-        viewState->icon = GetIndex() == SPACE_RESERVED ?
-            GetIconHandler()->GetReservedImage() : GetIconHandler()->GetUnknownImage();
+        viewState->icon = GetIndex() == SPACE_RESERVED ? GetIconHandler()->GetReservedImage() :
+            GetIndex() == SPACE_DIRECTORY_INDEXES ? GetIconHandler()->GetDirectoryIndexesImage() :
+            GetIconHandler()->GetUnknownImage();
         return viewState->icon;
     }
     // Hardlink snapshot rows must not enqueue callbacks that can outlive the snapshot.
@@ -789,8 +790,16 @@ void CItem::CreateSpaceItem(const ITEMTYPE type, const SpaceSubtype subtype)
         if (size == 0) return;
         label = IDS_RESERVED_ITEM;
     }
+    else if (subtype == SPACE_DIRECTORY_INDEXES)
+    {
+        const auto* info = GetFolderInfo()->m_volumeInfo.get();
+        size = info ? info->indexAllocationBytes : 0;
+        if (size == 0) return;
+        label = IDS_DIRECTORY_INDEXES_ITEM;
+    }
     UpwardSetUndone();
-    const auto child = CItem::Create(type, Localization::Lookup(label));
+    const ITEMTYPE itemType = subtype == SPACE_DIRECTORY_INDEXES ? (type | ITF_RESERVED) : type;
+    const auto child = CItem::Create(itemType, Localization::Lookup(label));
     if (subtype != SPACE_UNKNOWN) child->SetIndex(subtype);
     child->SetSizePhysical(size);
     child->SetDone();
@@ -812,6 +821,7 @@ void CItem::SetSpaceBytes(const SpaceSubtype subtype, const ULONGLONG bytes)
     auto* info = EnsureVolumeInfo();
     if (!info) return;
     if (subtype == SPACE_RESERVED) info->reservedBytes = bytes;
+    else if (subtype == SPACE_DIRECTORY_INDEXES) info->indexAllocationBytes = bytes;
 }
 
 void CItem::UpdateSpaceItems(const bool updateUnknown)
@@ -1434,6 +1444,7 @@ COLORREF CItem::GetGraphColor() const
     if (IsTypeOrFlag(IT_UNKNOWN))
     {
         return GetIndex() == SPACE_RESERVED ? RGB(100, 130, 165) | CTreeMap::COLORFLAG_DARKER :
+            GetIndex() == SPACE_DIRECTORY_INDEXES ? RGB(90, 145, 145) | CTreeMap::COLORFLAG_DARKER :
             RGB(255, 255, 0) | CTreeMap::COLORFLAG_LIGHTER;
     }
 
