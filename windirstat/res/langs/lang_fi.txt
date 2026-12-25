@@ -200,6 +200,7 @@ IDS_MENU_ZOOM_ANIMATION=Zoo&maus-animaatio
 IDS_MENU_ZOOMIN=Suur&enna
 IDS_MENU_ZOOMOUT=&Pienennä
 IDS_MENU_ZOOMRESET=&Nollaa suurennus
+IDS_MFT_RESIDENT_TOOLTIPss=MFT-sisäiset tiedostot: {} ({})
 IDS_NOTACCESSIBLE=(ei saatavilla)
 IDS_ONEITEMs= (1 kohde, {})
 IDS_ONEREADJOB=[1 lukutyö]

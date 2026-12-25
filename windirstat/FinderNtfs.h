@@ -24,6 +24,7 @@ class FinderNtfsContext final
         bool HasIgnoredStream = false;
         bool HasWofData = false;
         bool HasData = false;
+        bool HasResidentData = false;
         bool HasStandardInfo = false;
         bool IsPresent = false;
     };
@@ -57,6 +58,8 @@ class FinderNtfsContext final
 
     ULONGLONG m_reservedBytes = 0;
     ULONGLONG m_indexAllocationBytes = 0;
+    ULONGLONG m_residentFiles = 0;
+    ULONGLONG m_residentBytes = 0;
     bool m_isLoaded = false;
 
     std::wstring_view GetName(const FileRecordName& rec) const noexcept

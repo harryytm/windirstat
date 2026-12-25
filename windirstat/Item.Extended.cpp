@@ -7,6 +7,7 @@
 #include "pch.h"
 #include "Item.h"
 #include "FinderBasic.h"
+#include "FinderNtfs.h"
 #include "FinderWsl.h"
 
 static constexpr bool StartsWithNoCase(const std::wstring_view value, const std::wstring_view prefix) noexcept
@@ -676,6 +677,25 @@ void CItem::SetSpaceBytes(const SpaceSubtype subtype, const ULONGLONG bytes)
     if (!info) return;
     if (subtype == SPACE_RESERVED) info->reservedBytes = bytes;
     else if (subtype == SPACE_DIRECTORY_INDEXES) info->indexAllocationBytes = bytes;
+}
+
+void CItem::SetMftResidentInfo(const ULONGLONG files, const ULONGLONG bytes)
+{
+    if (auto* info = EnsureVolumeInfo())
+    {
+        info->residentFiles = files;
+        info->residentBytes = bytes;
+    }
+}
+
+std::pair<ULONGLONG, ULONGLONG> CItem::GetMftResidentInfo() const noexcept
+{
+    if (!IsTypeOrFlag(IT_FILE) || !IsTypeOrFlag(ITF_RESERVED) ||
+        (GetIndex() & FinderNtfsContext::NtfsRecordMask) != 0) return {};
+    const CItem* parent = GetParent();
+    if (parent == nullptr || !parent->SupportsSpaceItems() || parent->IsLeaf()) return {};
+    const auto* info = parent->GetFolderInfo()->m_volumeInfo.get();
+    return info != nullptr ? std::pair{ info->residentFiles, info->residentBytes } : std::pair<ULONGLONG, ULONGLONG>{};
 }
 
 void CItem::UpdateSpaceItems(const bool updateUnknown)

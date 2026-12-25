@@ -204,6 +204,8 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     m_isLoaded = false;
     m_reservedBytes = 0;
     m_indexAllocationBytes = 0;
+    m_residentFiles = 0;
+    m_residentBytes = 0;
     queue->WaitIfSuspended();
 
     // Trim off excess characters
@@ -449,6 +451,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
                                     baseRecord.PhysicalSize = curAttribute->IsNonResident() ?
                                         curAttribute->Form.Nonresident.AllocatedLength : 0;
                                     baseRecord.HasWofData = true;
+                                    baseRecord.HasResidentData = !curAttribute->IsNonResident() && curAttribute->Form.Resident.ValueLength > 0;
                                 }
                                 continue;
                             }
@@ -484,6 +487,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Nonresident.FileSize;
 
+                            if (!baseRecord.HasWofData) baseRecord.HasResidentData = false;
                             if (const ULONGLONG physSize = curAttribute->NonResidentPhysicalSize(endAttribute);
                                 !baseRecord.HasWofData && physSize > 0)
                             {
@@ -494,7 +498,11 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
                         {
                             baseRecord.HasData = true;
                             baseRecord.LogicalSize = curAttribute->Form.Resident.ValueLength;
-                            if (!baseRecord.HasWofData) baseRecord.PhysicalSize = 0;
+                            if (!baseRecord.HasWofData)
+                            {
+                                baseRecord.PhysicalSize = 0;
+                                baseRecord.HasResidentData = curAttribute->Form.Resident.ValueLength > 0;
+                            }
                         }
                     }
                     else if (curAttribute->TypeCode == AttributeIndexAllocation ||
@@ -574,7 +582,10 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
             if (record.HasStandardInfo) merged.LastModifiedTime = record.LastModifiedTime;
             if (record.HasData) merged.LogicalSize = record.LogicalSize;
             if (record.HasWofData || !merged.HasWofData && record.HasData)
+            {
                 merged.PhysicalSize = record.PhysicalSize;
+                merged.HasResidentData = record.HasResidentData;
+            }
             merged.NamedPhysicalSize += record.NamedPhysicalSize;
             merged.Attributes |= record.Attributes;
             if (record.ReparsePointTag != 0) merged.ReparsePointTag = record.ReparsePointTag;
@@ -596,6 +607,20 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
         partition = {};
     }
 
+    for (const auto& page : m_recordPages)
+    {
+        if (!page) continue;
+        for (const auto& rec : *page)
+        {
+            if (rec.IsPresent && rec.HasResidentData &&
+                (rec.Attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && rec.LogicalSize > 0)
+            {
+                ++m_residentFiles;
+                m_residentBytes += rec.LogicalSize;
+            }
+        }
+    }
+
     // Fall back to directory enumeration if the root record or its child list is missing.
     if (!rootReference || !m_parentToChildMap.contains(NtfsNodeRoot))
     {
@@ -607,6 +632,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     {
         driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
         driveitem->SetSpaceBytes(CItem::SPACE_DIRECTORY_INDEXES, m_indexAllocationBytes);
+        driveitem->SetMftResidentInfo(m_residentFiles, m_residentBytes);
     }
     m_isLoaded = true;
     return true;

@@ -404,6 +404,8 @@ void CItem::RemoveAllChildren() const
     {
         info->reservedBytes = 0;
         info->indexAllocationBytes = 0;
+        info->residentFiles = 0;
+        info->residentBytes = 0;
     }
     CMainFrame::Get()->InvokeInMessageThread([this]
     {

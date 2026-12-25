@@ -200,6 +200,7 @@ IDS_MENU_ZOOM_ANIMATION=Zoo&m-animation
 IDS_MENU_ZOOMIN=Zooma &in
 IDS_MENU_ZOOMOUT=Zooma &ut
 IDS_MENU_ZOOMRESET=&Återställ zoom
+IDS_MFT_RESIDENT_TOOLTIPss=Residenta filer: {} ({})
 IDS_NOTACCESSIBLE=(inte tillgänglig)
 IDS_ONEITEMs= (1 objekt, {})
 IDS_ONEREADJOB=[1 Läsjobb]

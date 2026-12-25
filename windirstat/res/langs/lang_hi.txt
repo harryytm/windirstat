@@ -200,6 +200,7 @@ IDS_MENU_ZOOM_ANIMATION=ज़ूम एनिमेशन (&M)
 IDS_MENU_ZOOMIN=ज़ूम इन करें (&I)
 IDS_MENU_ZOOMOUT=ज़ूम आउट करें (&O)
 IDS_MENU_ZOOMRESET=ज़ूम रीसेट करें (&R)
+IDS_MFT_RESIDENT_TOOLTIPss=निवासी फ़ाइलें: {} ({})
 IDS_NOTACCESSIBLE=(अनुपलब्ध)
 IDS_ONEITEMs= (1 आइटम, {})
 IDS_ONEREADJOB=[पढ़ने का 1 कार्य]

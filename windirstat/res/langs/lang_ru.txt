@@ -200,6 +200,7 @@ IDS_MENU_ZOOM_ANIMATION=Ани&мация масштаба
 IDS_MENU_ZOOMIN=Увеличить
 IDS_MENU_ZOOMOUT=Уменьшить
 IDS_MENU_ZOOMRESET=Сбросить &масштаб
+IDS_MFT_RESIDENT_TOOLTIPss=Резидентные файлы: {} ({})
 IDS_NOTACCESSIBLE=(недоступно)
 IDS_ONEITEMs= (1 Item, {})
 IDS_ONEREADJOB=[1 Задача]

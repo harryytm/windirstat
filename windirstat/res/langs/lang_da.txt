@@ -200,6 +200,7 @@ IDS_MENU_ZOOM_ANIMATION=Zoo&m-animation
 IDS_MENU_ZOOMIN=Zoom ind
 IDS_MENU_ZOOMOUT=Zoom ud
 IDS_MENU_ZOOMRESET=&Nulstil zoom
+IDS_MFT_RESIDENT_TOOLTIPss=Residente filer: {} ({})
 IDS_NOTACCESSIBLE=(ikke tilgængelig)
 IDS_ONEITEMs=(1 enhed, {})
 IDS_ONEREADJOB=[1 læsejob]
