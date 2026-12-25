@@ -12,11 +12,6 @@
 #include <fcntl.h>
 #include <io.h>
 
-static bool IsJsonPath(const std::wstring& path)
-{
-    return path.size() >= 5 && _wcsicmp(path.c_str() + path.size() - 5, L".json") == 0;
-}
-
 // Convert report text without initializing bytes that the converter will overwrite.
 static std::string WideToUtf8(const std::wstring_view text)
 {
