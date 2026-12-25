@@ -17,6 +17,7 @@ class FinderNtfsContext final
     {
         ULONGLONG LogicalSize = 0;
         ULONGLONG PhysicalSize = 0;
+        ULONGLONG NamedPhysicalSize = 0;
         FILETIME LastModifiedTime = {};
         ULONG Attributes = 0;
         DWORD ReparsePointTag = 0;
@@ -69,6 +70,7 @@ public:
 
     static constexpr ULONGLONG NtfsRecordMask = (1ull << 48) - 1;
     static constexpr ULONGLONG NtfsNodeRoot = 5;
+    static constexpr ULONGLONG NtfsNodeBadClus = 8;
     static constexpr ULONGLONG NtfsReservedMax = 16;
 };
 
@@ -95,7 +97,7 @@ public:
     ULONGLONG GetIndex() const override { return m_currentRecordName->FileReference; }
     DWORD GetReparseTag() const override { return m_currentRecord->ReparsePointTag; }
     std::wstring_view GetFileName() const override { return m_master->GetName(*m_currentRecordName); }
-    ULONGLONG GetFileSizePhysical() const override { return m_currentRecord->PhysicalSize; }
+    ULONGLONG GetFileSizePhysical() const override { return m_currentRecord->PhysicalSize + m_currentRecord->NamedPhysicalSize; }
     ULONGLONG GetFileSizeLogical() const override { return m_currentRecord->LogicalSize; }
     FILETIME GetLastWriteTime() const override { return m_currentRecord->LastModifiedTime; }
     std::wstring GetFilePath() const override;
