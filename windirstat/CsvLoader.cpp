@@ -644,9 +644,26 @@ ScanReport::ScanReport(const CItem* root)
 
 static constexpr size_t ReportBufferSize = 64 * 1024;
 
-static bool SaveReport(const std::wstring& path, const auto writeCsv, const auto writeJson, const auto&... args)
+static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
+    const auto writeCsv, const auto writeJson, const auto&... args)
 {
     const auto write = IsJsonPath(path) ? writeJson : writeCsv;
+
+    // Stream directly to an elevated relay pipe when launched via RunElevated.
+    if (!outputPipe.empty())
+    {
+        const HANDLE hPipe = CreateFileW(outputPipe.c_str(), GENERIC_WRITE, 0, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (hPipe == INVALID_HANDLE_VALUE) return false;
+        const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(hPipe), _O_WRONLY | _O_BINARY);
+        if (fd == -1) { CloseHandle(hPipe); return false; }
+        SmartPointer file(fclose, _fdopen(fd, "wb"));
+        if (!file) { _close(fd); return false; }
+        std::ofstream out(file);
+        const bool ok = write(out, args...);
+        out.flush();
+        return ok && fflush(file) == 0 && out.good();
+    }
 
     // Stream directly to stdout when requested.
     if (IsStdoutPath(path))
@@ -830,7 +847,7 @@ static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
     }, pdlg);
 }
 
-bool SaveResults(const std::wstring& path, CItem* rootItem, CProgressDlg* pdlg)
+bool SaveResults(const std::wstring& path, CItem* rootItem, CProgressDlg* pdlg, const std::wstring& outputPipe)
 {
     const ScanReport report(rootItem);
     const bool includeOwner = COptions::IsColumnVisible(COptions::FileTreeColumnVisibility.Obj(), COL_OWNER);
@@ -843,7 +860,7 @@ bool SaveResults(const std::wstring& path, CItem* rootItem, CProgressDlg* pdlg)
     if (!includeVolumeInfo) cols.erase(cols.begin() + FIELD_VOLUME_INFO);
     if (!includeOwner) cols.erase(cols.begin() + FIELD_OWNER);
 
-    return SaveReport(path, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner, includeVolumeInfo, pdlg);
+    return SaveReport(path, outputPipe, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner, includeVolumeInfo, pdlg);
 }
 
 static std::vector<std::tuple<std::wstring_view, const CItem*, bool>>
@@ -910,7 +927,7 @@ static bool SaveDuplicatesJson(std::ofstream& outf,
 
 // ── public dispatcher ─────────────────────────────────────────────────────────
 
-bool SaveDuplicates(const std::wstring& path, const CItemDupe* rootDupe)
+bool SaveDuplicates(const std::wstring& path, const CItemDupe* rootDupe, const std::wstring& outputPipe)
 {
     const std::vector cols =
     {
@@ -925,7 +942,7 @@ bool SaveDuplicates(const std::wstring& path, const CItemDupe* rootDupe)
 
     const auto dupeItems = CollectAndSortDupes(rootDupe);
 
-    return SaveReport(path, SaveDuplicatesCsv, SaveDuplicatesJson, cols, dupeItems);
+    return SaveReport(path, outputPipe, SaveDuplicatesCsv, SaveDuplicatesJson, cols, dupeItems);
 }
 
 // ── permissions save ──────────────────────────────────────────────────────────
@@ -965,7 +982,7 @@ static bool SavePermissionsJson(std::ofstream& outf, const std::vector<std::wstr
     });
 }
 
-bool SavePermissions(const std::wstring& path, const std::span<const CItemPerm* const> items)
+bool SavePermissions(const std::wstring& path, const std::span<const CItemPerm* const> items, const std::wstring& outputPipe)
 {
     const std::vector cols =
     {
@@ -978,5 +995,5 @@ bool SavePermissions(const std::wstring& path, const std::span<const CItemPerm* 
         Localization::Lookup(IDS_COL_INHERITANCE)
     };
 
-    return SaveReport(path, SavePermissionsCsv, SavePermissionsJson, cols, items);
+    return SaveReport(path, outputPipe, SavePermissionsCsv, SavePermissionsJson, cols, items);
 }

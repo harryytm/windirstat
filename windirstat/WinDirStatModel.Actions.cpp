@@ -342,7 +342,8 @@ void CWinDirStatModel::OnRefreshAll()
     StartScan(Get()->GetScanPathSpec());
 }
 
-static bool WriteReport(const UINT commandId, const std::wstring& path, const bool quiet, CProgressDlg* pdlg = nullptr)
+static bool WriteReport(const UINT commandId, const std::wstring& path, const bool quiet,
+    CProgressDlg* pdlg = nullptr, const std::wstring& outputPipe = {})
 {
     auto* root = CWinDirStatModel::Get()->GetRootItem();
     if (!root) return false;
@@ -351,20 +352,20 @@ static bool WriteReport(const UINT commandId, const std::wstring& path, const bo
     switch (commandId)
     {
         case ID_SAVE_RESULTS:
-            return SaveResults(path, root, pdlg);
+            return SaveResults(path, root, pdlg, outputPipe);
         case ID_SAVE_DUPLICATES:
         {
             if (quiet) CMainFrame::Get()->InvokeInMessageThread([] { CFileDupeControl::Get()->SortItems(); });
             const auto* duplicates = CFileDupeControl::Get()->GetRootItem();
-            return duplicates && SaveDuplicates(path, duplicates);
+            return duplicates && SaveDuplicates(path, duplicates, outputPipe);
         }
         case ID_SAVE_PERMISSIONS:
         {
-            if (!quiet) return SavePermissions(path, CFilePermsControl::Get()->GetPermItems());
+            if (!quiet) return SavePermissions(path, CFilePermsControl::Get()->GetPermItems(), outputPipe);
             const auto rows = CFilePermsControl::ScanTree(root);
             const auto items = rows | std::views::transform(&std::unique_ptr<CItemPerm>::get)
                 | std::ranges::to<std::vector>();
-            return SavePermissions(path, items);
+            return SavePermissions(path, items, outputPipe);
         }
         default:
             return false;
@@ -1703,7 +1704,7 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         if (const auto& report = CDirStatApp::Get()->GetReportCommand(); report.IsExport())
         {
             bool saved = false;
-            try { saved = WriteReport(report.id, report.path, true); }
+            try { saved = WriteReport(report.id, report.path, true, nullptr, report.pipe); }
             catch (...) { ExitProcess(1); }
             ExitProcess(saved && !GetRootItem()->IsTypeOrFlag(ITF_SCANERROR) ? 0 : 1);
         }

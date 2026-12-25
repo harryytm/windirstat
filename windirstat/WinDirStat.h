@@ -27,6 +27,7 @@ public:
     {
         UINT id = 0;
         std::wstring path;
+        std::wstring pipe;
         bool IsExport() const { return id != 0 && id != ID_LOAD_RESULTS; }
     };
 

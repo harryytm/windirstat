@@ -343,8 +343,144 @@ bool IsElevationAvailable() noexcept
     return available;
 }
 
-void RunElevated(const std::wstring& cmdLine, const bool waitForExit)
+static std::wstring GetCurrentUserSidString() noexcept
 {
+    SmartPointer token(CloseHandle, HANDLE{});
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return {};
+
+    std::array<BYTE, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE> buffer{};
+    DWORD size = static_cast<DWORD>(buffer.size());
+    if (!GetTokenInformation(token, TokenUser, buffer.data(), size, &size)) return {};
+
+    SmartPointer sidString(LocalFree, LPWSTR{});
+    const auto* user = reinterpret_cast<const TOKEN_USER*>(buffer.data());
+    if (!ConvertSidToStringSidW(user->User.Sid, &sidString)) return {};
+    return sidString.Get();
+}
+
+static void RunElevatedStdoutRelay(const std::wstring& cmdLine)
+{
+    HANDLE stdOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (stdOut == nullptr || stdOut == INVALID_HANDLE_VALUE)
+    {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        stdOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    }
+    if (stdOut == nullptr || stdOut == INVALID_HANDLE_VALUE) return;
+
+    const std::wstring userSid = GetCurrentUserSidString();
+    if (userSid.empty()) return;
+
+    std::array<uint64_t, 2> nonce{};
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(nonce.data()),
+        static_cast<ULONG>(sizeof(nonce)), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return;
+
+    // Grant full access to the current user and read/write attributes+data to Administrators (for OTS UAC).
+    const std::wstring sddl = std::format(L"D:P(A;;GA;;;{})(A;;GRGW;;;BA)", userSid);
+    SmartPointer securityDesc(LocalFree, PSECURITY_DESCRIPTOR{});
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &securityDesc, nullptr))
+        return;
+
+    SECURITY_ATTRIBUTES sa{ .nLength = sizeof(sa), .lpSecurityDescriptor = securityDesc, .bInheritHandle = FALSE };
+    const std::wstring pipeName = std::format(L"{}{:x}-{:016x}{:016x}",
+        StdoutPipePrefix, GetCurrentProcessId(), nonce[0], nonce[1]);
+
+    constexpr DWORD pipeBufferSize = 64 * wds::Ki;
+    SmartPointer pipe(CloseHandle, CreateNamedPipeW(
+        pipeName.c_str(),
+        PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+        1, pipeBufferSize, pipeBufferSize, 0, &sa));
+    if (!pipe.IsValid()) return;
+
+    PersistedSetting::WritePersistedProperties();
+    SmartPointer process(CloseHandle, HANDLE{});
+    const std::wstring relayCmdLine = std::format(L"-stdoutpipe {} {}", pipeName, cmdLine);
+    if (!ShellExecuteWrapper(GetAppFileName(), relayCmdLine, L"runas",
+        GetDialogOwner(), L"", SW_NORMAL, SEE_MASK_NOASYNC, &process)) return;
+
+    SmartPointer ioEvent(CloseHandle, CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!ioEvent.IsValid()) ExitProcess(1);
+
+    // Wait for either the elevated child to connect or exit early on failure.
+    OVERLAPPED ov{ .hEvent = ioEvent };
+    bool connected = ConnectNamedPipe(pipe, &ov) != FALSE;
+    if (!connected)
+    {
+        if (const DWORD err = GetLastError(); err == ERROR_PIPE_CONNECTED)
+        {
+            connected = true;
+        }
+        else if (err == ERROR_IO_PENDING)
+        {
+            const std::array<HANDLE, 2> waitHandles{ ioEvent, process };
+            const DWORD waitResult = WaitForMultipleObjects(2, waitHandles.data(), FALSE, INFINITE);
+            if (waitResult == WAIT_OBJECT_0)
+            {
+                DWORD ignored = 0;
+                connected = GetOverlappedResult(pipe, &ov, &ignored, FALSE) != FALSE;
+            }
+            else
+            {
+                CancelIoEx(pipe, &ov);
+                DWORD ignored = 0;
+                GetOverlappedResult(pipe, &ov, &ignored, TRUE);
+            }
+        }
+    }
+
+    if (connected)
+    {
+        ULONG clientPid = 0;
+        if (!GetNamedPipeClientProcessId(pipe, &clientPid) || clientPid != GetProcessId(process))
+        {
+            DisconnectNamedPipe(pipe);
+            ExitProcess(1);
+        }
+
+        const auto buffer = std::make_unique_for_overwrite<BYTE[]>(pipeBufferSize);
+        for (;;)
+        {
+            ResetEvent(ioEvent);
+            OVERLAPPED readOv{ .hEvent = ioEvent };
+            DWORD bytesRead = 0;
+            BOOL ok = ReadFile(pipe, buffer.get(), pipeBufferSize, &bytesRead, &readOv);
+            if (!ok)
+            {
+                if (GetLastError() == ERROR_IO_PENDING)
+                    ok = GetOverlappedResult(pipe, &readOv, &bytesRead, TRUE);
+                if (!ok) break;
+            }
+            if (bytesRead == 0) break;
+
+            for (DWORD totalWritten = 0; totalWritten < bytesRead;)
+            {
+                DWORD written = 0;
+                if (!WriteFile(stdOut, buffer.get() + totalWritten, bytesRead - totalWritten, &written, nullptr) || written == 0)
+                {
+                    pipe.Release();
+                    WaitForHandleWithUiUpdates(process);
+                    ExitProcess(1);
+                }
+                totalWritten += written;
+            }
+        }
+    }
+
+    DWORD code = 1;
+    if (!WaitForHandleWithUiUpdates(process) || !GetExitCodeProcess(process, &code))
+        ExitProcess(1);
+    ExitProcess(code);
+}
+
+void RunElevated(const std::wstring& cmdLine, const bool waitForExit, const bool relayStdout)
+{
+    if (relayStdout)
+    {
+        RunElevatedStdoutRelay(cmdLine);
+        return;
+    }
+
     PersistedSetting::WritePersistedProperties();
     SmartPointer process(CloseHandle, HANDLE{});
     if (!ShellExecuteWrapper(GetAppFileName(), cmdLine, L"runas",

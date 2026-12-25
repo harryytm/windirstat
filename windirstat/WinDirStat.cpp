@@ -321,9 +321,16 @@ struct LaunchOptions
             std::wstring param = argv.get()[i];
             if (param.starts_with(L'-') || param.starts_with(L'/'))
             {
+                const auto flag = MakeLower(param.substr(1));
+                if (flag == L"stdoutpipe")
+                {
+                    if (!report.pipe.empty() || ++i == argc) return false;
+                    report.pipe = argv.get()[i];
+                    if (!report.pipe.starts_with(StdoutPipePrefix) || report.pipe.size() <= StdoutPipePrefix.size()) return false;
+                    continue;
+                }
                 // A single report command consumes its filename immediately.
                 if (report.id) return false;
-                const auto flag = MakeLower(param.substr(1));
                 if (flag == L"legacyuninstall")
                 {
                     legacyUninstall = true;
@@ -381,6 +388,7 @@ struct LaunchOptions
                 else targets.append(1, wds::chrPipe).append(path);
             }
         }
+        if (!report.pipe.empty() && !(report.IsExport() && IsStdoutPath(report.path))) return false;
         return report.id != ID_LOAD_RESULTS || (targets.empty() && !invalidPath);
     }
 };
@@ -476,12 +484,12 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     if (options.help) { PrintCommandLineHelp(); ExitProcess(0); }
 
     const bool hideApp = m_report.IsExport();
+    const bool isStdout = hideApp && IsStdoutPath(m_report.path);
     const bool autoElevate = IsElevationAvailable() && COptions::AutoElevate && !COptions::ShowElevationPrompt;
 
     // Elevate non-interactive operations before rejecting protected paths or applying changes.
-    // A relaunch cannot inherit standard output, so a dash save continues without elevating.
-    if (autoElevate && ((hideApp && !(m_report.IsExport() && IsStdoutPath(m_report.path))) || options.legacyUninstall))
-        RunElevated(commandLine, hideApp);
+    if (autoElevate && ((hideApp && m_report.pipe.empty()) || options.legacyUninstall))
+        RunElevated(commandLine, hideApp, isStdout);
 
     if (options.legacyUninstall)
     {

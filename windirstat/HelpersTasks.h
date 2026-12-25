@@ -95,11 +95,12 @@ bool IsHibernateEnabled() noexcept;
 bool IsStorageSenseAvailable() noexcept;
 
 // Elevation and privileges
+inline constexpr std::wstring_view StdoutPipePrefix = L"\\\\.\\pipe\\WinDirStat-stdout-";
 bool IsElevationActive() noexcept;
 bool IsElevationAvailable() noexcept;
 inline bool IsElevationPossible() noexcept { return IsElevationActive() || IsElevationAvailable(); }
 bool EnableReadPrivileges() noexcept;
-void RunElevated(const std::wstring& cmdLine, bool waitForExit = false);
+void RunElevated(const std::wstring& cmdLine, bool waitForExit = false, bool relayStdout = false);
 
 // SID helpers
 std::wstring GetNameFromSid(PSID sid);
