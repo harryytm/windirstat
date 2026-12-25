@@ -59,6 +59,7 @@ IDS_COMPUTE_HASH=ハッシュを計算
 IDS_CURRENT_COST_LABEL=現在のコスト (すべてホット)
 IDS_DELETE_TITLE=警告
 IDS_DELETE_WARNING=以下に一覧表示されているファイルを、コンピューターから削除しようとしています。これらのファイルを削除しても安全かどうかを確認する責任はあなたにあります。重要なシステム ファイルを削除すると、システムが正常に動作しなくなる可能性があります。\n\n続行しますか？
+IDS_DIRECTORY_INDEXES_ITEM=<ディレクトリ インデックス>
 IDS_DONT_SHOW_AGAIN=このメッセージをもう表示しない。
 IDS_DRIVE_ITEM_FREEsTOTALs=空き領域 {}/{}
 IDS_DRIVES_ADD_FOLDERS=選択した項目にフォルダーを追加

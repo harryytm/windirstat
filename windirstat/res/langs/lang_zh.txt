@@ -59,6 +59,7 @@ IDS_COMPUTE_HASH=计算哈希值(&H)
 IDS_CURRENT_COST_LABEL=当前成本 (全部热访问)
 IDS_DELETE_TITLE=警告
 IDS_DELETE_WARNING=即将删除下方列出的文件，请自行确认删除安全性。误删系统关键文件可能导致系统故障。\n\n是否继续操作？
+IDS_DIRECTORY_INDEXES_ITEM=<目录索引>
 IDS_DONT_SHOW_AGAIN=不再弹出此提示(&D)
 IDS_DRIVE_ITEM_FREEsTOTALs=剩余 {} 共 {}
 IDS_DRIVES_ADD_FOLDERS=将文件夹添加到当前选择

@@ -56,6 +56,7 @@ class FinderNtfsContext final
     std::unordered_map<ULONGLONG, std::vector<FileRecordName>> m_parentToChildMap;
 
     ULONGLONG m_reservedBytes = 0;
+    ULONGLONG m_indexAllocationBytes = 0;
     bool m_isLoaded = false;
 
     std::wstring_view GetName(const FileRecordName& rec) const noexcept

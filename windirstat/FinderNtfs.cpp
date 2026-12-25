@@ -12,6 +12,8 @@ enum ATTRIBUTE_TYPE_CODE : ULONG
     AttributeStandardInformation = 0x10,
     AttributeFileName = 0x30,
     AttributeData = 0x80,
+    AttributeIndexAllocation = 0xA0,
+    AttributeBitmap = 0xB0,
     AttributeReparsePoint = 0xC0,
     AttributeEnd = 0xFFFFFFFF,
 };
@@ -201,6 +203,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
 {
     m_isLoaded = false;
     m_reservedBytes = 0;
+    m_indexAllocationBytes = 0;
     queue->WaitIfSuspended();
 
     // Trim off excess characters
@@ -281,6 +284,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
         std::vector<std::pair<ULONGLONG, FileRecordBase>> extensionRecords;
         std::unordered_map<ULONGLONG, std::vector<FileRecordName>> children;
         std::vector<wchar_t> nameArena;
+        ULONGLONG indexAllocationBytes = 0;
     };
     std::vector<RecordPartition> partitions(dataRuns.size());
     const auto runIndices = std::views::iota(size_t{}, dataRuns.size());
@@ -493,6 +497,13 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
                             if (!baseRecord.HasWofData) baseRecord.PhysicalSize = 0;
                         }
                     }
+                    else if (curAttribute->TypeCode == AttributeIndexAllocation ||
+                        curAttribute->TypeCode == AttributeBitmap)
+                    {
+                        if (!curAttribute->IsNonResident() || curAttribute->Form.Nonresident.LowestVcn != 0) continue;
+                        if (curAttribute->TypeCode == AttributeBitmap && curAttribute->NameView(endAttribute) != L"$I30") continue;
+                        partition.indexAllocationBytes += curAttribute->NonResidentPhysicalSize(endAttribute);
+                    }
                     else if (curAttribute->TypeCode == AttributeReparsePoint)
                     {
                         if (curAttribute->IsNonResident()) continue;
@@ -554,6 +565,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     for (auto [i, partition] : std::views::enumerate(partitions))
     {
         m_nameArenas[i] = std::move(partition.nameArena);
+        m_indexAllocationBytes += partition.indexAllocationBytes;
 
         for (const auto& [index, record] : partition.extensionRecords)
         {
@@ -594,6 +606,7 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     if (driveitem->SupportsSpaceItems())
     {
         driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
+        driveitem->SetSpaceBytes(CItem::SPACE_DIRECTORY_INDEXES, m_indexAllocationBytes);
     }
     m_isLoaded = true;
     return true;

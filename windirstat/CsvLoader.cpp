@@ -332,9 +332,10 @@ bool ImportedScan::Add(const auto& field)
     else
     {
         parent->AddChild(newitem, true);
-        if (itType == IT_UNKNOWN && parent->SupportsSpaceItems() && indexValue == CItem::SPACE_RESERVED)
+        if (itType == IT_UNKNOWN && parent->SupportsSpaceItems() &&
+            (indexValue == CItem::SPACE_RESERVED || indexValue == CItem::SPACE_DIRECTORY_INDEXES))
         {
-            parent->SetSpaceBytes(CItem::SPACE_RESERVED, physical);
+            parent->SetSpaceBytes(static_cast<CItem::SpaceSubtype>(indexValue), physical);
         }
     }
 

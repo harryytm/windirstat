@@ -403,6 +403,7 @@ void CItem::RemoveAllChildren() const
     if (auto* info = GetFolderInfo()->m_volumeInfo.get())
     {
         info->reservedBytes = 0;
+        info->indexAllocationBytes = 0;
     }
     CMainFrame::Get()->InvokeInMessageThread([this]
     {

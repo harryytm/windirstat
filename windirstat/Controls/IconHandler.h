@@ -52,6 +52,7 @@ private:
     HICON m_freeSpaceImage = nullptr;    // <Free Space>
     HICON m_unknownImage = nullptr;      // <Unknown>
     HICON m_reservedImage = nullptr;     // <Reserved Space>
+    HICON m_directoryIndexesImage = nullptr; // <Directory Indexes>
     HICON m_scanErrorImage = nullptr;    // Incomplete scan
     HICON m_hardlinksImage = nullptr;    // <Hardlinks>
     HICON m_filesImage = nullptr;        // <Files>
@@ -76,6 +77,7 @@ public:
     HICON GetFreeSpaceImage() const { return m_freeSpaceImage; }
     HICON GetUnknownImage() const { return m_unknownImage; }
     HICON GetReservedImage() const { return m_reservedImage; }
+    HICON GetDirectoryIndexesImage() const { return m_directoryIndexesImage; }
     HICON GetScanErrorImage() const { return m_scanErrorImage; }
     HICON GetEmptyImage() const { return m_emptyImage; }
     HICON GetHardlinksImage() const { return m_hardlinksImage; }
@@ -109,6 +111,7 @@ namespace Icons
     void PaintFileSelect(Graphics& g);
     void PaintFiles(Graphics& g);
     void PaintReserved(Graphics& g);
+    void PaintDirectoryIndexes(Graphics& g);
     void PaintFolderAppend(Graphics& g);
     void PaintFilter(Graphics& g, bool active = false);
     void PaintHelp(Graphics& g);

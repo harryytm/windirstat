@@ -31,6 +31,7 @@ void CIconHandler::Initialize()
         m_largestImage = Icons::IconFromFontChar(L'⋙', DarkMode::SystemColor(COLOR_WINDOWTEXT));
         m_unknownImage = Icons::IconFromFontChar(L'?', RGB(0xCC,0xB8,0x66), true);
         m_reservedImage = Icons::MakeIcon(GetSystemMetrics(SM_CXICON), Icons::PaintReserved);
+        m_directoryIndexesImage = Icons::MakeIcon(GetSystemMetrics(SM_CXICON), Icons::PaintDirectoryIndexes);
         m_scanErrorImage = LoadIconW(nullptr, IDI_WARNING);
         const auto placeholder = GetSysDirectory() + L"\\~";
         m_defaultFileImage = FetchShellIcon(placeholder, 0, FILE_ATTRIBUTE_NORMAL);
@@ -151,7 +152,8 @@ void CIconHandler::DrawIcon(CDC* hdc, HICON image, const CPoint & pt, const CSiz
         else
         {
             const auto painters = { std::pair{ m_filesImage, &Icons::PaintFiles },
-                { m_reservedImage, &Icons::PaintReserved } };
+                { m_reservedImage, &Icons::PaintReserved },
+                { m_directoryIndexesImage, &Icons::PaintDirectoryIndexes } };
             const auto painter = std::ranges::find(painters, image, &std::pair<HICON, void(*)(Gdiplus::Graphics&)>::first);
             entry->second = painter != painters.end() ? Icons::MakeIcon(size, painter->second) : Icons::ScaleIcon(image, size);
         }
@@ -375,6 +377,29 @@ namespace Icons
         g.FillRectangle(&baseBrush, 12, 50, 40, 8);
         g.DrawRectangle(&basePen, 12, 50, 40, 8);
         g.DrawLine(&baseTopPen, 13, 51, 51, 51);
+    }
+
+    void PaintDirectoryIndexes(Graphics& g)
+    {
+        // Tabbed A-Z index book: lined card with 3 folder-yellow right-edge tabs
+        const SolidBrush tabBrush(C(255, 231, 146)), pageBrush(C(255, 255, 255)),
+            spineBrush(C(224, 224, 224)), lineBrush(C(115, 115, 115));
+        Pen tabPen(C(218, 173, 48), 3.0f), bookPen(C(110, 110, 110), 3.0f);
+        tabPen.SetLineJoin(LineJoinRound);
+        bookPen.SetLineJoin(LineJoinRound);
+
+        for (const int y : { 10, 26, 42 })
+        {
+            g.FillRectangle(&tabBrush, 44, y, 12, 12);
+            g.DrawRectangle(&tabPen, 44, y, 12, 12);
+        }
+
+        g.FillRectangle(&pageBrush, 8, 6, 36, 52);
+        g.FillRectangle(&spineBrush, 10, 8, 5, 48);
+        g.DrawRectangle(&bookPen, 8, 6, 36, 52);
+
+        const Rect lines[] = { {19, 16, 19, 4}, {19, 30, 19, 4}, {19, 44, 14, 4} };
+        for (const auto& line : lines) g.FillRectangle(&lineBrush, line);
     }
 
     void PaintFolderAppend(Graphics& g)

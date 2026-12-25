@@ -268,6 +268,7 @@ public:
     {
         SPACE_UNKNOWN = 0,
         SPACE_RESERVED = 1,
+        SPACE_DIRECTORY_INDEXES = 2,
     };
 
     // Drive/Volume Specific
@@ -392,6 +393,7 @@ private:
         struct VolumeInfo
         {
             ULONGLONG reservedBytes = 0;
+            ULONGLONG indexAllocationBytes = 0;
         };
         std::unique_ptr<VolumeInfo> m_volumeInfo;
         std::atomic<ULONG> m_tstart = 0;  // time this node started enumerating

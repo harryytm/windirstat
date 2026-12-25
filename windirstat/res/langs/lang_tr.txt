@@ -59,6 +59,7 @@ IDS_COMPUTE_HASH=Karma Hesapla
 IDS_CURRENT_COST_LABEL=Geçerli Maliyet (Tamamı Sıcak)
 IDS_DELETE_TITLE=Uyarı
 IDS_DELETE_WARNING=Aşağıda listelenen dosyaları bilgisayarınızdan silmek üzeresiniz. Bu dosyaları silmenin güvenli olup olmadığını kontrol etmek sizin sorumluluğunuzdadır. Önemli sistem dosyalarının silinmesi sistemin çalışmamasına neden olabilir.\n\nDevam etmek istiyor musunuz?
+IDS_DIRECTORY_INDEXES_ITEM=<Dizin İndeksleri>
 IDS_DONT_SHOW_AGAIN=Bu mesajı bir daha gösterme.
 IDS_DRIVE_ITEM_FREEsTOTALs={} boş, toplam {}
 IDS_DRIVES_ADD_FOLDERS=Seçime klasör ekle

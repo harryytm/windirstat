@@ -59,6 +59,7 @@ IDS_COMPUTE_HASH=Hash berekenen
 IDS_CURRENT_COST_LABEL=Huidige kosten (alles in hete laag)
 IDS_DELETE_TITLE=Waarschuwing
 IDS_DELETE_WARNING=U staat op het punt de hieronder vermelde bestanden van uw computer te verwijderen. Het is uw verantwoordelijkheid te verifiëren of het veilig is deze bestanden te verwijderen. Het verwijderen van belangrijke systeembestanden kan leiden tot systeemstoringen.\n\nWilt u doorgaan?
+IDS_DIRECTORY_INDEXES_ITEM=<Mapindexen>
 IDS_DONT_SHOW_AGAIN=Dit bericht niet meer tonen.
 IDS_DRIVE_ITEM_FREEsTOTALs={} vrij van {}
 IDS_DRIVES_ADD_FOLDERS=Mappen aan de selectie toevoegen

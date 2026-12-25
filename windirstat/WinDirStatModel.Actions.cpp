@@ -1496,6 +1496,7 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
             {
                 item->CreateSpaceItem(IT_UNKNOWN, CItem::SPACE_RESERVED);
             }
+            item->CreateSpaceItem(IT_UNKNOWN, CItem::SPACE_DIRECTORY_INDEXES);
         }
 
         // Handle hardlink counting for the drive

@@ -59,6 +59,7 @@ IDS_COMPUTE_HASH=Beregn hash
 IDS_CURRENT_COST_LABEL=Nåværende kostnad (alt på varmt nivå)
 IDS_DELETE_TITLE=Advarsel
 IDS_DELETE_WARNING=Du er i ferd med å slette filene som er oppført nedenfor fra din datamaskin. Det er ditt ansvar å kontrollere om det er trygt å slette disse filene. Å slette viktige systemfiler kan føre til at systemet fungerer feilaktig.\n\nVil du fortsette?
+IDS_DIRECTORY_INDEXES_ITEM=<Mappeindekser>
 IDS_DONT_SHOW_AGAIN=Ikke vis denne meldingen igjen.
 IDS_DRIVE_ITEM_FREEsTOTALs={} ledig av {}
 IDS_DRIVES_ADD_FOLDERS=Legg til mapper i utvalget
