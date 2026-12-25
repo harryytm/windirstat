@@ -30,6 +30,7 @@ void CIconHandler::Initialize()
         m_searchImage = Icons::IconFromFontChar(L'⊙', DarkMode::SystemColor(COLOR_WINDOWTEXT));
         m_largestImage = Icons::IconFromFontChar(L'⋙', DarkMode::SystemColor(COLOR_WINDOWTEXT));
         m_unknownImage = Icons::IconFromFontChar(L'?', RGB(0xCC,0xB8,0x66), true);
+        m_reservedImage = Icons::MakeIcon(GetSystemMetrics(SM_CXICON), Icons::PaintReserved);
         m_scanErrorImage = LoadIconW(nullptr, IDI_WARNING);
         const auto placeholder = GetSysDirectory() + L"\\~";
         m_defaultFileImage = FetchShellIcon(placeholder, 0, FILE_ATTRIBUTE_NORMAL);
@@ -145,9 +146,15 @@ void CIconHandler::DrawIcon(CDC* hdc, HICON image, const CPoint & pt, const CSiz
     {
         const auto glyphs = { std::pair{ m_emptyImage, L'▢' }, { m_hardlinksImage, L'⧉' },
             { m_dupesImage, L'⧈' }, { m_searchImage, L'⊙' }, { m_largestImage, L'⋙' } };
-        const auto glyph = std::ranges::find(glyphs, image, &std::pair<HICON, wchar_t>::first);
-        entry->second = glyph != glyphs.end() ? Icons::IconFromFontChar(glyph->second, color, false, size) :
-            image == m_filesImage ? Icons::MakeIcon(size, Icons::PaintFiles) : Icons::ScaleIcon(image, size);
+        if (const auto glyph = std::ranges::find(glyphs, image, &std::pair<HICON, wchar_t>::first); glyph != glyphs.end())
+            entry->second = Icons::IconFromFontChar(glyph->second, color, false, size);
+        else
+        {
+            const auto painters = { std::pair{ m_filesImage, &Icons::PaintFiles },
+                { m_reservedImage, &Icons::PaintReserved } };
+            const auto painter = std::ranges::find(painters, image, &std::pair<HICON, void(*)(Gdiplus::Graphics&)>::first);
+            entry->second = painter != painters.end() ? Icons::MakeIcon(size, painter->second) : Icons::ScaleIcon(image, size);
+        }
     }
     if (entry->second.IsValid()) image = entry->second;
     DrawIconEx(*hdc, pt.x, pt.y, image, sz.cx, sz.cy, 0, nullptr, DI_NORMAL);
@@ -350,6 +357,24 @@ namespace Icons
 
         const SolidBrush textBrush(C(0, 120, 212));
         for (const int i : std::views::iota(0, 3)) g.FillRectangle(&textBrush, 12, 36 + i * 8, 24, 4);
+    }
+
+    void PaintReserved(Graphics& g)
+    {
+        // UK two-piece safety traffic cone
+        const Point cone[] = { {29, 6}, {35, 6}, {46, 50}, {18, 50} };
+        const Point stripe[] = { {26, 18}, {38, 18}, {42, 34}, {22, 34} };
+        const SolidBrush coneBrush(C(224, 49, 36)), stripeBrush(C(248, 248, 248)), baseBrush(C(74, 74, 74));
+        Pen conePen(C(166, 28, 20), 2.5f), basePen(C(34, 34, 34), 2.5f), baseTopPen(C(96, 96, 96), 1.5f);
+        conePen.SetLineJoin(LineJoinRound);
+        basePen.SetLineJoin(LineJoinRound);
+
+        g.FillPolygon(&coneBrush, cone, static_cast<INT>(std::size(cone)));
+        g.FillPolygon(&stripeBrush, stripe, static_cast<INT>(std::size(stripe)));
+        g.DrawPolygon(&conePen, cone, static_cast<INT>(std::size(cone)));
+        g.FillRectangle(&baseBrush, 12, 50, 40, 8);
+        g.DrawRectangle(&basePen, 12, 50, 40, 8);
+        g.DrawLine(&baseTopPen, 13, 51, 51, 51);
     }
 
     void PaintFolderAppend(Graphics& g)

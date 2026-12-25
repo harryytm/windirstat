@@ -264,6 +264,12 @@ public:
     int TmiGetChildCount() const noexcept;
     ULONGLONG TmiGetSize() const noexcept;
 
+    enum SpaceSubtype : ULONGLONG
+    {
+        SPACE_UNKNOWN = 0,
+        SPACE_RESERVED = 1,
+    };
+
     // Drive/Volume Specific
     bool IsRootItem() const noexcept { return IsTypeOrFlag(ITF_ROOTITEM); }
     bool SupportsSpaceItems() const noexcept;
@@ -273,8 +279,9 @@ public:
     ULONGLONG GetProgressPos() const;
     static int GetSizeProportionWidth() { return 105; }
     CItem* FindRecyclerItem() const;
-    void CreateSpaceItem(ITEMTYPE type);
-    CItem* FindChildByType(ITEMTYPE type) const;
+    void CreateSpaceItem(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN);
+    CItem* FindChildByType(ITEMTYPE type, SpaceSubtype subtype = SPACE_UNKNOWN) const;
+    void SetSpaceBytes(SpaceSubtype subtype, ULONGLONG bytes);
     void UpdateSpaceItems(bool updateUnknown = false);
     void RemoveSpaceItem(CItem* child);
     void UpwardDrivePacman() const;
@@ -382,6 +389,11 @@ private:
     {
         std::vector<CItem*> m_children;
         std::unique_ptr<wchar_t[]> m_driveName;
+        struct VolumeInfo
+        {
+            ULONGLONG reservedBytes = 0;
+        };
+        std::unique_ptr<VolumeInfo> m_volumeInfo;
         std::atomic<ULONG> m_tstart = 0;  // time this node started enumerating
         std::atomic<ULONG> m_tfinish = 0; // time this node finished enumerating
         std::atomic<ULONG> m_files = 0;   // # Files in subtree
@@ -393,6 +405,14 @@ private:
     CHILDINFO* GetFolderInfo() const noexcept
     {
         return IsLeaf() ? nullptr : reinterpret_cast<CHILDINFO*>(const_cast<CItem*>(this) + 1);
+    }
+
+    CHILDINFO::VolumeInfo* EnsureVolumeInfo() const
+    {
+        if (IsLeaf()) return nullptr;
+        auto& info = GetFolderInfo()->m_volumeInfo;
+        if (!info) info = std::make_unique<CHILDINFO::VolumeInfo>();
+        return info.get();
     }
 
     std::atomic<ULONGLONG> m_sizePhysical = 0; // Total physical size of self or subtree

@@ -55,6 +55,7 @@ class FinderNtfsContext final
     std::vector<std::vector<wchar_t>> m_nameArenas;
     std::unordered_map<ULONGLONG, std::vector<FileRecordName>> m_parentToChildMap;
 
+    ULONGLONG m_reservedBytes = 0;
     bool m_isLoaded = false;
 
     std::wstring_view GetName(const FileRecordName& rec) const noexcept

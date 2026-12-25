@@ -400,6 +400,10 @@ void CItem::RemoveAllChildren() const
     }
 
     if (IsLeaf()) return;
+    if (auto* info = GetFolderInfo()->m_volumeInfo.get())
+    {
+        info->reservedBytes = 0;
+    }
     CMainFrame::Get()->InvokeInMessageThread([this]
     {
         CFileTreeControl::Get()->OnRemovingAllChildren(this);

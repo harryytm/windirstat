@@ -392,7 +392,8 @@ HICON CItem::GetIcon()
         return viewState->icon;
     }
     if (IsTypeOrFlag(IT_UNKNOWN))    {
-        viewState->icon = GetIconHandler()->GetUnknownImage();
+        viewState->icon = GetIndex() == SPACE_RESERVED ?
+            GetIconHandler()->GetReservedImage() : GetIconHandler()->GetUnknownImage();
         return viewState->icon;
     }
     // Hardlink snapshot rows must not enqueue callbacks that can outlive the snapshot.
@@ -624,23 +625,47 @@ CItem* CItem::FindRecyclerItem() const
     return nullptr;
 }
 
-void CItem::CreateSpaceItem(const ITEMTYPE type)
+void CItem::CreateSpaceItem(const ITEMTYPE type, const SpaceSubtype subtype)
 {
     assert(SupportsSpaceItems() && (type == IT_FREESPACE || type == IT_UNKNOWN));
+    if (FindChildByType(type, subtype) != nullptr) return;
+    std::wstring_view label = IDS_UNKNOWN_ITEM;
+    ULONGLONG size = 0;
+    if (type == IT_FREESPACE)
+    {
+        label = IDS_FREESPACE_ITEM;
+        size = std::get<1>(CDirStatApp::GetFreeDiskSpace(GetPath()));
+    }
+    else if (subtype == SPACE_RESERVED)
+    {
+        const auto* info = GetFolderInfo()->m_volumeInfo.get();
+        size = info ? info->reservedBytes : 0;
+        if (size == 0) return;
+        label = IDS_RESERVED_ITEM;
+    }
     UpwardSetUndone();
-    const auto label = type == IT_FREESPACE ? IDS_FREESPACE_ITEM : IDS_UNKNOWN_ITEM;
-    const auto size = type == IT_FREESPACE ? std::get<1>(CDirStatApp::GetFreeDiskSpace(GetPath())) : 0;
     const auto child = CItem::Create(type, Localization::Lookup(label));
+    if (subtype != SPACE_UNKNOWN) child->SetIndex(subtype);
     child->SetSizePhysical(size);
     child->SetDone();
     AddChild(child);
 }
 
-CItem* CItem::FindChildByType(const ITEMTYPE type) const
+CItem* CItem::FindChildByType(const ITEMTYPE type, const SpaceSubtype subtype) const
 {
     const auto& children = GetChildren();
-    const auto it = std::ranges::find_if(children, [type](const CItem* child) { return child->IsTypeOrFlag(type); });
+    const auto it = std::ranges::find_if(children, [type, subtype](const CItem* child)
+    {
+        return child->IsTypeOrFlag(type) && (type != IT_UNKNOWN || child->GetIndex() == subtype);
+    });
     return it != children.end() ? *it : nullptr;
+}
+
+void CItem::SetSpaceBytes(const SpaceSubtype subtype, const ULONGLONG bytes)
+{
+    auto* info = EnsureVolumeInfo();
+    if (!info) return;
+    if (subtype == SPACE_RESERVED) info->reservedBytes = bytes;
 }
 
 void CItem::UpdateSpaceItems(const bool updateUnknown)
@@ -1160,7 +1185,8 @@ COLORREF CItem::GetGraphColor() const
 {
     if (IsTypeOrFlag(IT_UNKNOWN))
     {
-        return RGB(255, 255, 0) | CTreeMap::COLORFLAG_LIGHTER;
+        return GetIndex() == SPACE_RESERVED ? RGB(100, 130, 165) | CTreeMap::COLORFLAG_DARKER :
+            RGB(255, 255, 0) | CTreeMap::COLORFLAG_LIGHTER;
     }
 
     if (IsTypeOrFlag(ITF_PREVIEW))

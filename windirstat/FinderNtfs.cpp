@@ -200,6 +200,7 @@ using STANDARD_INFORMATION = struct STANDARD_INFORMATION
 bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
 {
     m_isLoaded = false;
+    m_reservedBytes = 0;
     queue->WaitIfSuspended();
 
     // Trim off excess characters
@@ -218,6 +219,8 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     ULONG bytesReturned;
     if (!DeviceIoControl(volumeHandle, FSCTL_GET_NTFS_VOLUME_DATA, nullptr, 0, &volumeInfo, sizeof(volumeInfo), &bytesReturned, nullptr) ||
         volumeInfo.BytesPerFileRecordSegment == 0) return false;
+    m_reservedBytes = static_cast<ULONGLONG>(std::max<LONGLONG>(0, volumeInfo.TotalReserved.QuadPart)) *
+        volumeInfo.BytesPerCluster;
 
     // Get MFT retrieval pointers
     const SmartPointer fileHandle(CloseHandle, CreateFile((volumePath + L"\\$MFT::$DATA").c_str(), FILE_READ_ATTRIBUTES | SYNCHRONIZE,
@@ -588,6 +591,10 @@ bool FinderNtfsContext::LoadRoot(CItem* driveitem, BlockingQueue<CItem*>* queue)
     }
 
     driveitem->SetIndex(rootReference);
+    if (driveitem->SupportsSpaceItems())
+    {
+        driveitem->SetSpaceBytes(CItem::SPACE_RESERVED, m_reservedBytes);
+    }
     m_isLoaded = true;
     return true;
 }

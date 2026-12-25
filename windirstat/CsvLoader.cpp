@@ -320,15 +320,23 @@ bool ImportedScan::Add(const auto& field)
         index.find_first_not_of(L"0123456789ABCDEFabcdef", 2) != index.npos) return false;
     const auto logical = wcstoull(field(FIELD_SIZE_LOGICAL).data(), nullptr, 10);
     const auto physical = isRemote ? logical : wcstoull(field(FIELD_SIZE_PHYSICAL).data(), nullptr, 10);
+    const auto indexValue = wcstoull(index.data(), nullptr, 16);
     CItem* newitem = CItem::Create(type, mtpName.empty() ? displayName : std::wstring_view(mtpName),
-        FromTimeString(field(FIELD_LAST_CHANGE)), physical, logical, wcstoull(index.data(), nullptr, 16), attrs,
+        FromTimeString(field(FIELD_LAST_CHANGE)), physical, logical, indexValue, attrs,
         wcstoul(field(FIELD_FILES).data(), nullptr, 10), wcstoul(field(FIELD_FOLDERS).data(), nullptr, 10));
     if (isMtpRoot)
         newitem->SetIndex(FinderMtp::RegisterPath(mtpPath, !mtpName.empty() ? mtpPath : std::wstring{}));
 
     if (isRoot) m_root.reset(newitem);
     else if (isInRoot) root->AddChild(newitem, true);
-    else parent->AddChild(newitem, true);
+    else
+    {
+        parent->AddChild(newitem, true);
+        if (itType == IT_UNKNOWN && parent->SupportsSpaceItems() && indexValue == CItem::SPACE_RESERVED)
+        {
+            parent->SetSpaceBytes(CItem::SPACE_RESERVED, physical);
+        }
+    }
 
     assert(newitem->IsMtpRoot() == isMtpRoot);
 

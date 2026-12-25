@@ -51,6 +51,7 @@ private:
 
     HICON m_freeSpaceImage = nullptr;    // <Free Space>
     HICON m_unknownImage = nullptr;      // <Unknown>
+    HICON m_reservedImage = nullptr;     // <Reserved Space>
     HICON m_scanErrorImage = nullptr;    // Incomplete scan
     HICON m_hardlinksImage = nullptr;    // <Hardlinks>
     HICON m_filesImage = nullptr;        // <Files>
@@ -74,6 +75,7 @@ public:
     HICON GetJunctionProtectedImage() const { return m_junctionProtected; }
     HICON GetFreeSpaceImage() const { return m_freeSpaceImage; }
     HICON GetUnknownImage() const { return m_unknownImage; }
+    HICON GetReservedImage() const { return m_reservedImage; }
     HICON GetScanErrorImage() const { return m_scanErrorImage; }
     HICON GetEmptyImage() const { return m_emptyImage; }
     HICON GetHardlinksImage() const { return m_hardlinksImage; }
@@ -106,6 +108,7 @@ namespace Icons
     void PaintEditCopyClipboard(Graphics& g);
     void PaintFileSelect(Graphics& g);
     void PaintFiles(Graphics& g);
+    void PaintReserved(Graphics& g);
     void PaintFolderAppend(Graphics& g);
     void PaintFilter(Graphics& g, bool active = false);
     void PaintHelp(Graphics& g);
