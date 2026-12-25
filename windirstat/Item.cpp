@@ -402,10 +402,7 @@ void CItem::RemoveAllChildren() const
     if (IsLeaf()) return;
     if (auto* info = GetFolderInfo()->m_volumeInfo.get())
     {
-        info->reservedBytes = 0;
-        info->indexAllocationBytes = 0;
-        info->residentFiles = 0;
-        info->residentBytes = 0;
+        info->snapshot = {};
     }
     CMainFrame::Get()->InvokeInMessageThread([this]
     {

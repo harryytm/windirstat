@@ -78,6 +78,7 @@ enum : std::uint8_t
     FIELD_ATTRIBUTES_WDS,
     FIELD_INDEX,
     FIELD_OWNER,
+    FIELD_VOLUME_INFO,
     FIELD_COUNT
 };
 
@@ -141,8 +142,78 @@ static std::vector<std::wstring> GetScanColumns()
         Localization::Lookup(IDS_COL_LAST_CHANGE),
         Localization::LookupNeutral(IDS_APP_TITLE) + L" " + Localization::Lookup(IDS_COL_ATTRIBUTES),
         Localization::Lookup(IDS_COL_INDEX),
-        Localization::Lookup(IDS_COL_OWNER)
+        Localization::Lookup(IDS_COL_OWNER),
+        Localization::LookupNeutral(IDS_APP_TITLE) + L" Volume"
     };
+}
+
+struct VolumeInfoField
+{
+    std::string_view key;
+    ULONGLONG CItem::VolumeSnapshot::* member;
+};
+
+static constexpr std::array<VolumeInfoField, 6> VolumeInfoFields = {{
+    { "total",    &CItem::VolumeSnapshot::totalBytes },
+    { "free",     &CItem::VolumeSnapshot::freeBytes },
+    { "reserved", &CItem::VolumeSnapshot::reservedBytes },
+    { "indx",     &CItem::VolumeSnapshot::indexAllocationBytes },
+    { "resfiles", &CItem::VolumeSnapshot::residentFiles },
+    { "resbytes", &CItem::VolumeSnapshot::residentBytes },
+}};
+
+static std::string FormatVolumeInfo(const CItem* item)
+{
+    if (!item->SupportsSpaceItems()) return {};
+    const auto snapshot = item->GetVolumeSnapshot();
+    if (!snapshot.HasAny()) return {};
+
+    std::string out;
+    for (const auto& entry : VolumeInfoFields)
+    {
+        const ULONGLONG value = snapshot.*entry.member;
+        if (value == 0) continue;
+        if (!out.empty()) out.push_back(';');
+        std::format_to(std::back_inserter(out), "{}={}", entry.key, value);
+    }
+    return out;
+}
+
+static CItem::VolumeSnapshot ParseVolumeInfo(std::wstring_view text)
+{
+    CItem::VolumeSnapshot snapshot;
+    while (!text.empty())
+    {
+        const size_t sep = text.find(L';');
+        const auto part = text.substr(0, sep);
+        text = sep == text.npos ? std::wstring_view{} : text.substr(sep + 1);
+
+        const size_t eq = part.find(L'=');
+        if (eq == part.npos) continue;
+        const auto key = part.substr(0, eq);
+        const auto valueText = part.substr(eq + 1);
+        const auto it = std::ranges::find_if(VolumeInfoFields, [key](const auto& entry)
+        {
+            return std::ranges::equal(entry.key, key, [](const char a, const wchar_t b) noexcept
+            {
+                return static_cast<wchar_t>(static_cast<unsigned char>(a)) == b;
+            });
+        });
+        if (it == VolumeInfoFields.end() || valueText.empty()) continue;
+
+        ULONGLONG value = 0;
+        bool valid = true;
+        for (const wchar_t ch : valueText)
+        {
+            if (ch < L'0' || ch > L'9') { valid = false; break; }
+            const ULONGLONG digit = static_cast<ULONGLONG>(ch - L'0');
+            if (value > (std::numeric_limits<ULONGLONG>::max() - digit) / 10) { valid = false; break; }
+            value = value * 10 + digit;
+        }
+        if (valid) snapshot.*it->member = value;
+    }
+    snapshot.isSnapshot = snapshot.totalBytes > 0;
+    return snapshot;
 }
 
 static std::array<size_t, FIELD_COUNT> ParseHeaderLine(const std::vector<std::wstring_view>& header)
@@ -224,6 +295,10 @@ CItem* ImportedScan::Finish()
         }
         item->SortItemsBySize(COptions::TreeMapUseLogical);
         item->ReconcileScanResult();
+        if (item->SupportsSpaceItems() && item->GetVolumeSnapshot().isSnapshot)
+        {
+            item->UpdateSpaceItems(false);
+        }
     }
     return m_root.release();
 }
@@ -338,6 +413,14 @@ bool ImportedScan::Add(const auto& field)
             parent->SetSpaceBytes(static_cast<CItem::SpaceSubtype>(indexValue), physical);
         }
     }
+    if (newitem->SupportsSpaceItems())
+    {
+        if (const auto volumeInfo = field(FIELD_VOLUME_INFO); !volumeInfo.empty())
+        {
+            if (const auto snapshot = ParseVolumeInfo(volumeInfo); snapshot.HasAny())
+                newitem->SetVolumeSnapshot(snapshot);
+        }
+    }
 
     assert(newitem->IsMtpRoot() == isMtpRoot);
 
@@ -401,7 +484,10 @@ static CItem* LoadResultsCsv(ReportReader& reader)
 
         // Reject incomplete rows instead of publishing a partial imported tree.
         if (fields.size() < requiredFields) return nullptr;
-        const auto field = [&](const size_t index) { return fields[orderMap[index]]; };
+        const auto field = [&](const size_t index) -> std::wstring_view {
+            const size_t column = orderMap[index];
+            return column < fields.size() ? fields[column] : std::wstring_view{};
+        };
         if (!scan.Add(field)) return nullptr;
     }
 
@@ -641,7 +727,7 @@ ScanReport::Fields ScanReport::GetFields(const CItem* item, const char* unknownP
 }
 
 static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
-    const std::vector<std::wstring>& cols, const bool includeOwner)
+    const std::vector<std::wstring>& cols, const bool includeOwner, const bool includeVolumeInfo)
 {
     return SaveCsv(outf, cols, report.items, false, [&](const CItem* item, std::string& buffer)
     {
@@ -660,6 +746,12 @@ static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
             std::to_underlying(row.type),
             row.index);
         if (includeOwner) std::format_to(std::back_inserter(buffer), R"(,"{}")", WideToUtf8(item->GetOwner(true)));
+        if (includeVolumeInfo)
+        {
+            if (const auto volume = FormatVolumeInfo(item); !volume.empty())
+                std::format_to(std::back_inserter(buffer), R"(,"{}")", volume);
+            else buffer += ',';
+        }
     });
 }
 
@@ -687,7 +779,7 @@ static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
 }
 
 static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
-    const std::vector<std::wstring>& cols, const bool includeOwner)
+    const std::vector<std::wstring>& cols, const bool includeOwner, const bool includeVolumeInfo)
 {
     return SaveJson(outf, cols, report.items, [&](const CItem* item, const auto& keys, std::string& buffer)
     {
@@ -709,6 +801,11 @@ static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
         append(FIELD_ATTRIBUTES_WDS, std::format("\"0x{:08X}\"", std::to_underlying(row.type)));
         append(FIELD_INDEX, std::format("\"0x{:016X}\"", row.index));
         if (includeOwner) append(FIELD_OWNER, JsonQuoteW(item->GetOwner(true)));
+        if (includeVolumeInfo)
+        {
+            if (const auto volume = FormatVolumeInfo(item); !volume.empty())
+                append(keys.size() - 1, JsonQuote(volume));
+        }
         buffer += "\r\n}";
     });
 }
@@ -717,11 +814,16 @@ bool SaveResults(const std::wstring& path, CItem* rootItem)
 {
     const ScanReport report(rootItem);
     const bool includeOwner = COptions::IsColumnVisible(COptions::FileTreeColumnVisibility.Obj(), COL_OWNER);
+    const bool includeVolumeInfo = std::ranges::any_of(report.items, [](const CItem* item)
+    {
+        return item->SupportsSpaceItems() && item->GetVolumeSnapshot().HasAny();
+    });
 
     auto cols = GetScanColumns();
+    if (!includeVolumeInfo) cols.erase(cols.begin() + FIELD_VOLUME_INFO);
     if (!includeOwner) cols.erase(cols.begin() + FIELD_OWNER);
 
-    return SaveReport(path, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner);
+    return SaveReport(path, SaveResultsCsv, SaveResultsJson, report, cols, includeOwner, includeVolumeInfo);
 }
 
 static std::vector<std::tuple<std::wstring_view, const CItem*, bool>>
