@@ -1368,6 +1368,7 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
     FinderWsl finderWsl(&contextWsl);
     FinderMtp finderMtp;
     FinderRemote finderRemote(remoteSource, queue);
+    std::unordered_map<const CItem*, FinderBasicContext> mountContexts;
     const bool filterDirectories = CFiltering::HasDirectoryFilters();
 
     for (auto itemOpt = queue->Pop(); itemOpt.has_value(); itemOpt = queue->Pop())
@@ -1403,6 +1404,11 @@ void CItem::ScanItems(BlockingQueue<CItem*> * queue, FinderNtfsContext& contextN
             {
                 // Only a selected WSL tree is read through its share, whose details this queue's context holds
                 if (!wslHelper) item->SetIndex(0);
+            }
+            else if (const CItem* volumeRoot = item->GetVolumeRoot();
+                volumeRoot->IsTypeOrFlag(ITRP_MOUNT) && !volumeRoot->IsScanRoot())
+            {
+                basicContext = &mountContexts.try_emplace(volumeRoot, volumeRoot).first->second;
             }
             else if (folderContexts != nullptr)
             {
