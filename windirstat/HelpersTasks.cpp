@@ -375,8 +375,8 @@ static void RunElevatedStdoutRelay(const std::wstring& cmdLine)
     if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(nonce.data()),
         static_cast<ULONG>(sizeof(nonce)), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return;
 
-    // Grant full access to the current user and read/write attributes+data to Administrators (for OTS UAC).
-    const std::wstring sddl = std::format(L"D:P(A;;GA;;;{})(A;;GRGW;;;BA)", userSid);
+    // Grant full access to the current user and write access to Administrators (for OTS UAC).
+    const std::wstring sddl = std::format(L"D:P(A;;GA;;;{})(A;;GW;;;BA)", userSid);
     SmartPointer securityDesc(LocalFree, PSECURITY_DESCRIPTOR{});
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &securityDesc, nullptr))
         return;
@@ -402,42 +402,49 @@ static void RunElevatedStdoutRelay(const std::wstring& cmdLine)
     SmartPointer ioEvent(CloseHandle, CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!ioEvent.IsValid()) ExitProcess(1);
 
-    // Wait for either the elevated child to connect or exit early on failure.
-    OVERLAPPED ov{ .hEvent = ioEvent };
-    bool connected = ConnectNamedPipe(pipe, &ov) != FALSE;
-    if (!connected)
+    // Wait for the elevated child to connect, rejecting unrelated clients without aborting.
+    bool connected = false;
+    while (!connected)
     {
-        if (const DWORD err = GetLastError(); err == ERROR_PIPE_CONNECTED)
+        ResetEvent(ioEvent);
+        OVERLAPPED ov{ .hEvent = ioEvent };
+        if (!ConnectNamedPipe(pipe, &ov))
+        {
+            const DWORD err = GetLastError();
+            if (err == ERROR_IO_PENDING)
+            {
+                const std::array<HANDLE, 2> waitHandles{ ioEvent, process };
+                const DWORD waitResult = WaitForMultipleObjects(2, waitHandles.data(), FALSE, INFINITE);
+                if (waitResult != WAIT_OBJECT_0)
+                {
+                    CancelIoEx(pipe, &ov);
+                    DWORD ignored = 0;
+                    GetOverlappedResult(pipe, &ov, &ignored, TRUE);
+                    break;
+                }
+                DWORD ignored = 0;
+                if (!GetOverlappedResult(pipe, &ov, &ignored, FALSE) && GetLastError() != ERROR_NO_DATA) break;
+            }
+            else if (err != ERROR_PIPE_CONNECTED && err != ERROR_NO_DATA)
+            {
+                break;
+            }
+        }
+
+        ULONG clientPid = 0;
+        if (GetNamedPipeClientProcessId(pipe, &clientPid) && clientPid == GetProcessId(process))
         {
             connected = true;
         }
-        else if (err == ERROR_IO_PENDING)
+        else
         {
-            const std::array<HANDLE, 2> waitHandles{ ioEvent, process };
-            const DWORD waitResult = WaitForMultipleObjects(2, waitHandles.data(), FALSE, INFINITE);
-            if (waitResult == WAIT_OBJECT_0)
-            {
-                DWORD ignored = 0;
-                connected = GetOverlappedResult(pipe, &ov, &ignored, FALSE) != FALSE;
-            }
-            else
-            {
-                CancelIoEx(pipe, &ov);
-                DWORD ignored = 0;
-                GetOverlappedResult(pipe, &ov, &ignored, TRUE);
-            }
+            DisconnectNamedPipe(pipe);
+            if (WaitForSingleObject(process, 0) != WAIT_TIMEOUT) break;
         }
     }
 
     if (connected)
     {
-        ULONG clientPid = 0;
-        if (!GetNamedPipeClientProcessId(pipe, &clientPid) || clientPid != GetProcessId(process))
-        {
-            DisconnectNamedPipe(pipe);
-            ExitProcess(1);
-        }
-
         const auto buffer = std::make_unique_for_overwrite<BYTE[]>(pipeBufferSize);
         for (;;)
         {

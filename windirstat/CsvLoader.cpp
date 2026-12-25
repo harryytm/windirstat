@@ -653,8 +653,9 @@ static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
     if (!outputPipe.empty())
     {
         const HANDLE hPipe = CreateFileW(outputPipe.c_str(), GENERIC_WRITE, 0, nullptr,
-            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr);
         if (hPipe == INVALID_HANDLE_VALUE) return false;
+        if (GetFileType(hPipe) != FILE_TYPE_PIPE) { CloseHandle(hPipe); return false; }
         const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(hPipe), _O_WRONLY | _O_BINARY);
         if (fd == -1) { CloseHandle(hPipe); return false; }
         SmartPointer file(fclose, _fdopen(fd, "wb"));

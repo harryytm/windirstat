@@ -326,7 +326,7 @@ struct LaunchOptions
                 {
                     if (!report.pipe.empty() || ++i == argc) return false;
                     report.pipe = argv.get()[i];
-                    if (!report.pipe.starts_with(StdoutPipePrefix) || report.pipe.size() <= StdoutPipePrefix.size()) return false;
+                    if (!IsStdoutPipeName(report.pipe)) return false;
                     continue;
                 }
                 // A single report command consumes its filename immediately.

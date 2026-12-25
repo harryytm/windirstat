@@ -96,6 +96,17 @@ bool IsStorageSenseAvailable() noexcept;
 
 // Elevation and privileges
 inline constexpr std::wstring_view StdoutPipePrefix = L"\\\\.\\pipe\\WinDirStat-stdout-";
+constexpr bool IsStdoutPipeName(const std::wstring_view pipe) noexcept
+{
+    if (!pipe.starts_with(StdoutPipePrefix)) return false;
+    const auto suffix = pipe.substr(StdoutPipePrefix.size());
+    const size_t dash = suffix.find(L'-');
+    if (dash == std::wstring_view::npos || dash == 0 || dash > 8 || suffix.size() - dash - 1 != 32)
+        return false;
+    constexpr std::wstring_view hex = L"0123456789abcdefABCDEF";
+    return suffix.substr(0, dash).find_first_not_of(hex) == std::wstring_view::npos &&
+        suffix.substr(dash + 1).find_first_not_of(hex) == std::wstring_view::npos;
+}
 bool IsElevationActive() noexcept;
 bool IsElevationAvailable() noexcept;
 inline bool IsElevationPossible() noexcept { return IsElevationActive() || IsElevationAvailable(); }
