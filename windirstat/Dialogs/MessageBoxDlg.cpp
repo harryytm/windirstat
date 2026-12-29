@@ -7,10 +7,13 @@
 #include "pch.h"
 
 CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& title, const UINT type, WindowRef pParent,
-    std::vector<std::wstring> listViewItems, const std::wstring& checkBoxText, const bool checkBoxValue)
+    std::vector<std::wstring> listViewItems, const std::wstring& checkBoxText, const bool checkBoxValue,
+    const std::wstring& heading, const IconPainter iconPainter)
     : MessageTarget(IDD_MESSAGEBOX, &m_windowRect, pParent)
     , m_message(message)
+    , m_heading(heading)
     , m_title(title)
+    , m_iconPainter(iconPainter)
     , m_checkboxText(checkBoxText)
     , m_listViewItems(std::move(listViewItems))
     , m_checkboxChecked(checkBoxValue)
@@ -37,6 +40,11 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
     assert(buttonType < buttonTypes.size());
     m_buttonContext = buttonTypes.at(buttonType);
 
+    // Offset default focus from the first visible button for MB_DEFBUTTON flags.
+    if (const size_t defButton = m_buttonContext.focus + ((type & MB_DEFMASK) >> 8);
+        defButton < m_buttonContext.ids.size() && m_buttonContext.ids[defButton] != 0)
+        m_buttonContext.focus = defButton;
+
     // Set icon based on message box type
     switch (type & MB_ICONMASK)
     {
@@ -49,10 +57,10 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
 
 WdsMessageBoxResult CMessageBoxDlg::Show(const std::wstring& message, std::vector<std::wstring> listViewItems,
     const std::wstring& checkboxText, const bool checkboxValue, const UINT type, WindowRef pParent,
-    const CSize& initialSize, const std::wstring& title)
+    const CSize& initialSize, const std::wstring& title, const std::wstring& heading, const IconPainter iconPainter)
 {
     const WindowRef parent = pParent != nullptr ? pParent : WindowRef(GetMainWindow());
-    CMessageBoxDlg dlg(message, title, type, parent, std::move(listViewItems), checkboxText, checkboxValue);
+    CMessageBoxDlg dlg(message, title, type, parent, std::move(listViewItems), checkboxText, checkboxValue, heading, iconPainter);
 
     if (initialSize.cx > 0 || initialSize.cy > 0) dlg.m_initialSize = initialSize;
     return { static_cast<int>(dlg.ShowModal()), dlg.m_checkboxChecked };
@@ -142,7 +150,8 @@ bool CMessageBoxDlg::OnInitDialog()
     // Set display icon
     const CSize iconSize = m_iconCtrl.GetClientRect().Size();
     m_icon.Release();
-    LoadIconWithScaleDown(nullptr, m_iconName, iconSize.cx, iconSize.cy, &m_icon);
+    if (m_iconPainter != nullptr) m_icon = Icons::MakeIcon(std::min(iconSize.cx, iconSize.cy), m_iconPainter);
+    if (!m_icon.IsValid()) LoadIconWithScaleDown(nullptr, m_iconName, iconSize.cx, iconSize.cy, &m_icon);
     m_iconCtrl.ModifyStyle(0, SS_REALSIZECONTROL);
     m_iconCtrl.SetIcon(m_icon.IsValid() ? m_icon.Get() : LoadIconW(nullptr, m_iconName));
 
@@ -160,6 +169,20 @@ bool CMessageBoxDlg::OnInitDialog()
     m_checkbox.SetText(m_checkboxText);
     SetChecked(IDC_MESSAGE_CHECKBOX, m_checkboxChecked);
     m_checkbox.ShowWindow(m_checkboxText.empty() ? SW_HIDE : SW_SHOW);
+
+    if (!m_heading.empty())
+    {
+        m_headingCtrl.Create(m_heading.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+            GetChildWindowRect(m_messageCtrl.Handle()), this, HeadingControlId);
+        m_headingCtrl.SetWindowPos(&m_iconCtrl, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (LOGFONTW lf{}; GetObjectW(m_messageCtrl.GetFont(), static_cast<int>(sizeof(lf)), &lf) != 0)
+        {
+            lf.lfHeight = static_cast<LONG>(std::lround(lf.lfHeight * 1.35));
+            lf.lfWeight = FW_SEMIBOLD;
+            m_headingFont = CFont(lf);
+            m_headingCtrl.SetFont(m_headingFont);
+        }
+    }
 
     // Apply dark mode
     DarkMode::AdjustControls(*this);
@@ -182,13 +205,22 @@ bool CMessageBoxDlg::OnInitDialog()
 
     const int messageBorders = rectMessage.Width() - m_messageCtrl.GetClientRect().Width();
     CRect rectWindow(Handle());
-    const int initialWidthExpansion = std::max(0, ScaleForDpi(m_initialSize.cx) - rectWindow.Width());
+    int initialWidthExpansion = std::max(0, ScaleForDpi(m_initialSize.cx) - rectWindow.Width());
+    if (!m_heading.empty() && !m_autoWidth)
+    {
+        CClientDC dc(&m_messageCtrl);
+        const int headingWidth = MeasureText(dc, m_headingCtrl.GetFont(), m_heading, LONG_MAX,
+            DT_CALCRECT | DT_NOPREFIX | DT_EXPANDTABS).first.cx + messageBorders;
+        const int maxExpansion = std::max(0, ScaleForDpi(std::max<int>(m_initialSize.cx, 640)) - rectWindow.Width());
+        initialWidthExpansion = std::max(initialWidthExpansion, std::clamp(headingWidth - rectMessage.Width(), 0, maxExpansion));
+    }
     const int textWidth = LayoutMessageText(rectMessage.Width() + initialWidthExpansion - messageBorders, false);
     const int deltaWidth = m_autoWidth ?
         std::max(initialWidthExpansion, textWidth + messageBorders - rectMessage.Width()) : initialWidthExpansion;
 
     // Activate automatic layout management (snapshots current positions)
     m_layout.AddControl(IDC_MESSAGE_ICON, 0, 0, 0, 0);
+    if (m_headingCtrl.Handle() != nullptr) m_layout.AddControl(HeadingControlId, 0, 0, 1, 0);
     m_layout.AddControl(IDC_MESSAGE_TEXT, 0, 0, 1, 0);
     m_layout.AddControl(IDC_MESSAGE_LISTVIEW, 0, 0, 1, 1);
     m_layout.AddControl(IDC_MESSAGE_CHECKBOX, 0, 1, 0, 0);
@@ -238,11 +270,21 @@ CMessageBoxDlg::TextLayout CMessageBoxDlg::MeasureMessageLayout(const int maxWid
 
     CClientDC dc(&m_messageCtrl);
     const auto [msgSize, msgTm] = MeasureText(dc, m_messageCtrl.GetFont(), m_message, calcWidth, flags);
-    int messageTop = rectIcon.top;
-    if (msgSize.cy <= msgTm.tmHeight && msgSize.cy < rectIcon.Height())
-        messageTop = rectIcon.top + (rectIcon.Height() - msgSize.cy) / 2;
+    TextLayout layout{ 0, 0, rectIcon.top, msgSize.cy, msgSize.cx };
+    if (!m_heading.empty() && m_headingCtrl.Handle())
+    {
+        const auto [headingSize, headingTm] = MeasureText(dc, m_headingCtrl.GetFont(), m_heading, calcWidth, flags);
+        // Painted vector icons sit slightly lower in their canvas than native warning icons.
+        const int headingOffset = m_iconPainter != nullptr ? headingTm.tmInternalLeading / 2 : headingTm.tmInternalLeading;
+        layout.headingTop = rectIcon.top - headingOffset;
+        layout.headingHeight = headingSize.cy;
+        layout.messageTop = layout.headingTop + headingSize.cy + ScaleForDpi(6);
+        layout.textWidth = std::max<int>(layout.textWidth, headingSize.cx);
+    }
+    else if (msgSize.cy <= msgTm.tmHeight && msgSize.cy < rectIcon.Height())
+        layout.messageTop = rectIcon.top + (rectIcon.Height() - msgSize.cy) / 2;
 
-    return { messageTop, msgSize.cy, msgSize.cx };
+    return layout;
 }
 
 int CMessageBoxDlg::LayoutMessageText(const int maxWidth, const bool reflow)
@@ -251,6 +293,11 @@ int CMessageBoxDlg::LayoutMessageText(const int maxWidth, const bool reflow)
 
     const CRect rectMessage = GetChildWindowRect(m_messageCtrl.Handle());
     auto layout = MeasureMessageLayout(maxWidth, reflow || !m_autoWidth);
+    if (!m_heading.empty() && m_headingCtrl.Handle())
+    {
+        m_headingCtrl.SetWindowPos(nullptr, rectMessage.left, layout.headingTop,
+            rectMessage.Width(), layout.headingHeight, SWP_NOZORDER | (reflow ? SWP_NOACTIVATE : 0u));
+    }
 
     if (!reflow)
     {
@@ -280,6 +327,7 @@ int CMessageBoxDlg::LayoutMessageText(const int maxWidth, const bool reflow)
 
     m_messageCtrl.SetWindowPos(nullptr, rectMessage.left, layout.messageTop,
         rectMessage.Width(), layout.messageHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (m_headingCtrl.Handle()) m_headingCtrl.Invalidate();
     m_messageCtrl.Invalidate();
     return layout.textWidth;
 }
@@ -383,10 +431,11 @@ HBRUSH CMessageBoxDlg::OnCtlColor(CDC* pDC, WindowRef pWnd, const UINT nCtlColor
     }
 
     // Set icon and message text backgrounds to white in light mode
-    else if (!DarkMode::IsDarkModeActive() && (nID == IDC_MESSAGE_ICON || nID == IDC_MESSAGE_TEXT))
+    else if (!DarkMode::IsDarkModeActive() && (nID == IDC_MESSAGE_ICON || nID == IDC_MESSAGE_TEXT || nID == HeadingControlId))
     {
+        if (nID == HeadingControlId && !DarkMode::IsHighContrastActive()) pDC->SetTextColor(RGB(0, 51, 153));
         pDC->SetBkColor(GetSysColor(COLOR_WINDOW));
-        return static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+        return GetSysColorBrush(COLOR_WINDOW);
     }
 
     return brush;

@@ -150,7 +150,7 @@ private:
         std::wstring_view detail = {});
     static bool ConfirmOperation(std::wstring_view operationId, Setting<bool>& prompt,
         std::span<CItem* const> affectedItems, std::wstring_view detail = {});
-    void RemoveLocalProfiles(std::wstring_view whereClause) const;
+    void RemoveLocalProfiles(std::wstring_view operationId, std::wstring_view whereClause) const;
     void NotifyPanesExcept(CWnd* sender, MODEL_CHANGE change = MODEL_CHANGE_NONE, CItem* item = nullptr);
 
     // Deletions queue in batches that one worker runs in order while the user selects more to delete; the scanned

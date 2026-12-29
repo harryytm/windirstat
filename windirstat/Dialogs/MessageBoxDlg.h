@@ -15,14 +15,18 @@ struct WdsMessageBoxResult { int nID; bool isChecked; };
 class CMessageBoxDlg final : public MessageTarget<CMessageBoxDlg, CLayoutDialog>
 {
 public:
+    using IconPainter = void (*)(Gdiplus::Graphics&);
+
     CMessageBoxDlg(const std::wstring& message, const std::wstring& title, UINT type,
         WindowRef pParent = nullptr, std::vector<std::wstring> listViewItems = {},
-        const std::wstring& checkBoxText = {}, bool checkBoxValue = false);
+        const std::wstring& checkBoxText = {}, bool checkBoxValue = false,
+        const std::wstring& heading = {}, IconPainter iconPainter = nullptr);
     ~CMessageBoxDlg() override = default;
 
     static int Show(const std::wstring& message, UINT type = MB_OK, WindowRef pParent = nullptr,
-        const CSize& initialSize = {}, const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE))
-    { return Show(message, {}, {}, false, type, pParent, initialSize, title).nID; }
+        const CSize& initialSize = {}, const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE),
+        const std::wstring& heading = {}, IconPainter iconPainter = nullptr)
+    { return Show(message, {}, {}, false, type, pParent, initialSize, title, heading, iconPainter).nID; }
     static WdsMessageBoxResult Show(const std::wstring& message, const std::wstring& checkboxText,
         bool checkboxValue = false, UINT type = MB_YESNO | MB_ICONQUESTION, WindowRef pParent = nullptr,
         const CSize& initialSize = {}, const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE))
@@ -30,7 +34,8 @@ public:
     static WdsMessageBoxResult Show(const std::wstring& message, std::vector<std::wstring> listViewItems,
         const std::wstring& checkboxText, bool checkboxValue = false, UINT type = MB_YESNO | MB_ICONWARNING,
         WindowRef pParent = nullptr, const CSize& initialSize = {},
-        const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE));
+        const std::wstring& title = Localization::LookupNeutral(IDS_APP_TITLE),
+        const std::wstring& heading = {}, IconPainter iconPainter = nullptr);
 
     void SetWidthAuto() { m_autoWidth = true; }
 
@@ -52,6 +57,8 @@ protected:
 
     struct TextLayout
     {
+        int headingTop = 0;
+        int headingHeight = 0;
         int messageTop = 0;
         int messageHeight = 0;
         int textWidth = 0;
@@ -73,14 +80,19 @@ private:
         size_t focus = 0;
     };
 
+    static constexpr UINT HeadingControlId = 0x7FFF;
     std::wstring m_message;
+    std::wstring m_heading;
     std::wstring m_title;
     ButtonContext m_buttonContext;
     RECT m_windowRect {};
 
     LPCWSTR m_iconName;
+    IconPainter m_iconPainter = nullptr;
     SmartPointer<HICON, decltype(&DestroyIcon)> m_icon{ &DestroyIcon };
     CStatic m_iconCtrl;
+    CStatic m_headingCtrl;
+    CFont m_headingFont;
     CStatic m_messageCtrl;
     std::array<CButton, 3> m_buttons;
     CSize m_initialSize{};

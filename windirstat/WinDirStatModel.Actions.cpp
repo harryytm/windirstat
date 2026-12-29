@@ -688,23 +688,23 @@ void CWinDirStatModel::OnDisableHibernateFile()
 
 void CWinDirStatModel::OnRemoveRoamingProfiles() const
 {
-    RemoveLocalProfiles(L"RoamingConfigured = TRUE");
+    RemoveLocalProfiles(IDS_MENU_REMOVE_ROAMING, L"RoamingConfigured = TRUE");
 }
 
 void CWinDirStatModel::OnRemoveLocalProfiles()
 {
-    RemoveLocalProfiles(L"RoamingConfigured = FALSE AND Loaded = FALSE AND Special = FALSE");
+    RemoveLocalProfiles(IDS_MENU_REMOVE_LOCAL, L"RoamingConfigured = FALSE AND Loaded = FALSE AND Special = FALSE");
 }
 
-void CWinDirStatModel::RemoveLocalProfiles(const std::wstring_view whereClause) const
+void CWinDirStatModel::RemoveLocalProfiles(const std::wstring_view operationId, const std::wstring_view whereClause) const
 {
     auto paths = QueryWmiStringProperty(L"Win32_UserProfile", L"LocalPath", whereClause.data());
     if (paths.empty()) return;
 
     const auto profileCount = paths.size();
     const auto result = CMessageBoxDlg::Show(Localization::Lookup(IDS_DELETE_WARNING), std::move(paths),
-        {}, false, MB_YESNO | MB_ICONWARNING, GetMainWindow(), { 600, 400 },
-        Localization::Lookup(IDS_DELETE_TITLE));
+        {}, false, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2, GetMainWindow(), { 600, 400 },
+        Localization::Lookup(IDS_DELETE_TITLE), GetLocalizedMenuText(operationId));
     if (result.nID != IDYES) return;
 
     CProgressDlg(profileCount, CProgressDlg::Flags::None, GetMainWindow(), [&](CProgressDlg* pdlg)

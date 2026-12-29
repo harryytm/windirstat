@@ -625,13 +625,18 @@ void CWinDirStatModel::OnCleanupDelete(const UINT id)
 
         // Display the file deletion warning dialog with custom width and height. A deletion ending meanwhile holds
         // its refresh, which would free the items listed here.
-        const std::wstring warning = emptyOnly ? Localization::Lookup(IDS_EMPTY_FOLDER_WARNING) : hasRemoteItems ?
-            Localization::Format(IDS_OPERATION_CONFIRMATIONs, GetLocalizedMenuText(IDS_MENU_DELETE)) :
-            Localization::Lookup(IDS_DELETE_WARNING);
+        const std::wstring action = GetLocalizedMenuText(
+            emptyOnly ? IDS_MENU_EMPTY_FOLDER : toTrashBin ? IDS_MENU_DELETE_BIN : IDS_MENU_DELETE);
+        const std::wstring warning = Localization::Lookup(
+            emptyOnly ? IDS_EMPTY_FOLDER_WARNING :
+            hasRemoteItems ? IDS_OPERATION_CONFIRMATION :
+            toTrashBin ? IDS_DELETE_WARNING : IDS_DELETE_WARNING_PERMANENT);
         m_deletionConfirming = true;
         const auto result = CMessageBoxDlg::Show(warning, std::move(filePaths),
-            Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING,
-            GetMainWindow(), { 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE));
+            Localization::Lookup(IDS_DONT_SHOW_AGAIN), false,
+            MB_YESNO | MB_ICONWARNING | (toTrashBin ? 0u : MB_DEFBUTTON2),
+            GetMainWindow(), { 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE),
+            action, toTrashBin ? Icons::PaintDeleteBin : Icons::PaintDelete);
         m_deletionConfirming = false;
         if (result.nID != IDYES)
         {
@@ -835,9 +840,10 @@ bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Set
     for (const CItem* item : affectedItems) affectedPaths.emplace_back(item->GetPath());
 
     const auto [nID, isChecked] = CMessageBoxDlg::Show(
-        Localization::Format(IDS_OPERATION_CONFIRMATIONs, operation), affectedPaths,
+        Localization::Lookup(IDS_OPERATION_CONFIRMATION), affectedPaths,
         Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING, GetMainWindow(),
-        affectedPaths.empty() ? CSize{} : CSize{ 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE));
+        affectedPaths.empty() ? CSize{} : CSize{ 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE),
+        operation);
     if (nID != IDYES) return false;
 
     prompt = !isChecked;
