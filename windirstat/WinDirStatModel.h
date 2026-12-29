@@ -145,7 +145,7 @@ private:
         std::wstring_view detail = {});
     static bool ConfirmOperation(std::wstring_view operationId, Setting<bool>& prompt,
         std::span<CItem* const> affectedItems, std::wstring_view detail = {});
-    void RemoveLocalProfiles(std::wstring_view whereClause) const;
+    void RemoveLocalProfiles(std::wstring_view operationId, std::wstring_view whereClause) const;
     void NotifyPanesExcept(CWnd* sender, MODEL_CHANGE change = MODEL_CHANGE_NONE, CItem* item = nullptr);
 
     // One worker runs queued deletion batches in order; the tree updates once the last batch finishes.
