@@ -430,6 +430,19 @@ void CMainFrame::OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const
         ? COptions::GroupUnregisteredTypes : COptions::FilterFileTypesByZoom);
 }
 
+void CMainFrame::OnViewGroupDuplicatesByFolder() const
+{
+    if (auto* duplicates = CFileDupeControl::Get())
+        duplicates->SetGroupByFolder(!duplicates->IsGroupByFolder());
+}
+
+void CMainFrame::OnUpdateViewGroupDuplicatesByFolder(CCmdUI* pCmdUI) const
+{
+    auto* duplicates = CFileDupeControl::Get();
+    pCmdUI->Enable(duplicates != nullptr && GetFileTabbedView()->IsTabVisible(FileTab::Duplicates));
+    pCmdUI->SetCheck(duplicates != nullptr && duplicates->IsGroupByFolder());
+}
+
 void CMainFrame::OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const
 {
     pCmdUI->SetCheck(GetFileTabbedView()->IsTabVisible(FileTab::Watcher));
@@ -725,6 +738,8 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
         { ID_WATCHER_PAUSE,           {},                          Icons::PaintPause},
         { ID_WATCHER_AUTOSCROLL,      {},                          {}},
         { ID_WATCHER_CLEAR,           {},                          Icons::PaintDelete},
+        { ID_SEPARATOR,               {},{}},
+        { ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, IDS_MENU_GROUP_DUPLICATES_BY_FOLDER, Icons::PaintDupeFolderTree},
     });
 
     for (const auto& [id, text, painter] : toolbarButtons)
@@ -758,26 +773,28 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
             index = m_wndToolBar.AddImage(bitmap);
         }
 
-        m_wndToolBar.AddButton(id, index, Localization::Lookup(text));
+        m_wndToolBar.AddButton(id, index, text.empty() ? std::wstring{} : GetLocalizedMenuText(text));
     }
 
     // The watcher buttons are contextual and only shown while its tab is active
     SetWatcherToolBarButtons(m_fileTabbedView != nullptr &&
         m_fileTabbedView->IsActive(FileTab::Watcher), false);
+    SetDupeToolBarButtons(m_fileTabbedView != nullptr &&
+        m_fileTabbedView->IsActive(FileTab::Duplicates), false);
 
     UpdateToolBarLayout();
 }
 
-void CMainFrame::SetWatcherToolBarButtons(const bool visible, const bool updateLayout)
+void CMainFrame::SetToolBarGroupVisible(const UINT anchorId, const int count, const bool visible, const bool updateLayout)
 {
     if (m_wndToolBar.Handle() == nullptr) return;
 
-    // The group spans the separator before the caption label through the last button
-    const int labelIndex = m_wndToolBar.GetButtonIndex(ID_WATCHER_LABEL);
-    if (labelIndex < 1) return;
+    // Each contextual group starts with the separator immediately before its anchor button.
+    const int anchorIndex = m_wndToolBar.GetButtonIndex(anchorId);
+    if (anchorIndex < 1) return;
 
     bool changed = false;
-    for (const int index : std::views::iota(labelIndex - 1, labelIndex + 5))
+    for (const int index : std::views::iota(anchorIndex - 1, anchorIndex - 1 + count))
         changed |= m_wndToolBar.SetButtonVisible(index, visible);
 
     // Recompute button locations and repaint even when docked toolbar extents stay unchanged.

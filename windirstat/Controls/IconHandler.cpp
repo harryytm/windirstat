@@ -361,6 +361,28 @@ namespace Icons
         g.FillRectangle(&plusBrush, 47, 41, 6, 18);
     }
 
+    void PaintDupeFolderTree(Graphics& g)
+    {
+        // Root folder with connector lines branching to two child folders.
+        const Pen treePen(Neutral(), 4);
+        const Pen folderBorder(C(218, 173, 48), 3);
+        const SolidBrush folderFill(C(255, 231, 146));
+
+        const auto drawFolder = [&](const int x, const int y, const int w, const int h)
+        {
+            const Point pts[] = { {x, y}, {x + w * 2 / 5, y}, {x + w / 2, y + 4}, {x + w, y + 4}, {x + w, y + h}, {x, y + h} };
+            g.FillPolygon(&folderFill, pts, static_cast<INT>(std::size(pts)));
+            g.DrawPolygon(&folderBorder, pts, static_cast<INT>(std::size(pts)));
+        };
+
+        drawFolder(4, 4, 24, 17);
+        g.DrawLine(&treePen, 16, 21, 16, 51);
+        g.DrawLine(&treePen, 16, 33, 30, 33);
+        g.DrawLine(&treePen, 16, 51, 30, 51);
+        drawFolder(30, 23, 28, 16);
+        drawFolder(30, 43, 28, 16);
+    }
+
     void PaintFilter(Graphics& g, const bool active)
     {
         const Point funnelShape[] = { {8, 6}, {56, 6}, {56, 14}, {38, 34}, {38, 56}, {26, 52}, {26, 34}, {8, 14} };

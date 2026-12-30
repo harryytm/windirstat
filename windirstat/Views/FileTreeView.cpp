@@ -93,6 +93,7 @@ void CFileDupeView::InitializeColumns()
     InsertCol(IDS_COL_LAST_CHANGE, LVCFMT_LEFT, 120, COL_ITEMDUP_LAST_CHANGE);
     control.SetSorting(COL_ITEMDUP_SIZE_PHYSICAL, false);
     control.OnColumnsInserted();
+    control.UpdateNameColumnHeader();
 }
 
 void CFileSearchView::InitializeColumns()

@@ -1115,11 +1115,12 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
         sub.SetDefaultItem(ID_POPUP_TOGGLE);
     }
 
-    // Hardlink deduplication applies only in the duplicate list where contents are confirmed identical.
+    // Duplicate-only commands stay hidden outside the duplicate list.
     if (m_logicalFocus != LF_DUPELIST)
     {
         sub.Remove(ID_CLEANUP_VERIFY_DUPLICATES, MF_BYCOMMAND);
         sub.Remove(ID_CLEANUP_CREATE_HARDLINK, MF_BYCOMMAND);
+        sub.Remove(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, MF_BYCOMMAND);
     }
 
     // Update dynamic menu items
