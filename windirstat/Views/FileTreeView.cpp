@@ -87,12 +87,13 @@ void CFileDupeView::InitializeColumns()
     // Columns should be in enumeration order so initial sort will work
     control.InsertLocalizedColumn(IDS_COL_HASH, LVCFMT_LEFT, ScaleForDpi(500), COL_ITEMDUP_NAME, L" / ", IDS_COL_NAME);
     InsertCol(IDS_COL_ITEMS, LVCFMT_RIGHT, 70, COL_ITEMDUP_ITEMS);
+    InsertCol(IDS_COL_DUPLICATE_PERCENT, LVCFMT_RIGHT, 75, COL_ITEMDUP_PERCENT);
     InsertCol(IDS_COL_SIZE_PHYSICAL, LVCFMT_RIGHT, 80, COL_ITEMDUP_SIZE_PHYSICAL);
     InsertCol(IDS_COL_SIZE_LOGICAL, LVCFMT_RIGHT, 80, COL_ITEMDUP_SIZE_LOGICAL);
     InsertCol(IDS_COL_LAST_CHANGE, LVCFMT_LEFT, 120, COL_ITEMDUP_LAST_CHANGE);
-    control.SetSorting(COL_ITEMDUP_SIZE_PHYSICAL, false);
+    control.SetSorting(3, false); // Visual column 3 is COL_ITEMDUP_SIZE_PHYSICAL
     control.OnColumnsInserted();
-    control.UpdateNameColumnHeader();
+    control.UpdateColumns();
 }
 
 void CFileSearchView::InitializeColumns()

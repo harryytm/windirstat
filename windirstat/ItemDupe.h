@@ -16,7 +16,8 @@ using ITEMDUPCOLUMNS = enum : std::uint8_t
     COL_ITEMDUP_ITEMS,
     COL_ITEMDUP_SIZE_PHYSICAL,
     COL_ITEMDUP_SIZE_LOGICAL,
-    COL_ITEMDUP_LAST_CHANGE
+    COL_ITEMDUP_LAST_CHANGE,
+    COL_ITEMDUP_PERCENT
 };
 
 class CItemDupe final : public CItemWrapperNode<CItemDupe>
@@ -33,6 +34,7 @@ private:
     NodeKind m_kind = NodeKind::Root;
     bool m_sampled = false;
     mutable bool m_captionDirty = true;
+    std::pair<ULONGLONG, ULONGLONG> GetDuplicateFraction() const;
 
 public:
     CItemDupe(const CItemDupe&) = delete;

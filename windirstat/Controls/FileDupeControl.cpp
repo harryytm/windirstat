@@ -173,8 +173,10 @@ static void AddFolderAncestors(const CItem* item, std::unordered_set<const CItem
         if (!out.insert(dir).second) break;
 }
 
-void CFileDupeControl::RecordFilteredGroup(CItemDupe* group, FilterMatchState& state)
+void CFileDupeControl::RecordFilteredGroup(CItemDupe* group, FilterMatchState& state,
+    std::unordered_set<const CItem*>& groupAncestors)
 {
+    groupAncestors.clear();
     std::unordered_map<InodeKey, const CItem*, InodeKeyHash> inodes;
     std::unordered_map<InodeKey, std::vector<const CItem*>, InodeKeyHash> extraInodes;
     std::unordered_set<const CItem*> priorAncestors;
@@ -207,19 +209,23 @@ void CFileDupeControl::RecordFilteredGroup(CItemDupe* group, FilterMatchState& s
         for (const CItem* dir = file->GetParent(); dir != nullptr && !dir->IsTypeOrFlag(IT_MYCOMPUTER); dir = dir->GetParent())
         {
             state.items.insert(dir);
+            groupAncestors.insert(dir);
             auto& stats = state.stats[dir];
             ++stats.files;
             stats.sizeLogical += logical;
             if (!alreadyCounted || !priorAncestors.contains(dir)) stats.sizePhysical += physical;
         }
     }
+    if (groupAncestors.empty()) return;
+    ++state.groupTotal;
+    for (const CItem* dir : groupAncestors) ++state.stats[dir].groups;
 }
 
-const CFileDupeControl::FolderFilterStats* CFileDupeControl::GetFolderFilterStats(const CItem* folder) const
+std::pair<const CFileDupeControl::FolderFilterStats*, ULONG> CFileDupeControl::GetFolderFilterStats(const CItem* folder) const
 {
-    if (folder == nullptr) return nullptr;
+    if (folder == nullptr || m_folderTree.filter.groupTotal == 0) return { nullptr, 0 };
     const auto it = m_folderTree.filter.stats.find(folder);
-    return it != m_folderTree.filter.stats.end() ? &it->second : nullptr;
+    return { it != m_folderTree.filter.stats.end() ? &it->second : nullptr, m_folderTree.filter.groupTotal };
 }
 
 static void FinalizeSelectionTargets(std::vector<CItem*>& targets, const CItem* focusedItem)
@@ -300,6 +306,7 @@ void CFileDupeControl::RebuildFilterAncestors()
     if (m_folderTree.filter.items.empty()) return;
 
     FilterMatchState next;
+    std::unordered_set<const CItem*> groupAncestors;
     if (m_rootItem != nullptr)
     {
         for (CItemDupe* group : m_rootItem->GetChildren())
@@ -308,7 +315,7 @@ void CFileDupeControl::RebuildFilterAncestors()
             if (std::ranges::any_of(group->GetChildren(), [&](CItemDupe* child) {
                     return m_folderTree.filter.items.contains(child->GetLinkedItem());
                 }))
-                RecordFilteredGroup(group, next);
+                RecordFilteredGroup(group, next, groupAncestors);
         }
     }
     for (const CItem* item : m_folderTree.filter.selection)
@@ -549,6 +556,7 @@ void CFileDupeControl::DisplayRoot(const bool rebuildFolderTree,
         InsertListItem(0, rows);
     }
 
+    UpdateColumns();
     SelectResolvedTargets(selectedItems, sort);
     NotifyViewStateChanged();
 }
@@ -694,6 +702,7 @@ void CFileDupeControl::ClearFolderFilter()
 void CFileDupeControl::ApplyFolderFilter(const SelectedDuplicateGroups& selected)
 {
     FilterMatchState next;
+    std::unordered_set<const CItem*> groupAncestors;
     std::vector<CItem*> partnerFolders;
     if (!selected.folderGroups.empty()) partnerFolders = selected.selectedFolders;
     std::vector<CItem*> targets = selected.selectedFolders;
@@ -702,7 +711,7 @@ void CFileDupeControl::ApplyFolderFilter(const SelectedDuplicateGroups& selected
 
     for (CItemDupe* group : selected.folderGroups)
     {
-        if (!selected.fileGroups.contains(group)) RecordFilteredGroup(group, next);
+        if (!selected.fileGroups.contains(group)) RecordFilteredGroup(group, next, groupAncestors);
         for (CItemDupe* child : group->GetChildren())
         {
             CItem* copy = child->GetLinkedItem();
@@ -712,7 +721,7 @@ void CFileDupeControl::ApplyFolderFilter(const SelectedDuplicateGroups& selected
     }
     for (CItemDupe* group : selected.fileGroups)
     {
-        RecordFilteredGroup(group, next);
+        RecordFilteredGroup(group, next, groupAncestors);
         for (CItemDupe* child : group->GetChildren())
             if (const CItem* copy = child->GetLinkedItem()) AddFolderAncestors(copy, expanded);
     }
@@ -734,7 +743,6 @@ void CFileDupeControl::ApplyFolderFilter(const SelectedDuplicateGroups& selected
     {
         m_groupByFolder = true;
         COptions::GroupDuplicatesByFolder = true;
-        UpdateNameColumnHeader();
     }
     next.selection.insert_range(targets);
     m_folderTree.filter = std::move(next);
@@ -769,6 +777,14 @@ void CFileDupeControl::RefreshViewFilter()
     DisplayRoot(m_groupByFolder, expanded, selected);
 }
 
+void CFileDupeControl::SavePercentColumnWidth()
+{
+    if (!m_groupByFolder) return;
+    if (const int pctCol = SubItemToColumn(COL_ITEMDUP_PERCENT);
+        pctCol >= 0 && IsColumnVisible(COL_ITEMDUP_PERCENT) && std::cmp_less(pctCol, m_columnWidths->size()))
+        (*m_columnWidths)[pctCol] = GetColumnWidth(pctCol);
+}
+
 void CFileDupeControl::SetGroupByFolder(const bool enable)
 {
     if (enable == m_groupByFolder && (!enable || m_folderTree.root != nullptr)) return;
@@ -788,25 +804,52 @@ void CFileDupeControl::SetGroupByFolder(const bool enable)
     }
 
     DrainPendingAdds();
+    if (!enable) SavePercentColumnWidth();
     m_groupByFolder = enable;
     COptions::GroupDuplicatesByFolder = enable;
     if (!enable) m_folderTree.filter = {};
-    UpdateNameColumnHeader();
 
     DisplayRoot(enable && m_folderTree.NeedsRebuild(), {}, selected);
 }
 
-void CFileDupeControl::UpdateNameColumnHeader()
+void CFileDupeControl::UpdateColumns()
 {
     if (Handle() == nullptr) return;
-    const int col = SubItemToColumn(COL_ITEMDUP_NAME);
-    if (col < 0) return;
 
-    std::wstring title = m_groupByFolder
-        ? Localization::Lookup(IDS_COL_NAME)
-        : Localization::Lookup(IDS_COL_HASH) + L" / " + Localization::Lookup(IDS_COL_NAME);
-    LVCOLUMNW lvc{ .mask = LVCF_TEXT, .pszText = title.data() };
-    SendMessage(LVM_SETCOLUMNW, col, &lvc);
+    std::array headers
+    {
+        std::pair{ static_cast<int>(COL_ITEMDUP_NAME), m_groupByFolder
+            ? Localization::Lookup(IDS_COL_NAME)
+            : Localization::Lookup(IDS_COL_HASH) + L" / " + Localization::Lookup(IDS_COL_NAME) },
+        std::pair{ static_cast<int>(COL_ITEMDUP_PERCENT),
+            Localization::Lookup(IsFolderFilterActive() ? IDS_COL_MATCH_PERCENT : IDS_COL_DUPLICATE_PERCENT) },
+    };
+    for (auto& [subitem, title] : headers)
+    {
+        const int col = SubItemToColumn(subitem);
+        if (col < 0) continue;
+        LVCOLUMNW lvc{ .mask = LVCF_TEXT, .pszText = title.data() };
+        SendMessage(LVM_SETCOLUMNW, col, &lvc);
+    }
+
+    const int pctCol = SubItemToColumn(COL_ITEMDUP_PERCENT);
+    if (pctCol < 0) return;
+    const bool visible = IsColumnVisible(COL_ITEMDUP_PERCENT);
+    if ((GetColumnWidth(pctCol) > 0) != visible) ApplyColumnVisibility(pctCol);
+
+    if (visible) return;
+    if (m_sorting.subitem1 == COL_ITEMDUP_PERCENT)
+    {
+        const int physCol = SubItemToColumn(COL_ITEMDUP_SIZE_PHYSICAL);
+        const int fallbackCol = physCol >= 0 && IsColumnVisible(COL_ITEMDUP_SIZE_PHYSICAL) ? physCol : 0;
+        const bool ascending = fallbackCol == 0 ? GetAscendingDefault(ColumnToSubItem(0)) : false;
+        SetSorting(fallbackCol, ascending, fallbackCol, ascending);
+        UpdateSortIndicator();
+    }
+    else if (m_sorting.subitem2 == COL_ITEMDUP_PERCENT)
+    {
+        SetSorting(m_sorting.column1, m_sorting.ascending1);
+    }
 }
 
 CItemDupe* CFileDupeControl::GetDuplicateGroup(const CItem* item) const
@@ -974,6 +1017,7 @@ void CFileDupeControl::AfterDeleteAllItems()
     m_itemToGroup.clear();
     m_groupCounts.clear();
     m_folderTree.ClearAll();
+    UpdateColumns();
 
     // Delete and recreate root item
     delete m_rootItem;
@@ -1042,10 +1086,10 @@ bool CFileDupeControl::SelectDuplicateItem(const CItem* item, const bool filterI
     if (m_groupByFolder || clearedFilter)
     {
         DrainPendingAdds();
+        SavePercentColumnWidth();
         m_groupByFolder = false;
         COptions::GroupDuplicatesByFolder = false;
         m_folderTree.filter = {};
-        UpdateNameColumnHeader();
         DisplayRoot(false, {}, {}, tabbedView->IsActive(FileTab::Duplicates));
     }
     tabbedView->SetActiveTab(FileTab::Duplicates);

@@ -747,7 +747,7 @@ int CWdsListControl::SubItemToColumn(const int subitem) const
 
 bool CWdsListControl::IsColumnVisible(const int subitem) const
 {
-    return COptions::IsColumnVisible(*m_columnVisibility, subitem);
+    return IsColumnAvailable(subitem) && COptions::IsColumnVisible(*m_columnVisibility, subitem);
 }
 
 bool CWdsListControl::IsColumnRequired(const int subitem) const
@@ -789,7 +789,7 @@ void CWdsListControl::ApplyColumnVisibility(const int column)
 void CWdsListControl::SetColumnVisible(const int subitem, const bool visible, const bool force)
 {
     const int column = SubItemToColumn(subitem);
-    if (column < 0 || (!visible && IsColumnRequired(subitem)) || (!force && visible == IsColumnVisible(subitem))) return;
+    if (column < 0 || !IsColumnAvailable(subitem) || (!visible && IsColumnRequired(subitem)) || (!force && visible == IsColumnVisible(subitem))) return;
 
     ClearHoverToolTip();
 
@@ -971,6 +971,7 @@ void CWdsListControl::ShowColumnContextMenu(const CPoint point)
         if (!GetColumn(column, &item) || text[0] == L'\0') continue;
 
         const int subitem = ColumnToSubItem(column);
+        if (!IsColumnAvailable(subitem)) continue;
         const bool required = IsColumnRequired(subitem);
         const UINT flags = MF_STRING |
             (required ? MF_GRAYED : MF_ENABLED) |

@@ -131,6 +131,7 @@ protected:
     int GetSubItemWidth(CWdsListItem* item, int subitem, CDC* pDC = nullptr);
     HFONT GetSymbolFont() const;
     bool IsColumnRequired(int subitem) const;
+    virtual bool IsColumnAvailable(int /*subitem*/) const { return true; }
     virtual void OnItemContextMenu(CPoint /*point*/) {}
     void SavePersistentAttributes() const override;
     void ShowColumnContextMenu(CPoint point);

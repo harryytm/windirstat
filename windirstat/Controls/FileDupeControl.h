@@ -23,17 +23,18 @@ public:
     struct FolderFilterStats
     {
         ULONG files = 0;
+        ULONG groups = 0;
         ULONGLONG sizePhysical = 0;
         ULONGLONG sizeLogical = 0;
     };
-    const FolderFilterStats* GetFolderFilterStats(const CItem* folder) const;
+    std::pair<const FolderFilterStats*, ULONG> GetFolderFilterStats(const CItem* folder) const;
     bool IsViewFiltered() const { return IsFolderFilterActive() || HasGroupFilter(); }
     bool HasSelectableDuplicateNode();
     void SelectDuplicateCopies();
     void ToggleFolderFilter();
     void RefreshViewFilter();
-    void UpdateNameColumnHeader();
-    void UpdateColumnHeaders() override { CWdsListControl::UpdateColumnHeaders(); UpdateNameColumnHeader(); }
+    void UpdateColumns();
+    void UpdateColumnHeaders() override { CWdsListControl::UpdateColumnHeaders(); UpdateColumns(); }
     void MarkFolderTreeDirty() { m_folderTree.dirty = true; }
     CItemDupe* GetDuplicateGroup(const CItem* item) const;
     bool HasPartiallyDuplicatedFolderSelection();
@@ -49,6 +50,7 @@ public:
 private:
     int GetHardlinkSubitem() const override { return COL_ITEMDUP_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return m_groupByFolder ? COL_ITEMDUP_SIZE_LOGICAL : -1; }
+    bool IsColumnAvailable(const int subitem) const override { return subitem != COL_ITEMDUP_PERCENT || m_groupByFolder; }
     std::vector<CWdsListItem*> GetTreeChildren(CTreeListItem* item) override;
     bool HasVisibleChildren(const CTreeListItem* item) const override;
     bool OnEscapeKey() override;
@@ -92,6 +94,7 @@ private:
         std::unordered_set<const CItem*> items;
         std::unordered_set<const CItem*> selection;
         std::unordered_map<const CItem*, FolderFilterStats> stats;
+        ULONG groupTotal = 0;
     };
 
     struct FolderTreeState
@@ -130,7 +133,9 @@ private:
     };
 
     static InodeKey MakeInodeKey(const CItem* item) noexcept;
-    static void RecordFilteredGroup(CItemDupe* group, FilterMatchState& state);
+    static void RecordFilteredGroup(CItemDupe* group, FilterMatchState& state,
+        std::unordered_set<const CItem*>& groupAncestors);
+    void SavePercentColumnWidth();
     void DrainPendingAdds();
     bool EnsureFolderTreeReady();
     void NotifyViewStateChanged();
