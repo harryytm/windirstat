@@ -416,6 +416,7 @@ void CTreeListControl::DrawNode(CDC* pDC, CRect& rcRest, CRect& rcPlusMinus, con
 
 void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 {
+    SuppressHoverToolTip(point);
     m_lButtonDownItem = -1;
 
     const int i = HitTest(point);
@@ -444,8 +445,9 @@ void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
     }
 }
 
-void CTreeListControl::OnLButtonDblClk(UINT /*nFlags*/, CPoint /*point*/)
+void CTreeListControl::OnLButtonDblClk(UINT /*nFlags*/, const CPoint point)
 {
+    SuppressHoverToolTip(point);
     CallDefaultHandler();
 
     if (m_lButtonDownItem == -1)
@@ -602,6 +604,7 @@ std::vector<CWdsListItem*> CTreeListControl::GetTreeChildren(CTreeListItem* item
 
 void CTreeListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 {
+    ClearHoverToolTip();
     // Handle common key navigation if logical focus is set
     if (m_logicalFocus != LF_NONE)
     {

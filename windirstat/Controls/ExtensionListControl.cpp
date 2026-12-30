@@ -289,6 +289,7 @@ bool CExtensionListControl::PreprocessMessage(MSG* message)
 
 void CExtensionListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFlags*/)
 {
+    ClearHoverToolTip();
     if (nChar == VK_ESCAPE) CMainFrame::Get()->MoveFocus(LF_NONE);
     else if (nChar == VK_TAB && !IsKeyDown(VK_SHIFT)) CMainFrame::Get()->MoveFocus(LF_FILETREE);
     else if (nChar == VK_TAB)

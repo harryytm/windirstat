@@ -338,7 +338,7 @@ void CSplitterWnd::OnPaint()
 
 bool CToolTipCtrl::Create(CWnd* pParentWnd)
 {
-    if (!CreateEx(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+    if (!CreateEx(WS_EX_TOPMOST | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW, nullptr,
         WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CRect(), pParentWnd, 0)) return false;
     if (DarkMode::IsDarkModeActive()) DarkMode::AdjustControls(Handle());
     return true;

@@ -289,6 +289,12 @@ void CWdsListControl::OnColumnsInserted(
 
     // Force the list control to register a new row height for dialog-resource controls.
     SetRowHeight(m_rowHeight);
+    if (!IsWindow(m_toolTip.Handle()) && m_toolTip.Create(this))
+    {
+        m_toolTip.AddTool(this, HoverToolTipId, CRect(), LPSTR_TEXTCALLBACKW, TTF_SUBCLASS | TTF_TRANSPARENT);
+        if (const HFONT font = GetFont(); font != nullptr) m_toolTip.SetFont(font);
+        m_toolTip.Activate();
+    }
 }
 
 void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPercent)
@@ -305,6 +311,7 @@ void CWdsListControl::OnFontSizeChanged(const int oldPercent, const int newPerce
         SetColumnWidth(column, scaledWidth);
         if (std::cmp_less(column, m_columnWidths->size())) (*m_columnWidths)[column] = scaledWidth;
     }
+    ClearHoverToolTip();
 }
 
 void CWdsListControl::SysColorChanged()
@@ -541,6 +548,9 @@ LRESULT CWdsListControl::OnSetFont(WPARAM /*wParam*/, LPARAM /*lParam*/)
     DrawTextCache::Get().ClearCache();
     CalculateRowHeight();
     SetRowHeight(m_rowHeight);
+    ClearHoverToolTip();
+    if (const HFONT font = IsWindow(m_toolTip.Handle()) ? GetFont() : nullptr; font != nullptr)
+        m_toolTip.SetFont(font);
     Invalidate(false);
     return result;
 }
@@ -552,6 +562,7 @@ void CWdsListControl::OnSettingChange(UINT /*uFlags*/, LPCTSTR /*lpszSection*/)
     m_cachedFont = nullptr;
     DrawTextCache::Get().ClearCache();
     CalculateRowHeight();
+    ClearHoverToolTip();
     Invalidate(false);
 }
 
@@ -670,6 +681,8 @@ void CWdsListControl::SetColumnVisible(const int subitem, const bool visible, co
     const int column = SubItemToColumn(subitem);
     if (column < 0 || (!visible && IsColumnRequired(subitem)) || (!force && visible == IsColumnVisible(subitem))) return;
 
+    ClearHoverToolTip();
+
     if (!visible && column < static_cast<int>(m_columnWidths->size()))
     {
         (*m_columnWidths)[column] = GetColumnWidth(column);
@@ -765,6 +778,7 @@ void CWdsListControl::InsertSortedListItems(std::span<CWdsListItem* const> items
 // Restore selection by item identity after the sorted rows have their new indices.
 void CWdsListControl::SortItems()
 {
+    ClearHoverToolTip();
     SelectionPreserver preserve(this);
 
     std::ranges::stable_sort(m_items, std::cref(m_sorting));
@@ -817,6 +831,7 @@ void CWdsListControl::DeselectAll()
 
 void CWdsListControl::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
 {
+    ClearHoverToolTip(false);
     if (point != CPoint(-1, -1))
     {
         const CRect headerRect = GetHeader().GetWindowRect();
@@ -952,6 +967,7 @@ void CWdsListControl::OnHdnItemchanging(NMHDR* pNMHDR, LRESULT* pResult)
         if (*pResult) return;
     }
 
+    ClearHoverToolTip();
     CallDefaultHandler();
     Invalidate();
 
@@ -1093,6 +1109,8 @@ void CWdsListControl::RemoveListItem(const int i, const int c)
 {
     if (c <= 0) return;
 
+    ClearHoverToolTip(false);
+
     assert(i >= 0 && i < GetItemCount());
     assert(i + c <= GetItemCount());
 
@@ -1121,6 +1139,7 @@ void CWdsListControl::RemoveListItem(const int i, const int c)
 
 void CWdsListControl::RemoveListItems(const std::function<bool(CWdsListItem*)>& shouldRemove)
 {
+    ClearHoverToolTip(false);
     std::vector<std::unique_ptr<CWdsListItem>> removedItems;
     SelectionPreserver preserve(this);
 
@@ -1146,10 +1165,222 @@ bool CWdsListControl::DeleteItem(const int i)
 
 bool CWdsListControl::DeleteAllItems()
 {
+    ClearHoverToolTip();
     for (const auto* item : m_items) GetIconHandler()->ForgetAsyncShellInfoLookup(item);
     if (m_ownsItems) for (const auto* item : m_items) delete item;
     m_items.clear();
     m_itemMap.clear();
     SetItemCountEx(0, ITEM_COUNT_FLAGS);
     return true;
+}
+
+struct HoveredCell
+{
+    CWdsListItem* item = nullptr;
+    int subitem = -1;
+    bool leftAlign = true;
+    CRect cellRect;
+    CRect visibleCellRect;
+};
+
+static HoveredCell HitTestVisibleCell(const CWdsListControl& list, const CPoint point, const CRect& clientRect)
+{
+    const int rowIndex = list.HitTest(point);
+    auto* item = list.GetItem(rowIndex);
+    if (item == nullptr) return {};
+
+    CRect rowRect;
+    if (!list.GetItemRect(rowIndex, rowRect, LVIR_BOUNDS)) return {};
+
+    const auto header = list.GetHeader();
+    for (const int column : std::views::iota(0, header.GetItemCount()))
+    {
+        CRect headerRect;
+        if (header.SendMessage(HDM_GETITEMRECT, column, &headerRect) == 0 || headerRect.IsEmpty()) continue;
+
+        const CRect cellRect(rowRect.left + headerRect.left, rowRect.top,
+            rowRect.left + headerRect.right, rowRect.bottom);
+        CRect visibleCellRect;
+        if (!visibleCellRect.Intersect(cellRect, clientRect) || !visibleCellRect.Contains(point)) continue;
+
+        LVCOLUMN columnInfo{ .mask = LVCF_SUBITEM | LVCF_FMT };
+        if (!list.GetColumn(column, &columnInfo) || !list.IsColumnVisible(columnInfo.iSubItem)) return {};
+
+        return { item, columnInfo.iSubItem, (columnInfo.fmt & LVCFMT_RIGHT) == 0, cellRect, visibleCellRect };
+    }
+
+    return {};
+}
+
+CWdsListControl::HoverToolTip CWdsListControl::GetHoverToolTip(const CPoint point) const
+{
+    const CRect clientRect = GetClientRect();
+    const auto [item, subitem, leftAlign, cellRect, visibleCellRect] = HitTestVisibleCell(*this, point, clientRect);
+    if (item == nullptr) return {};
+
+    std::wstring text = item->GetText(subitem);
+    if (text.empty()) return {};
+
+    CClientDC dc(this);
+    GdiObjectSelection selectFont(&dc, GetFont());
+    CRect textRect(0, 0, 3500, m_rowHeight);
+    int measuredWidth = 0;
+    int focusLeft = -1;
+    const bool customDrawn = item->DrawSubItem(subitem, &dc, textRect, 0, &measuredWidth, &focusLeft);
+    // Custom-drawn non-label cells (progress bars, color swatches, checkboxes) leave focusLeft unset.
+    if (customDrawn && focusLeft < 0) return {};
+
+    DrawTextCache::Get().DrawTextCached(&dc, text, textRect, customDrawn || leftAlign, true);
+
+    const LONG textAreaLeft = cellRect.left + static_cast<LONG>(TEXT_X_MARGIN);
+    const LONG textAreaRight = cellRect.right - static_cast<LONG>(TEXT_X_MARGIN);
+    const LONG textLeft = customDrawn
+        ? cellRect.left + focusLeft + static_cast<LONG>(LABEL_INFLATE_CX) + 1
+        : leftAlign ? textAreaLeft : std::max(textAreaLeft, textAreaRight - textRect.Width());
+    const LONG textRight = textLeft + textRect.Width();
+    if (textLeft >= std::max(textAreaLeft, clientRect.left) &&
+        textRight <= std::min(textAreaRight, clientRect.right)) return {};
+
+    const LONG textTop = cellRect.top + (cellRect.Height() - textRect.Height()) / 2;
+    return { visibleCellRect, { textLeft, textTop, textRight, textTop + textRect.Height() }, std::move(text) };
+}
+
+void CWdsListControl::ClearHoverToolTip(const bool resetSuppression)
+{
+    if (resetSuppression) m_suppressedToolTipRect.Clear();
+    if (m_hoverToolTip.text.empty() || !IsWindow(m_toolTip.Handle())) return;
+    m_toolTip.Pop();
+    m_hoverToolTip = {};
+    m_toolTip.SetToolRect(this, HoverToolTipId, m_hoverToolTip.rect);
+}
+
+void CWdsListControl::SuppressHoverToolTip(const CPoint point)
+{
+    const CRect area = !m_hoverToolTip.rect.IsEmpty() ? m_hoverToolTip.rect
+        : m_suppressedToolTipRect.Contains(point) ? m_suppressedToolTipRect
+        : GetHoverToolTip(point).rect;
+    ClearHoverToolTip(false);
+    m_suppressedToolTipRect = area;
+}
+
+void CWdsListControl::OnScroll(UINT /*nSBCode*/, UINT /*nPos*/, WindowRef /*pScrollBar*/)
+{
+    ClearHoverToolTip();
+    CallDefaultHandler();
+}
+
+void CWdsListControl::OnKeyDown(UINT /*nChar*/, UINT /*nRepCnt*/, UINT /*nFlags*/)
+{
+    ClearHoverToolTip();
+    CallDefaultHandler();
+}
+
+void CWdsListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
+{
+    SuppressHoverToolTip(point);
+    CListCtrl::OnLButtonDown(nFlags, point);
+}
+
+void CWdsListControl::OnLButtonUp(const UINT nFlags, const CPoint point)
+{
+    SuppressHoverToolTip(point);
+    CListCtrl::OnLButtonUp(nFlags, point);
+}
+
+void CWdsListControl::OnRButtonDown(const UINT nFlags, const CPoint point)
+{
+    SuppressHoverToolTip(point);
+    CListCtrl::OnRButtonDown(nFlags, point);
+}
+
+void CWdsListControl::OnMouseButtonClick(UINT /*nFlags*/, const CPoint point)
+{
+    SuppressHoverToolTip(point);
+    CallDefaultHandler();
+}
+
+void CWdsListControl::OnMouseMove(const UINT nFlags, const CPoint point)
+{
+    CListCtrl::OnMouseMove(nFlags, point);
+    if (IsDragSelecting() || !IsWindow(m_toolTip.Handle())) return;
+    if (!m_trackingMouse)
+    {
+        TRACKMOUSEEVENT trackMouseEvent{
+            .cbSize = sizeof(TRACKMOUSEEVENT),
+            .dwFlags = TME_LEAVE,
+            .hwndTrack = m_hWnd,
+        };
+        m_trackingMouse = TrackMouseEvent(&trackMouseEvent) != 0;
+    }
+
+    constexpr UINT anyButton = MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2;
+    if ((nFlags & anyButton) != 0)
+    {
+        ClearHoverToolTip(false);
+        return;
+    }
+
+    if (!m_suppressedToolTipRect.IsEmpty())
+    {
+        if (m_suppressedToolTipRect.Contains(point)) return;
+        m_suppressedToolTipRect.Clear();
+    }
+
+    HoverToolTip tip = GetHoverToolTip(point);
+    if (tip.text.empty())
+    {
+        ClearHoverToolTip();
+        return;
+    }
+    if (tip == m_hoverToolTip) return;
+
+    ClearHoverToolTip();
+    m_hoverToolTip = std::move(tip);
+    m_toolTip.SetMaxTipWidth(m_hoverToolTip.inPlaceRect.IsEmpty()
+        ? ScaleForDpi(HoverToolTipWidth) : GetWorkArea(Handle()).Width());
+    m_toolTip.SetToolRect(this, HoverToolTipId, m_hoverToolTip.rect);
+    MSG message = CurrentMessage();
+    m_toolTip.RelayEvent(&message);
+}
+
+void CWdsListControl::OnMouseLeave()
+{
+    m_trackingMouse = false;
+    ClearHoverToolTip();
+}
+
+bool CWdsListControl::OnMouseWheel(UINT /*nFlags*/, short /*zDelta*/, CPoint /*point*/)
+{
+    ClearHoverToolTip();
+    return CallDefaultHandler() != 0;
+}
+
+void CWdsListControl::OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    auto* info = reinterpret_cast<NMTTDISPINFOW*>(pNMHDR);
+    info->lpszText = m_hoverToolTip.text.empty() ? nullptr : m_hoverToolTip.text.data();
+    *pResult = 0;
+}
+
+void CWdsListControl::OnTtnShow(NMHDR*, LRESULT* pResult)
+{
+    if (m_hoverToolTip.inPlaceRect.IsEmpty())
+    {
+        *pResult = FALSE;
+        return;
+    }
+
+    CRect tipRect = ToScreen(m_hoverToolTip.inPlaceRect);
+    m_toolTip.SendNativeMessage(TTM_ADJUSTRECT, TRUE, &tipRect);
+
+    const CRect work = GetWorkArea(Handle());
+    const CRect listScreen = ToScreen(GetClientRect());
+    const CSize tipSize = m_toolTip.GetWindowRect().Size();
+    const LONG minLeft = std::max(work.left, listScreen.left);
+    tipRect.left = std::clamp(tipRect.left, minLeft, std::max(minLeft, work.right - tipSize.cx));
+    tipRect.top = std::clamp(tipRect.top, work.top, std::max(work.top, work.bottom - tipSize.cy));
+
+    m_toolTip.SetWindowPos(nullptr, tipRect.left, tipRect.top, 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    *pResult = TRUE;
 }

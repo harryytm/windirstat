@@ -15,19 +15,6 @@ CFileTreeControl::CFileTreeControl() :
     s_regroupedRows = COptions::GroupFiles;
 }
 
-bool CFileTreeControl::CreateExtended(const DWORD dwExStyle, const DWORD dwStyle, const RECT& rect,
-    CWnd* pParentWnd, const UINT nID)
-{
-    const bool created = CTreeListControl::CreateExtended(dwExStyle, dwStyle, rect, pParentWnd, nID);
-    if (created && m_toolTip.Create(this))
-    {
-        m_toolTip.AddTool(this, PortionToolTipId, CRect(), LPSTR_TEXTCALLBACKW);
-        m_toolTip.SetMaxTipWidth(ScaleForDpi(PortionToolTipWidth));
-        m_toolTip.Activate();
-    }
-    return created;
-}
-
 bool CFileTreeControl::GetAscendingDefault(const int column)
 {
     return column == COL_NAME || column == COL_LAST_CHANGE;
@@ -177,38 +164,30 @@ void CFileTreeControl::DiscardHiddenFilesNodes()
     std::erase_if(m_filesNodes, [](const auto& entry) { return !entry.second->IsVisible(); });
 }
 
-bool CFileTreeControl::GetPortionToolTip(const CPoint point, CRect& rect, std::wstring& text) const
+CWdsListControl::HoverToolTip CFileTreeControl::GetHoverToolTip(const CPoint point) const
 {
     const int index = HitTest(point);
     const auto* item = static_cast<const CItem*>(GetItem(index));
-    if (item == nullptr) return false;
+    if (item == nullptr) return {};
 
     const CItem* parent = item->GetParent();
-    if (parent == nullptr || !parent->IsDone()) return false;
+    if (const int column = SubItemToColumn(COL_SIZE_PROPORTION);
+        parent != nullptr && parent->IsDone() && column >= 0)
+    {
+        CRect bar = GetWholeSubitemRect(index, column);
+        bar.Deflate(2, 4);
+        bar.left += item->GetIndent() * ScaleForDpi(COptions::SizeProportionIndent);
 
-    const int column = SubItemToColumn(COL_SIZE_PROPORTION);
-    if (column < 0) return false;
+        CRect visibleBar;
+        if (visibleBar.Intersect(bar, GetClientRect()) && visibleBar.Contains(point))
+        {
+            return { visibleBar, {}, Localization::Format(IDS_SIZE_PROPORTION_TOOLTIPss,
+                FormatDouble(item->GetAbsoluteFraction() * 100),
+                FormatDouble(item->GetFraction() * 100)) };
+        }
+    }
 
-    CRect bar = GetWholeSubitemRect(index, column);
-    bar.Deflate(2, 4);
-    bar.left += item->GetIndent() * ScaleForDpi(COptions::SizeProportionIndent);
-
-    CRect visibleBar;
-    const CRect client = GetClientRect();
-    if (!visibleBar.Intersect(bar, client) || !visibleBar.Contains(point)) return false;
-
-    rect = visibleBar;
-    text = Localization::Format(IDS_SIZE_PROPORTION_TOOLTIPss, FormatDouble(item->GetAbsoluteFraction() * 100),
-        FormatDouble(item->GetFraction() * 100));
-    return true;
-}
-
-void CFileTreeControl::ClearPortionToolTip()
-{
-    m_toolTip.Pop();
-    m_portionToolTipRect.Clear();
-    m_portionToolTipText.clear();
-    m_toolTip.SetToolRect(this, PortionToolTipId, m_portionToolTipRect);
+    return CWdsListControl::GetHoverToolTip(point);
 }
 
 // Ctrl+Left and Ctrl+Right choose the first matching row under the selected row's parent.
@@ -233,24 +212,9 @@ void CFileTreeControl::SelectFirstItemByType(const ITEMTYPE itemType)
     EnsureVisible(index, false);
 }
 
-void CFileTreeControl::OnFontSizeChanged(const int oldPercent, const int newPercent)
-{
-    CTreeListControl::OnFontSizeChanged(oldPercent, newPercent);
-    if (!IsWindow(m_toolTip.Handle())) return;
-
-    ClearPortionToolTip();
-    m_toolTip.SetMaxTipWidth(ScaleForDpi(PortionToolTipWidth));
-}
-
-void CFileTreeControl::OnScroll(UINT /*nSBCode*/, UINT /*nPos*/, WindowRef /*pScrollBar*/)
-{
-    ClearPortionToolTip();
-    CallDefaultHandler();
-}
-
 void CFileTreeControl::OnKeyDown(const UINT nChar, const UINT nRepCnt, const UINT nFlags)
 {
-    ClearPortionToolTip();
+    ClearHoverToolTip();
     if (IsKeyDown(VK_CONTROL))
     {
         if (nChar == VK_LEFT) return SelectFirstItemByType(IT_DIRECTORY);
@@ -271,7 +235,6 @@ CItem* CFileTreeControl::HitTestHardlink(const CPoint point) const
 
 void CFileTreeControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 {
-    ClearPortionToolTip();
     CTreeListControl::OnLButtonDown(nFlags, point);
 
     if (!CWinDirStatModel::Get()->IsScanSettled()) return;
@@ -285,41 +248,6 @@ void CFileTreeControl::OnLButtonDown(const UINT nFlags, const CPoint point)
 
     CWinDirStatModel::Get()->NotifyPanes(MODEL_CHANGE_SELECTION_ACTION, target);
     if (toIndex) ExpandItem(target);
-}
-
-void CFileTreeControl::OnMouseMove(const UINT nFlags, const CPoint point)
-{
-    CListCtrl::OnMouseMove(nFlags, point);
-    if (IsDragSelecting()) return;
-
-    CRect rect;
-    std::wstring text;
-    if (!GetPortionToolTip(point, rect, text))
-    {
-        if (!m_portionToolTipText.empty()) ClearPortionToolTip();
-        return;
-    }
-    if (rect == m_portionToolTipRect && text == m_portionToolTipText) return;
-
-    ClearPortionToolTip();
-    m_portionToolTipRect = rect;
-    m_portionToolTipText = std::move(text);
-    m_toolTip.SetToolRect(this, PortionToolTipId, m_portionToolTipRect);
-    MSG message = CurrentMessage();
-    m_toolTip.RelayEvent(&message);
-}
-
-bool CFileTreeControl::OnMouseWheel(UINT /*nFlags*/, short /*zDelta*/, CPoint /*point*/)
-{
-    ClearPortionToolTip();
-    return CallDefaultHandler() != 0;
-}
-
-void CFileTreeControl::OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult)
-{
-    auto* info = reinterpret_cast<NMTTDISPINFOW*>(pNMHDR);
-    info->lpszText = m_portionToolTipText.empty() ? nullptr : m_portionToolTipText.data();
-    *pResult = 0;
 }
 
 bool CFileTreeControl::OnSetCursor(WindowRef /*pWnd*/, const UINT nHitTest, UINT /*message*/)

@@ -147,7 +147,7 @@ public:
     }
 };
 
-class CToolTipCtrl final : public CWnd
+class CToolTipCtrl final : public MessageTarget<CToolTipCtrl, CWnd>
 {
 public:
     bool Create(CWnd* pParentWnd);
@@ -162,11 +162,11 @@ public:
         return static_cast<bool>(SendNativeMessage(TTM_ADDTOOLW, 0, &ti));
     }
     bool AddTool(WindowRef window, const std::wstring& text) { return AddTool(window, text.c_str()); }
-    bool AddTool(WindowRef window, const UINT_PTR id, const RECT& rect, const LPCWSTR lpszText)
+    bool AddTool(WindowRef window, const UINT_PTR id, const RECT& rect, const LPCWSTR lpszText, const UINT flags = TTF_SUBCLASS)
     {
         if (window == nullptr) return false;
         TTTOOLINFOW ti{}; ti.cbSize = sizeof(ti);
-        ti.uFlags = TTF_SUBCLASS;
+        ti.uFlags = flags;
         ti.hwnd = window.Handle();
         ti.uId = id;
         ti.rect = rect;
@@ -196,6 +196,16 @@ public:
     }
     void SetMaxTipWidth(const int w) { SendNativeMessage(TTM_SETMAXTIPWIDTH, 0, static_cast<LPARAM>(w)); }
     void RelayEvent(MSG* pMsg) { SendNativeMessage(TTM_RELAYEVENT, 0, pMsg); }
+    static std::span<const RouteEntry> Routes()
+    {
+        static constexpr std::array entries{
+            Route::Window<&OnNcHitTest>(WM_NCHITTEST),
+        };
+        return entries;
+    }
+
+private:
+    LRESULT OnNcHitTest(WPARAM, LPARAM) const noexcept { return HTTRANSPARENT; }
 };
 
 class CHeaderCtrl final : public WindowRef

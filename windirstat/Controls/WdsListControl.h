@@ -129,6 +129,17 @@ protected:
     virtual void OnItemContextMenu(CPoint /*point*/) {}
     void SavePersistentAttributes() const override;
     void ShowColumnContextMenu(CPoint point);
+    struct HoverToolTip
+    {
+        CRect rect;
+        CRect inPlaceRect;
+        std::wstring text;
+
+        bool operator==(const HoverToolTip&) const = default;
+    };
+    virtual HoverToolTip GetHoverToolTip(CPoint point) const;
+    void ClearHoverToolTip(bool resetSuppression = true);
+    void SuppressHoverToolTip(CPoint point);
 
     struct PaintContext
     {
@@ -168,6 +179,12 @@ protected:
     mutable HFONT m_cachedFont = nullptr;
     std::wstring m_typeAheadQuery;
     ULONGLONG m_typeAheadUntil = 0;
+    static constexpr UINT HoverToolTipId = 1;
+    static constexpr int HoverToolTipWidth = 400;
+    CToolTipCtrl m_toolTip;
+    HoverToolTip m_hoverToolTip;
+    CRect m_suppressedToolTipRect;
+    bool m_trackingMouse = false;
 
 public:
     static std::span<const RouteEntry> Routes();
@@ -183,6 +200,17 @@ protected:
     void OnLvnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult) const;
     bool PreprocessMessage(MSG* message) override;
     void OnChar(UINT nChar, UINT nRepCnt, UINT nFlags);
+    void OnScroll(UINT nSBCode, UINT nPos, WindowRef pScrollBar);
+    void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
+    void OnLButtonDown(UINT nFlags, CPoint point);
+    void OnLButtonUp(UINT nFlags, CPoint point);
+    void OnRButtonDown(UINT nFlags, CPoint point);
+    void OnMouseButtonClick(UINT nFlags, CPoint point);
+    void OnMouseLeave();
+    void OnMouseMove(UINT nFlags, CPoint point);
+    bool OnMouseWheel(UINT nFlags, short zDelta, CPoint point);
+    void OnTtnGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult);
+    void OnTtnShow(NMHDR* pNMHDR, LRESULT* pResult);
     void OnHdnItemClick(NMHDR* pNMHDR, LRESULT* pResult);
     void OnDestroy();
     void OnSettingChange(UINT uFlags, LPCTSTR lpszSection);
@@ -210,6 +238,26 @@ inline std::span<const RouteEntry> CWdsListControl::Routes()
         Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
         Route::Window<&OnSettingChange>(WM_SETTINGCHANGE),
         Route::Window<&OnSetFont>(WM_SETFONT),
+        Route::Window<&OnScroll>(WM_HSCROLL),
+        Route::Window<&OnKeyDown>(WM_KEYDOWN),
+        Route::Window<&OnLButtonDown>(WM_LBUTTONDOWN),
+        Route::Window<&OnMouseButtonClick>(WM_LBUTTONDBLCLK),
+        Route::Window<&OnLButtonUp>(WM_LBUTTONUP),
+        Route::Window<&OnRButtonDown>(WM_RBUTTONDOWN),
+        Route::Window<&OnMouseButtonClick>(WM_RBUTTONDBLCLK),
+        Route::Window<&OnMouseButtonClick>(WM_RBUTTONUP),
+        Route::Window<&OnMouseButtonClick>(WM_MBUTTONDOWN),
+        Route::Window<&OnMouseButtonClick>(WM_MBUTTONDBLCLK),
+        Route::Window<&OnMouseButtonClick>(WM_MBUTTONUP),
+        Route::Window<&OnMouseButtonClick>(WM_XBUTTONDOWN),
+        Route::Window<&OnMouseButtonClick>(WM_XBUTTONDBLCLK),
+        Route::Window<&OnMouseButtonClick>(WM_XBUTTONUP),
+        Route::Window<&OnMouseLeave>(WM_MOUSELEAVE),
+        Route::Window<&OnMouseMove>(WM_MOUSEMOVE),
+        Route::Window<&OnMouseWheel>(WM_MOUSEWHEEL),
+        Route::Window<&OnScroll>(WM_VSCROLL),
+        Route::Notify<&OnTtnGetDispInfo>(TTN_GETDISPINFOW, HoverToolTipId),
+        Route::Notify<&OnTtnShow>(TTN_SHOW, HoverToolTipId),
     };
     return entries;
 }
