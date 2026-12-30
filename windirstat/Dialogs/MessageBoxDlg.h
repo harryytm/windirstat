@@ -47,13 +47,23 @@ protected:
     HBRUSH OnCtlColor(CDC* pDC, WindowRef pWnd, UINT nCtlColor);
     bool OnEraseBkgnd(CDC* pDC) const;
     void OnSize(UINT nType, int cx, int cy);
+    LRESULT OnSizing(WPARAM edge, LPARAM lParam) const;
     void OnListViewCustomDraw(NMHDR* pNMHDR, LRESULT* pResult);
     void OnListViewGetDispInfo(NMHDR* pNMHDR, LRESULT* pResult) const;
     void OnListViewItemChanging(NMHDR* pNMHDR, LRESULT* pResult);
 
+    struct TextLayout
+    {
+        int messageTop = 0;
+        int messageHeight = 0;
+        int textWidth = 0;
+    };
+
     // Helper methods for control layout
     void ShiftControls(std::initializer_list<CWnd*> controls, int shiftAmount);
     void LayoutFooter(std::initializer_list<CWnd*> controlsToShift);
+    TextLayout MeasureMessageLayout(int maxWidth, bool wrap) const;
+    int LayoutMessageText(int maxWidth, bool reflow);
     void UpdateListViewColumnWidth();
 
 private:
@@ -77,6 +87,8 @@ private:
     std::array<CButton, 3> m_buttons;
     CSize m_initialSize{};
     bool m_autoWidth = false;
+    int m_listGap = 0;
+    int m_minListTop = 0;
 
     // Optional controls
     CButton m_checkbox;
@@ -98,6 +110,7 @@ inline std::span<const RouteEntry> CMessageBoxDlg::Routes()
         Route::Window<&OnCtlColor>(WM_CTLCOLOR),
         Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
         Route::Window<&OnSize>(WM_SIZE),
+        Route::Window<&OnSizing>(WM_SIZING),
         Route::Notify<&OnListViewCustomDraw>(NM_CUSTOMDRAW, IDC_MESSAGE_LISTVIEW),
         Route::Notify<&OnListViewGetDispInfo>(LVN_GETDISPINFO, IDC_MESSAGE_LISTVIEW),
         Route::Notify<&OnListViewItemChanging>(LVN_ITEMCHANGING, IDC_MESSAGE_LISTVIEW),
