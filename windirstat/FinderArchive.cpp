@@ -1137,15 +1137,28 @@ namespace
         return handle;
     }
 
-    ULONGLONG QueryDiskPhysicalSize(const std::wstring& longPath, const ULONGLONG logicalSize) noexcept
+    ULONGLONG QueryDiskPhysicalSize(const HANDLE handle, const std::wstring& longPath, const ULONGLONG logicalSize) noexcept
     {
-        DWORD high = 0;
-        const DWORD low = GetCompressedFileSizeW(longPath.c_str(), &high);
-        if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
+        FILE_BASIC_INFO basicInfo{};
+        const bool hasBasic = GetFileInformationByHandleEx(handle, FileBasicInfo, &basicInfo, sizeof(basicInfo)) != 0;
+        const bool compressedOrSparse = hasBasic &&
+            (basicInfo.FileAttributes & (FILE_ATTRIBUTE_COMPRESSED | FILE_ATTRIBUTE_SPARSE_FILE)) != 0;
+
+        FILE_STANDARD_INFO stdInfo{};
+        const bool hasStd = GetFileInformationByHandleEx(handle, FileStandardInfo, &stdInfo, sizeof(stdInfo)) != 0 &&
+            stdInfo.AllocationSize.QuadPart >= 0;
+        const ULONGLONG allocation = hasStd ? static_cast<ULONGLONG>(stdInfo.AllocationSize.QuadPart) : 0;
+
+        if (compressedOrSparse || (hasStd && allocation == 0 && logicalSize > 0))
         {
-            return (static_cast<ULONGLONG>(high) << 32) | low;
+            DWORD high = 0;
+            const DWORD low = GetCompressedFileSizeW(longPath.c_str(), &high);
+            if (low != INVALID_FILE_SIZE || GetLastError() == NO_ERROR)
+            {
+                return (static_cast<ULONGLONG>(high) << 32) | low;
+            }
         }
-        return logicalSize;
+        return hasStd ? allocation : logicalSize;
     }
 }
 
@@ -1242,7 +1255,7 @@ bool FinderArchive::FindFile(const CItem* item)
         return false;
     }
 
-    const ULONGLONG diskPhysical = QueryDiskPhysicalSize(longPath, totalSize);
+    const ULONGLONG diskPhysical = QueryDiskPhysicalSize(handle, longPath, totalSize);
     ByteReader reader(handle, 0, totalSize, m_queue);
 
     size_t totalEntries = 0;
