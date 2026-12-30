@@ -473,7 +473,7 @@ void CTreeListControl::OnLButtonDown(const UINT nFlags, const CPoint point)
     m_lButtonDownOnPlusMinusRect = false;
     if (CItem* hardlink = HitTestHardlink(point); hardlink != nullptr && NavigateHardlink(hardlink)) return;
     if (CItem* dupe = HitTestDuplicate(point); dupe != nullptr && CFileDupeControl::Get() != nullptr &&
-        CFileDupeControl::Get()->SelectDuplicateItem(dupe))
+        CFileDupeControl::Get()->SelectDuplicateItem(dupe, this == CFileDupeControl::Get()))
     {
         m_lButtonDownItem = -1;
         return;
@@ -848,7 +848,7 @@ void CTreeListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFla
         }
         if (nChar == VK_ESCAPE)
         {
-            CMainFrame::Get()->MoveFocus(LF_NONE);
+            if (!OnEscapeKey()) CMainFrame::Get()->MoveFocus(LF_NONE);
             return;
         }
     }
@@ -1122,9 +1122,9 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
     // Duplicate-only commands stay hidden outside the duplicate list.
     if (m_logicalFocus != LF_DUPELIST)
     {
-        sub.Remove(ID_CLEANUP_VERIFY_DUPLICATES, MF_BYCOMMAND);
-        sub.Remove(ID_CLEANUP_CREATE_HARDLINK, MF_BYCOMMAND);
-        sub.Remove(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, MF_BYCOMMAND);
+        for (const UINT id : { ID_CLEANUP_VERIFY_DUPLICATES, ID_CLEANUP_CREATE_HARDLINK,
+            ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, ID_DUPE_SELECT_COPIES, ID_DUPE_FILTER_BRANCHES })
+            sub.Remove(id, MF_BYCOMMAND);
     }
 
     // Search result selection applies only in the search results list.

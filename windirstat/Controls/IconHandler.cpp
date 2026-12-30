@@ -445,6 +445,17 @@ namespace Icons
         drawFolder(30, 43, 28, 16);
     }
 
+    void PaintDupeBranchFilter(Graphics& g)
+    {
+        PaintFileSelect(g);
+        const Point funnel[] = { {30, 30}, {60, 30}, {60, 36}, {49, 48}, {49, 61}, {41, 58}, {41, 48}, {30, 36} };
+        const SolidBrush fillBrush(C(255, 140, 0));
+        g.FillPolygon(&fillBrush, funnel, static_cast<INT>(std::size(funnel)));
+        Pen outlinePen(Neutral(), 3);
+        outlinePen.SetLineJoin(LineJoinMiter);
+        g.DrawPolygon(&outlinePen, funnel, static_cast<INT>(std::size(funnel)));
+    }
+
     void PaintFilter(Graphics& g, const bool active)
     {
         const Point funnelShape[] = { {8, 6}, {56, 6}, {56, 14}, {38, 34}, {38, 56}, {26, 52}, {26, 34}, {8, 14} };

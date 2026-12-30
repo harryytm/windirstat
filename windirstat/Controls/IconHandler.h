@@ -115,6 +115,7 @@ namespace Icons
     void PaintDirectoryIndexes(Graphics& g);
     void PaintFolderAppend(Graphics& g);
     void PaintDupeFolderTree(Graphics& g);
+    void PaintDupeBranchFilter(Graphics& g);
     void PaintFilter(Graphics& g, bool active = false);
     void PaintHelp(Graphics& g);
     void PaintPause(Graphics& g);

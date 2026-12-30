@@ -15,7 +15,7 @@ CFileDupeControl::CFileDupeControl() : CTreeListControl(COptions::DupeViewColumn
 
 CFileDupeControl::~CFileDupeControl()
 {
-    delete m_folderRoot;
+    delete m_folderTree.root;
     delete m_rootItem;
     m_singleton = nullptr;
 }
@@ -173,14 +173,105 @@ static void AddFolderAncestors(const CItem* item, std::unordered_set<const CItem
         if (!out.insert(dir).second) break;
 }
 
-void CFileDupeControl::ClearFolderTree()
+void CFileDupeControl::RecordFilteredGroup(CItemDupe* group, FilterMatchState& state)
 {
-    delete m_folderRoot;
-    m_folderRoot = nullptr;
-    m_folderNodes.clear();
-    m_folderInodes.clear();
-    m_folderExtraInodes.clear();
-    m_folderTreeDirty = true;
+    std::unordered_map<InodeKey, const CItem*, InodeKeyHash> inodes;
+    std::unordered_map<InodeKey, std::vector<const CItem*>, InodeKeyHash> extraInodes;
+    std::unordered_set<const CItem*> priorAncestors;
+
+    for (CItemDupe* child : group->GetChildren())
+    {
+        const CItem* file = child->GetLinkedItem();
+        if (file == nullptr) continue;
+        if (!state.items.insert(file).second) continue;
+
+        const ULONGLONG logical = file->GetSizeLogical();
+        const ULONGLONG physical = file->GetSizePhysicalRaw();
+        const InodeKey inode = physical != 0 ? MakeInodeKey(file) : InodeKey{};
+        bool alreadyCounted = false;
+        if (inode.idx != 0)
+        {
+            const auto [it, inserted] = inodes.try_emplace(inode, file);
+            if (!inserted)
+            {
+                alreadyCounted = true;
+                priorAncestors.clear();
+                AddFolderAncestors(it->second, priorAncestors);
+                auto& extras = extraInodes[inode];
+                for (const CItem* extra : extras)
+                    AddFolderAncestors(extra, priorAncestors);
+                extras.push_back(file);
+            }
+        }
+
+        for (const CItem* dir = file->GetParent(); dir != nullptr && !dir->IsTypeOrFlag(IT_MYCOMPUTER); dir = dir->GetParent())
+        {
+            state.items.insert(dir);
+            auto& stats = state.stats[dir];
+            ++stats.files;
+            stats.sizeLogical += logical;
+            if (!alreadyCounted || !priorAncestors.contains(dir)) stats.sizePhysical += physical;
+        }
+    }
+}
+
+const CFileDupeControl::FolderFilterStats* CFileDupeControl::GetFolderFilterStats(const CItem* folder) const
+{
+    if (folder == nullptr) return nullptr;
+    const auto it = m_folderTree.filter.stats.find(folder);
+    return it != m_folderTree.filter.stats.end() ? &it->second : nullptr;
+}
+
+static void FinalizeSelectionTargets(std::vector<CItem*>& targets, const CItem* focusedItem)
+{
+    CItem::PruneNested(targets);
+    if (focusedItem == nullptr) return;
+    if (const auto it = std::ranges::find(targets, focusedItem); it != targets.end())
+        std::swap(targets.front(), *it);
+}
+
+bool CFileDupeControl::IsVisibleInFilter(CItemDupe* node) const
+{
+    return m_folderTree.filter.items.empty() || !m_groupByFolder || node == nullptr ||
+        node->GetKind() == CItemDupe::NodeKind::Root ||
+        m_folderTree.filter.items.contains(node->GetLinkedItem());
+}
+
+std::vector<CWdsListItem*> CFileDupeControl::GetTreeChildren(CTreeListItem* item)
+{
+    if (!IsFolderFilterActive()) return CTreeListControl::GetTreeChildren(item);
+
+    std::vector<CWdsListItem*> children;
+    for (CItemDupe* child : static_cast<CItemDupe*>(item)->GetChildren())
+        if (IsVisibleInFilter(child)) children.push_back(child);
+    return children;
+}
+
+bool CFileDupeControl::OnEscapeKey()
+{
+    if (!IsFolderFilterActive()) return false;
+    ClearFolderFilter();
+    return true;
+}
+
+void CFileDupeControl::RebuildFilterAncestors()
+{
+    if (m_folderTree.filter.items.empty()) return;
+
+    FilterMatchState next;
+    if (m_rootItem != nullptr)
+    {
+        for (CItemDupe* group : m_rootItem->GetChildren())
+        {
+            if (std::ranges::any_of(group->GetChildren(), [&](CItemDupe* child) {
+                    return m_folderTree.filter.items.contains(child->GetLinkedItem());
+                }))
+                RecordFilteredGroup(group, next);
+        }
+    }
+    for (const CItem* item : m_folderTree.filter.selection)
+        if (next.items.contains(item)) next.selection.insert(item);
+    m_folderTree.filter = std::move(next);
 }
 
 void CFileDupeControl::ExpandNodeQuiet(CItemDupe* node)
@@ -196,17 +287,18 @@ void CFileDupeControl::ExpandNodeQuiet(CItemDupe* node)
         rows.reserve(children.size());
         for (CItemDupe* child : children)
         {
+            if (!IsVisibleInFilter(child)) continue;
             child->SetVisible(this, true);
             rows.push_back(child);
         }
-        InsertListItem(pos + 1, rows);
+        if (!rows.empty()) InsertListItem(pos + 1, rows);
     }
     node->SetExpanded(true);
 }
 
 void CFileDupeControl::AddFilesToFolderTree(std::span<CItem* const> files, const bool publishVisible)
 {
-    if (files.empty() || m_folderRoot == nullptr) return;
+    if (files.empty() || m_folderTree.root == nullptr) return;
 
     std::unordered_map<CItemDupe*, std::vector<CTreeListItem*>> visibleAdditions;
     std::vector<CItemDupe*> newRoots;
@@ -226,30 +318,30 @@ void CFileDupeControl::AddFilesToFolderTree(std::span<CItem* const> files, const
         bool alreadyCounted = false;
         if (inode.idx != 0)
         {
-            const auto [it, inserted] = m_folderInodes.try_emplace(inode, file);
+            const auto [it, inserted] = m_folderTree.inodes.try_emplace(inode, file);
             if (!inserted)
             {
                 alreadyCounted = true;
                 priorAncestors.clear();
                 AddFolderAncestors(it->second, priorAncestors);
-                auto& extras = m_folderExtraInodes[inode];
+                auto& extras = m_folderTree.extraInodes[inode];
                 for (CItem* extra : extras)
                     AddFolderAncestors(extra, priorAncestors);
                 extras.push_back(file);
             }
         }
 
-        CItemDupe* parentNode = m_folderRoot;
+        CItemDupe* parentNode = m_folderTree.root;
         for (CItem* ancestor : chain | std::views::reverse)
         {
-            auto& folderNode = m_folderNodes[ancestor];
+            auto& folderNode = m_folderTree.nodes[ancestor];
             if (folderNode == nullptr)
             {
                 folderNode = new CItemDupe(ancestor, CItemDupe::NodeKind::Folder);
                 parentNode->AttachFolderChild(folderNode);
-                if (publishVisible)
+                if (publishVisible && IsVisibleInFilter(folderNode))
                 {
-                    if (parentNode == m_folderRoot) newRoots.push_back(folderNode);
+                    if (parentNode == m_folderTree.root) newRoots.push_back(folderNode);
                     if (parentNode->IsVisible() && parentNode->IsExpanded())
                         visibleAdditions[parentNode].push_back(folderNode);
                 }
@@ -261,7 +353,7 @@ void CFileDupeControl::AddFilesToFolderTree(std::span<CItem* const> files, const
 
         auto* fileNode = new CItemDupe(file, CItemDupe::NodeKind::FolderFile);
         parentNode->AttachFolderChild(fileNode);
-        if (publishVisible && parentNode->IsVisible() && parentNode->IsExpanded())
+        if (publishVisible && IsVisibleInFilter(fileNode) && parentNode->IsVisible() && parentNode->IsExpanded())
             visibleAdditions[parentNode].push_back(fileNode);
     }
 
@@ -292,16 +384,38 @@ void CFileDupeControl::DrainPendingAdds()
     for (const auto& [parent, children] : additions) parent->AddDupeItemChildren(children);
 
     if (newFiles.empty()) return;
-    if (m_groupByFolder && m_folderRoot != nullptr && !m_folderTreeDirty)
+    const bool filterHit = IsFolderFilterActive() && std::ranges::any_of(additions, [&](const auto& entry) {
+        return std::ranges::any_of(entry.first->GetChildren(), [&](CItemDupe* child) {
+            return m_folderTree.filter.items.contains(child->GetLinkedItem());
+        });
+    });
+    if (filterHit)
+        m_folderTree.dirty = true;
+    else if (m_groupByFolder && !m_folderTree.NeedsRebuild())
         AddFilesToFolderTree(newFiles, true);
     else
-        m_folderTreeDirty = true;
+        m_folderTree.dirty = true;
+}
+
+bool CFileDupeControl::EnsureFolderTreeReady()
+{
+    DrainPendingAdds();
+    if (!m_groupByFolder || !m_folderTree.NeedsRebuild()) return false;
+    DisplayRoot(true, CollectExpandedFolders(), GetAllSelected<CItem>());
+    return true;
+}
+
+void CFileDupeControl::NotifyViewStateChanged()
+{
+    Invalidate();
+    if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
+    if (auto* frame = CMainFrame::Get()) frame->UpdateToolBarCommands();
 }
 
 void CFileDupeControl::RebuildFolderTree()
 {
-    ClearFolderTree();
-    m_folderRoot = new CItemDupe();
+    m_folderTree.ClearTree();
+    m_folderTree.root = new CItemDupe();
     if (m_rootItem != nullptr)
     {
         std::vector<CItem*> files;
@@ -310,7 +424,7 @@ void CFileDupeControl::RebuildFolderTree()
                 if (CItem* file = fileNode->GetLinkedItem()) files.push_back(file);
         AddFilesToFolderTree(files, false);
     }
-    m_folderTreeDirty = false;
+    m_folderTree.dirty = false;
 }
 
 std::unordered_set<const CItem*> CFileDupeControl::CollectExpandedFolders() const
@@ -324,6 +438,14 @@ std::unordered_set<const CItem*> CFileDupeControl::CollectExpandedFolders() cons
     return expandedFolders;
 }
 
+void CFileDupeControl::SelectResolvedTargets(std::span<CItem* const> selectedItems, const bool sort)
+{
+    const auto targets = ExpandSelectionTargets(selectedItems);
+    if (sort) CTreeListControl::SortItems();
+    for (const auto [i, target] : std::views::enumerate(targets))
+        SelectItem(target, i == 0, i == 0, i == 0);
+}
+
 void CFileDupeControl::DisplayRoot(const bool rebuildFolderTree,
     const std::unordered_set<const CItem*>& expandedFolders,
     std::span<CItem* const> selectedItems,
@@ -332,10 +454,15 @@ void CFileDupeControl::DisplayRoot(const bool rebuildFolderTree,
     const ScopedRedrawPause lock(this);
 
     // Swap without calling SetRootItem(), which invokes AfterDeleteAllItems() and wipes duplicate state.
+    EndDragSelect();
     m_lButtonDownItem = -1;
     DeleteAllItems();
-    if (rebuildFolderTree) RebuildFolderTree();
-    CItemDupe* root = m_groupByFolder ? m_folderRoot : m_rootItem;
+    if (rebuildFolderTree)
+    {
+        RebuildFolderTree();
+        RebuildFilterAncestors();
+    }
+    CItemDupe* root = m_groupByFolder ? m_folderTree.root : m_rootItem;
     if (root != nullptr)
     {
         std::vector<CWdsListItem*> rows;
@@ -352,16 +479,13 @@ void CFileDupeControl::DisplayRoot(const bool rebuildFolderTree,
             node->SetExpanded(true);
             const auto& children = node->GetChildren();
             for (auto it = children.rbegin(); it != children.rend(); ++it)
-                stack.push_back(*it);
+                if (IsVisibleInFilter(*it)) stack.push_back(*it);
         }
         InsertListItem(0, rows);
     }
 
-    const auto targets = ExpandSelectionTargets(selectedItems);
-    if (sort) CTreeListControl::SortItems();
-    for (size_t i = 0; i < targets.size(); ++i)
-        SelectItem(targets[i], i == 0, i == 0, i == 0);
-    Invalidate();
+    SelectResolvedTargets(selectedItems, sort);
+    NotifyViewStateChanged();
 }
 
 std::vector<CTreeListItem*> CFileDupeControl::ExpandSelectionTargets(std::span<CItem* const> selectedItems)
@@ -373,26 +497,27 @@ std::vector<CTreeListItem*> CFileDupeControl::ExpandSelectionTargets(std::span<C
     {
         for (const CItem* item : selectedItems)
         {
-            const CItemDupe* group = GetDuplicateGroup(item);
-            if (group == nullptr) continue;
+            CItemDupe* group = GetDuplicateGroup(item);
+            if (group == nullptr || !IsVisibleInFilter(group)) continue;
             const auto& children = group->GetChildren();
             if (const auto it = std::ranges::find(children, item, &CItemDupe::GetLinkedItem); it != children.end())
                 targets.push_back(*it);
         }
     }
-    else if (m_folderRoot != nullptr)
+    else if (m_folderTree.root != nullptr)
     {
         for (CItem* item : selectedItems)
         {
-            if (const auto it = m_folderNodes.find(item); it != m_folderNodes.end())
+            if (const auto it = m_folderTree.nodes.find(item); it != m_folderTree.nodes.end())
             {
-                targets.push_back(it->second);
+                if (IsVisibleInFilter(it->second)) targets.push_back(it->second);
                 continue;
             }
-            const auto parentIt = m_folderNodes.find(item->GetParent());
-            if (parentIt == m_folderNodes.end()) continue;
+            const auto parentIt = m_folderTree.nodes.find(item->GetParent());
+            if (parentIt == m_folderTree.nodes.end()) continue;
             const auto& children = parentIt->second->GetChildren();
-            if (const auto it = std::ranges::find(children, item, &CItemDupe::GetLinkedItem); it != children.end())
+            if (const auto it = std::ranges::find(children, item, &CItemDupe::GetLinkedItem);
+                it != children.end() && IsVisibleInFilter(*it))
                 targets.push_back(*it);
         }
     }
@@ -409,21 +534,192 @@ std::vector<CTreeListItem*> CFileDupeControl::ExpandSelectionTargets(std::span<C
     return targets;
 }
 
+bool CFileDupeControl::HasSelectableDuplicateNode()
+{
+    for (const auto* node : GetAllSelected<CItemDupe>(true))
+        if (node != nullptr && node->GetKind() != CItemDupe::NodeKind::Root) return true;
+    return false;
+}
+
+CFileDupeControl::SelectedDuplicateGroups CFileDupeControl::CollectSelectedGroups(const bool visibleOnly)
+{
+    SelectedDuplicateGroups result;
+    if (const int focused = GetNextItem(-1, LVNI_FOCUSED); focused >= 0)
+        if (auto* row = GetItem(focused)) result.focusedItem = row->GetLinkedItem();
+
+    const auto selected = GetAllSelected<CItemDupe>(true);
+    std::scoped_lock lock(m_nodeTrackerMutex);
+    for (CItemDupe* node : selected)
+    {
+        if (node == nullptr) continue;
+        const auto kind = node->GetKind();
+        if (kind == CItemDupe::NodeKind::HashGroup)
+        {
+            result.fileGroups.insert(node);
+        }
+        else if (kind == CItemDupe::NodeKind::HashFile || kind == CItemDupe::NodeKind::FolderFile)
+        {
+            if (CItem* file = node->GetLinkedItem())
+            {
+                result.selectedFiles.push_back(file);
+                if (const auto it = m_itemToGroup.find(file); it != m_itemToGroup.end())
+                    result.fileGroups.insert(it->second);
+            }
+        }
+        else if (kind == CItemDupe::NodeKind::Folder)
+        {
+            if (CItem* folder = node->GetLinkedItem()) result.selectedFolders.push_back(folder);
+            std::vector<CItemDupe*> stack{ node };
+            while (!stack.empty())
+            {
+                CItemDupe* cur = stack.back();
+                stack.pop_back();
+                for (CItemDupe* child : cur->GetChildren())
+                {
+                    if (visibleOnly && !IsVisibleInFilter(child)) continue;
+                    if (child->IsFolderNode()) stack.push_back(child);
+                    else if (const auto it = m_itemToGroup.find(child->GetLinkedItem()); it != m_itemToGroup.end())
+                        result.folderGroups.insert(it->second);
+                }
+            }
+        }
+    }
+    return result;
+}
+
+void CFileDupeControl::SelectDuplicateCopies()
+{
+    const ScopedRedrawPause lock(this);
+    EnsureFolderTreeReady();
+
+    auto selected = CollectSelectedGroups(true);
+    std::vector<CItem*> targets = std::move(selected.selectedFolders);
+    for (CItemDupe* group : selected.folderGroups)
+    {
+        for (CItemDupe* child : group->GetChildren())
+        {
+            CItem* copy = child->GetLinkedItem();
+            CItem* parent = copy != nullptr ? copy->GetParent() : nullptr;
+            if (parent != nullptr && !parent->IsTypeOrFlag(IT_MYCOMPUTER)) targets.push_back(parent);
+        }
+    }
+    for (CItemDupe* group : selected.fileGroups)
+    {
+        for (CItemDupe* child : group->GetChildren())
+            if (CItem* copy = child->GetLinkedItem()) targets.push_back(copy);
+    }
+
+    FinalizeSelectionTargets(targets, selected.focusedItem);
+    if (targets.empty()) return;
+
+    EndDragSelect();
+    SelectResolvedTargets(targets);
+    NotifyViewStateChanged();
+}
+
+void CFileDupeControl::ClearFolderFilter()
+{
+    if (!IsFolderFilterActive()) return;
+    const auto expanded = CollectExpandedFolders();
+    const auto selected = GetAllSelected<CItem>();
+    m_folderTree.filter = {};
+    DisplayRoot(m_folderTree.NeedsRebuild(), expanded, selected);
+}
+
+void CFileDupeControl::ApplyFolderFilter(const SelectedDuplicateGroups& selected)
+{
+    FilterMatchState next;
+    std::vector<CItem*> partnerFolders;
+    if (!selected.folderGroups.empty()) partnerFolders = selected.selectedFolders;
+    std::vector<CItem*> targets = selected.selectedFolders;
+    targets.append_range(selected.selectedFiles);
+    std::unordered_set<const CItem*> expanded;
+
+    for (CItemDupe* group : selected.folderGroups)
+    {
+        if (!selected.fileGroups.contains(group)) RecordFilteredGroup(group, next);
+        for (CItemDupe* child : group->GetChildren())
+        {
+            CItem* copy = child->GetLinkedItem();
+            CItem* parent = copy != nullptr ? copy->GetParent() : nullptr;
+            if (parent != nullptr && !parent->IsTypeOrFlag(IT_MYCOMPUTER)) partnerFolders.push_back(parent);
+        }
+    }
+    for (CItemDupe* group : selected.fileGroups)
+    {
+        RecordFilteredGroup(group, next);
+        for (CItemDupe* child : group->GetChildren())
+            if (const CItem* copy = child->GetLinkedItem()) AddFolderAncestors(copy, expanded);
+    }
+
+    if (next.items.empty())
+    {
+        ClearFolderFilter();
+        return;
+    }
+
+    if (!partnerFolders.empty())
+    {
+        CItem::PruneNested(partnerFolders);
+        for (const CItem* folder : partnerFolders) AddFolderAncestors(folder, expanded);
+    }
+    FinalizeSelectionTargets(targets, selected.focusedItem);
+
+    if (!m_groupByFolder)
+    {
+        m_groupByFolder = true;
+        COptions::GroupDuplicatesByFolder = true;
+        UpdateNameColumnHeader();
+    }
+    next.selection.insert_range(targets);
+    m_folderTree.filter = std::move(next);
+    if (m_folderTree.NeedsRebuild()) RebuildFolderTree();
+    DisplayRoot(false, expanded, targets);
+}
+
+void CFileDupeControl::ToggleFolderFilter()
+{
+    const ScopedRedrawPause lock(this);
+    EnsureFolderTreeReady();
+
+    if (IsFolderFilterActive())
+    {
+        const std::unordered_set<const CItem*> selected(std::from_range, GetAllSelected<CItem>());
+        if (selected.empty() || selected == m_folderTree.filter.selection)
+        {
+            ClearFolderFilter();
+            return;
+        }
+    }
+
+    ApplyFolderFilter(CollectSelectedGroups(false));
+}
+
 void CFileDupeControl::SetGroupByFolder(const bool enable)
 {
-    if (enable == m_groupByFolder && (!enable || m_folderRoot != nullptr)) return;
+    if (enable == m_groupByFolder && (!enable || m_folderTree.root != nullptr)) return;
 
-    const auto selected = GetAllSelected<CItem>();
+    std::vector<CItem*> selected;
+    for (CItemDupe* node : GetAllSelected<CItemDupe>(true))
+    {
+        if (enable && node->GetKind() == CItemDupe::NodeKind::HashGroup)
+        {
+            for (CItemDupe* child : node->GetChildren())
+                if (CItem* file = child->GetLinkedItem()) selected.push_back(file);
+        }
+        else if (CItem* item = node->GetLinkedItem())
+        {
+            selected.push_back(item);
+        }
+    }
+
     DrainPendingAdds();
     m_groupByFolder = enable;
     COptions::GroupDuplicatesByFolder = enable;
+    if (!enable) m_folderTree.filter = {};
     UpdateNameColumnHeader();
 
-    const bool rebuild = enable && (m_folderRoot == nullptr || m_folderTreeDirty);
-    DisplayRoot(rebuild, {}, selected);
-
-    if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
-    if (auto* frame = CMainFrame::Get()) frame->UpdateToolBarCommands();
+    DisplayRoot(enable && m_folderTree.NeedsRebuild(), {}, selected);
 }
 
 void CFileDupeControl::UpdateNameColumnHeader()
@@ -457,13 +753,7 @@ bool CFileDupeControl::HasPartiallyDuplicatedFolderSelection()
 
 void CFileDupeControl::SortItems()
 {
-    DrainPendingAdds();
-    if (m_groupByFolder && std::exchange(m_folderTreeDirty, false))
-    {
-        DisplayRoot(true, CollectExpandedFolders(), GetAllSelected<CItem>());
-        return;
-    }
-
+    if (EnsureFolderTreeReady()) return;
     CTreeListControl::SortItems();
 }
 
@@ -569,7 +859,7 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool def
         OnItemsRemoved(removed);
         for (auto* parent : changed) parent->RemoveDupeItemChildren(removed);
         m_rootItem->RemoveDupeItemChildren(removed);
-        ClearFolderTree();
+        m_folderTree.ClearTree();
         return;
     }
 
@@ -577,7 +867,7 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool def
     m_rootItem->RemoveDupeItemChildren(removed);
     if (deferFolderRebuild)
     {
-        m_folderTreeDirty = true;
+        m_folderTree.dirty = true;
         return;
     }
 
@@ -585,7 +875,6 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool def
     auto selected = GetAllSelected<CItem>();
     std::erase_if(selected, removedFile);
     DisplayRoot(true, expandedFolders, selected);
-    if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
 }
 
 void CFileDupeControl::AfterDeleteAllItems()
@@ -603,7 +892,7 @@ void CFileDupeControl::AfterDeleteAllItems()
     m_sizeTracker.clear();
     m_itemToGroup.clear();
     m_groupCounts.clear();
-    ClearFolderTree();
+    m_folderTree.ClearAll();
 
     // Delete and recreate root item
     delete m_rootItem;
@@ -611,9 +900,9 @@ void CFileDupeControl::AfterDeleteAllItems()
     CItemDupe* activeRoot = m_rootItem;
     if (m_groupByFolder)
     {
-        m_folderRoot = new CItemDupe();
-        m_folderTreeDirty = false;
-        activeRoot = m_folderRoot;
+        m_folderTree.root = new CItemDupe();
+        m_folderTree.dirty = false;
+        activeRoot = m_folderTree.root;
     }
     InsertItem(0, activeRoot);
     activeRoot->SetExpanded(true);
@@ -628,7 +917,7 @@ size_t CFileDupeControl::GetDuplicateCount(const CItem* item) const
     return countIt != m_groupCounts.end() ? countIt->second : 0;
 }
 
-bool CFileDupeControl::SelectDuplicateItem(const CItem* item)
+bool CFileDupeControl::SelectDuplicateItem(const CItem* item, const bool filterInFolderMode)
 {
     auto* const tabbedView = CMainFrame::Get()->GetFileTabbedView();
     if (tabbedView == nullptr || !tabbedView->IsTabVisible(FileTab::Duplicates)) return false;
@@ -636,12 +925,37 @@ bool CFileDupeControl::SelectDuplicateItem(const CItem* item)
     CItemDupe* const group = GetDuplicateGroup(item);
     if (group == nullptr) return false;
 
+    if (filterInFolderMode && m_groupByFolder)
+    {
+        const ScopedRedrawPause lock(this);
+        EnsureFolderTreeReady();
+        if (IsFolderFilterActive() && m_folderTree.filter.selection.size() == 1 &&
+            m_folderTree.filter.selection.contains(item))
+        {
+            ClearFolderFilter();
+            SetFocus();
+            return true;
+        }
+        const auto& children = group->GetChildren();
+        const auto it = std::ranges::find(children, item, &CItemDupe::GetLinkedItem);
+        CItem* const file = it != children.end() ? (*it)->GetLinkedItem() : nullptr;
+        if (file == nullptr) return false;
+        SelectedDuplicateGroups selected;
+        selected.focusedItem = file;
+        selected.selectedFiles.push_back(file);
+        selected.fileGroups.insert(group);
+        ApplyFolderFilter(selected);
+        SetFocus();
+        return true;
+    }
+
     // Switch out of folder mode before activating the tab so OnChangeActiveTab sorts once and doesn't rebuild a stale tree.
     if (m_groupByFolder)
     {
         DrainPendingAdds();
         m_groupByFolder = false;
         COptions::GroupDuplicatesByFolder = false;
+        m_folderTree.filter = {};
         UpdateNameColumnHeader();
         DisplayRoot(false, {}, {}, tabbedView->IsActive(FileTab::Duplicates));
     }
@@ -696,6 +1010,7 @@ std::vector<CItemDupe*> CFileDupeControl::GetVerifiableSelectedGroups()
             {
                 CItemDupe* desc = stack.back();
                 stack.pop_back();
+                if (!IsVisibleInFilter(desc)) continue;
                 if (desc->IsFolderNode()) stack.append_range(desc->GetChildren());
                 else if (desc->GetKind() == CItemDupe::NodeKind::FolderFile) addItemGroup(desc->GetLinkedItem());
             }
@@ -845,7 +1160,6 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
     {
         DrainPendingAdds();
         DisplayRoot(true, expandedFolders, selected);
-        if (auto* model = CWinDirStatModel::Get()) model->InvalidateSelectionCache();
         return;
     }
 

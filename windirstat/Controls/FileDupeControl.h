@@ -13,15 +13,26 @@ class CFileDupeControl final : public CTreeListControl
 {
 public:
     CFileDupeControl();
-    ~CFileDupeControl() override { delete m_folderRoot; delete m_rootItem; m_singleton = nullptr; }
+    ~CFileDupeControl() override { delete m_folderTree.root; delete m_rootItem; m_singleton = nullptr; }
     bool GetAscendingDefault(int column) override;
     static CFileDupeControl* Get() { return m_singleton; }
     CItemDupe* GetRootItem() const { return m_rootItem; }
     bool IsGroupByFolder() const { return m_groupByFolder; }
     void SetGroupByFolder(bool enable);
+    bool IsFolderFilterActive() const { return m_groupByFolder && !m_folderTree.filter.items.empty(); }
+    struct FolderFilterStats
+    {
+        ULONG files = 0;
+        ULONGLONG sizePhysical = 0;
+        ULONGLONG sizeLogical = 0;
+    };
+    const FolderFilterStats* GetFolderFilterStats(const CItem* folder) const;
+    bool HasSelectableDuplicateNode();
+    void SelectDuplicateCopies();
+    void ToggleFolderFilter();
     void UpdateNameColumnHeader();
     void UpdateColumnHeaders() override { CWdsListControl::UpdateColumnHeaders(); UpdateNameColumnHeader(); }
-    void MarkFolderTreeDirty() { m_folderTreeDirty = true; }
+    void MarkFolderTreeDirty() { m_folderTree.dirty = true; }
     CItemDupe* GetDuplicateGroup(const CItem* item) const;
     bool HasPartiallyDuplicatedFolderSelection();
     void ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queue);
@@ -29,13 +40,15 @@ public:
     void SortItems() override;
     void AfterDeleteAllItems() override;
     size_t GetDuplicateCount(const CItem* item) const;
-    bool SelectDuplicateItem(const CItem* item);
+    bool SelectDuplicateItem(const CItem* item, bool filterInFolderMode = false);
     std::vector<CItemDupe*> GetVerifiableSelectedGroups();
     void VerifyDuplicateGroups(std::span<CItemDupe* const> groups, CWnd* parent);
 
 private:
     int GetHardlinkSubitem() const override { return COL_ITEMDUP_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return m_groupByFolder ? COL_ITEMDUP_SIZE_LOGICAL : -1; }
+    std::vector<CWdsListItem*> GetTreeChildren(CTreeListItem* item) override;
+    bool OnEscapeKey() override;
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
     using HashTracker = std::map<HashKey, std::vector<CItem*>>;
     std::mutex m_trackerMutex;
@@ -71,24 +84,70 @@ private:
         size_t operator()(const InodeKey& k) const noexcept;
     };
 
+    struct FilterMatchState
+    {
+        std::unordered_set<const CItem*> items;
+        std::unordered_set<const CItem*> selection;
+        std::unordered_map<const CItem*, FolderFilterStats> stats;
+    };
+
+    struct FolderTreeState
+    {
+        CItemDupe* root = nullptr;
+        std::unordered_map<CItem*, CItemDupe*> nodes;
+        std::unordered_map<InodeKey, CItem*, InodeKeyHash> inodes;
+        std::unordered_map<InodeKey, std::vector<CItem*>, InodeKeyHash> extraInodes;
+        FilterMatchState filter;
+        bool dirty = true;
+
+        bool NeedsRebuild() const noexcept { return root == nullptr || dirty; }
+        void ClearTree()
+        {
+            delete root;
+            root = nullptr;
+            nodes.clear();
+            inodes.clear();
+            extraInodes.clear();
+            dirty = true;
+        }
+        void ClearAll()
+        {
+            filter = {};
+            ClearTree();
+        }
+    };
+
+    struct SelectedDuplicateGroups
+    {
+        CItem* focusedItem = nullptr;
+        std::vector<CItem*> selectedFolders;
+        std::vector<CItem*> selectedFiles;
+        std::unordered_set<CItemDupe*> folderGroups;
+        std::unordered_set<CItemDupe*> fileGroups;
+    };
+
     static InodeKey MakeInodeKey(const CItem* item) noexcept;
+    static void RecordFilteredGroup(CItemDupe* group, FilterMatchState& state);
     void DrainPendingAdds();
-    void ClearFolderTree();
+    bool EnsureFolderTreeReady();
+    void NotifyViewStateChanged();
     void AddFilesToFolderTree(std::span<CItem* const> files, bool publishVisible);
     void RebuildFolderTree();
     void ExpandNodeQuiet(CItemDupe* node);
     void DisplayRoot(bool rebuildFolderTree, const std::unordered_set<const CItem*>& expandedFolders, std::span<CItem* const> selectedItems, bool sort = true);
+    void SelectResolvedTargets(std::span<CItem* const> selectedItems, bool sort = true);
     std::vector<CTreeListItem*> ExpandSelectionTargets(std::span<CItem* const> selectedItems);
     std::unordered_set<const CItem*> CollectExpandedFolders() const;
+    bool IsVisibleInFilter(CItemDupe* node) const;
+    void RebuildFilterAncestors();
+    void ClearFolderFilter();
+    void ApplyFolderFilter(const SelectedDuplicateGroups& selected);
+    SelectedDuplicateGroups CollectSelectedGroups(bool visibleOnly = false);
 
     inline static CFileDupeControl* m_singleton = nullptr;
     CItemDupe* m_rootItem = nullptr;
-    CItemDupe* m_folderRoot = nullptr;
-    std::unordered_map<CItem*, CItemDupe*> m_folderNodes;
-    std::unordered_map<InodeKey, CItem*, InodeKeyHash> m_folderInodes;
-    std::unordered_map<InodeKey, std::vector<CItem*>, InodeKeyHash> m_folderExtraInodes;
+    FolderTreeState m_folderTree;
     bool m_groupByFolder = COptions::GroupDuplicatesByFolder;
-    bool m_folderTreeDirty = true;
     bool m_sampleLargeFiles = COptions::SampleLargeFiles;
     std::atomic<bool> m_showCloudWarningOnThisScan = false;
 

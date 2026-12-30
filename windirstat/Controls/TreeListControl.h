@@ -146,6 +146,7 @@ protected:
     void AutoShrinkColumn();
     virtual int GetHardlinkSubitem() const { return -1; }
     virtual int GetDuplicateLinkSubitem() const { return -1; }
+    virtual bool OnEscapeKey() { return false; }
     virtual bool HasLinkAt(CPoint point) const { return HitTestHardlink(point) != nullptr || HitTestDuplicate(point) != nullptr; }
     CTreeListItem* HitTestSubitem(CPoint point, int subitem) const;
     CItem* HitTestHardlink(CPoint point) const;

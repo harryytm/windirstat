@@ -16,11 +16,27 @@ CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled) :
 
 static constexpr std::array columns{ COL_NAME, COL_ITEMS, COL_SIZE_PHYSICAL, COL_SIZE_LOGICAL, COL_LAST_CHANGE };
 
+static std::tuple<ULONG, ULONGLONG, ULONGLONG> ResolveFolderStats(
+    const CItem* folder, const ULONG dupFiles, const ULONGLONG sizePhysical, const ULONGLONG sizeLogical)
+{
+    if (const auto* control = CFileDupeControl::Get(); control != nullptr && control->IsFolderFilterActive())
+    {
+        if (const auto* stats = control->GetFolderFilterStats(folder))
+            return { stats->files, stats->sizePhysical, stats->sizeLogical };
+        return { 0, 0, 0 };
+    }
+    return { dupFiles, sizePhysical, sizeLogical };
+}
+
 std::wstring CItemDupe::GetText(const int subitem) const
 {
     // Root node
     if (m_kind == NodeKind::Root)
-        return subitem == COL_ITEMDUP_NAME ? Localization::Lookup(IDS_DUPLICATE_FILES) : std::wstring{};
+    {
+        if (subitem != COL_ITEMDUP_NAME) return {};
+        return Localization::Lookup(CFileDupeControl::Get() != nullptr && CFileDupeControl::Get()->IsFolderFilterActive()
+            ? IDS_DUPLICATE_FILES_FILTERED : IDS_DUPLICATE_FILES);
+    }
 
     if (m_kind == NodeKind::HashFile)
     {
@@ -34,10 +50,11 @@ std::wstring CItemDupe::GetText(const int subitem) const
     if (m_kind == NodeKind::Folder)
     {
         if (subitem == COL_ITEMDUP_NAME) return m_item->GetText(COL_NAME);
-        if (subitem == COL_ITEMDUP_ITEMS) return FormatCount(m_dupFiles);
-        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL) return FormatBytes(m_sizePhysical);
-        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(m_sizeLogical);
         if (subitem == COL_ITEMDUP_LAST_CHANGE) return m_item->GetText(COL_LAST_CHANGE);
+        const auto [files, phys, log] = ResolveFolderStats(m_item, m_dupFiles, m_sizePhysical, m_sizeLogical);
+        if (subitem == COL_ITEMDUP_ITEMS) return FormatCount(files);
+        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL) return FormatBytes(phys);
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return FormatBytes(log);
         return {};
     }
 
@@ -62,14 +79,16 @@ int CItemDupe::CompareSibling(const CTreeListItem* tlib, const int subitem) cons
         if (COptions::GroupFoldersBeforeFiles && IsFolderNode() != other->IsFolderNode())
             return IsFolderNode() ? -2 : 2;
         if (subitem == COL_ITEMDUP_NAME) return m_item->CompareSibling(other->m_item, COL_NAME);
-        if (subitem == COL_ITEMDUP_ITEMS) return usignum(IsFolderNode() ? m_dupFiles : 1ul, other->IsFolderNode() ? other->m_dupFiles : 1ul);
-        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL)
-            return usignum(IsFolderNode() ? m_sizePhysical : m_item->GetSizePhysicalRaw(),
-                other->IsFolderNode() ? other->m_sizePhysical : other->m_item->GetSizePhysicalRaw());
-        if (subitem == COL_ITEMDUP_SIZE_LOGICAL)
-            return usignum(IsFolderNode() ? m_sizeLogical : m_item->GetSizeLogical(),
-                other->IsFolderNode() ? other->m_sizeLogical : other->m_item->GetSizeLogical());
         if (subitem == COL_ITEMDUP_LAST_CHANGE) return m_item->CompareSibling(other->m_item, COL_LAST_CHANGE);
+        const auto [files1, phys1, log1] = IsFolderNode()
+            ? ResolveFolderStats(m_item, m_dupFiles, m_sizePhysical, m_sizeLogical)
+            : std::tuple{ 1ul, m_item->GetSizePhysicalRaw(), m_item->GetSizeLogical() };
+        const auto [files2, phys2, log2] = other->IsFolderNode()
+            ? ResolveFolderStats(other->m_item, other->m_dupFiles, other->m_sizePhysical, other->m_sizeLogical)
+            : std::tuple{ 1ul, other->m_item->GetSizePhysicalRaw(), other->m_item->GetSizeLogical() };
+        if (subitem == COL_ITEMDUP_ITEMS) return usignum(files1, files2);
+        if (subitem == COL_ITEMDUP_SIZE_PHYSICAL) return usignum(phys1, phys2);
+        if (subitem == COL_ITEMDUP_SIZE_LOGICAL) return usignum(log1, log2);
         return 0;
     }
 

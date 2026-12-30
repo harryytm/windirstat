@@ -430,17 +430,48 @@ void CMainFrame::OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const
         ? COptions::GroupUnregisteredTypes : COptions::FilterFileTypesByZoom);
 }
 
-void CMainFrame::OnViewGroupDuplicatesByFolder() const
-{
-    if (auto* duplicates = CFileDupeControl::Get())
-        duplicates->SetGroupByFolder(!duplicates->IsGroupByFolder());
-}
+static_assert(ID_DUPE_SELECT_COPIES + 1 == ID_DUPE_FILTER_BRANCHES);
 
-void CMainFrame::OnUpdateViewGroupDuplicatesByFolder(CCmdUI* pCmdUI) const
+void CMainFrame::OnDupeViewCommand(const UINT commandId) const
 {
     auto* duplicates = CFileDupeControl::Get();
-    pCmdUI->Enable(duplicates != nullptr && GetFileTabbedView()->IsTabVisible(FileTab::Duplicates));
-    pCmdUI->SetCheck(duplicates != nullptr && duplicates->IsGroupByFolder());
+    if (duplicates == nullptr) return;
+
+    if (commandId == ID_VIEW_GROUP_DUPLICATES_BY_FOLDER)
+        duplicates->SetGroupByFolder(!duplicates->IsGroupByFolder());
+    else if (commandId == ID_DUPE_SELECT_COPIES)
+        duplicates->SelectDuplicateCopies();
+    else
+        duplicates->ToggleFolderFilter();
+}
+
+void CMainFrame::OnUpdateDupeViewCommand(CCmdUI* pCmdUI) const
+{
+    auto* duplicates = CFileDupeControl::Get();
+    const auto* tabs = GetFileTabbedView();
+    if (duplicates == nullptr || tabs == nullptr)
+    {
+        pCmdUI->Enable(false);
+        return;
+    }
+
+    if (pCmdUI->m_nID == ID_VIEW_GROUP_DUPLICATES_BY_FOLDER)
+    {
+        pCmdUI->Enable(tabs->IsTabVisible(FileTab::Duplicates));
+        pCmdUI->SetCheck(duplicates->IsGroupByFolder());
+        return;
+    }
+
+    const bool active = tabs->IsActive(FileTab::Duplicates);
+    if (pCmdUI->m_nID == ID_DUPE_SELECT_COPIES)
+    {
+        pCmdUI->Enable(active && duplicates->HasSelectableDuplicateNode());
+        return;
+    }
+
+    const bool filtered = duplicates->IsFolderFilterActive();
+    pCmdUI->Enable(active && (filtered || duplicates->HasSelectableDuplicateNode()));
+    pCmdUI->SetCheck(filtered);
 }
 
 void CMainFrame::OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const
@@ -741,6 +772,7 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
         { ID_WATCHER_CLEAR,           {},                          Icons::PaintDelete},
         { ID_SEPARATOR,               {},{}},
         { ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, IDS_MENU_GROUP_DUPLICATES_BY_FOLDER, Icons::PaintDupeFolderTree},
+        { ID_DUPE_FILTER_BRANCHES, IDS_MENU_FILTER_DUPLICATE_BRANCHES, Icons::PaintDupeBranchFilter},
     });
 
     for (const auto& [id, text, painter] : toolbarButtons)
@@ -794,7 +826,7 @@ void CMainFrame::UpdateTabToolBarButtons(const FileTab activeTab, const bool upd
         TabToolBarGroup{ FileTab::Search,     ID_SEARCH_SELECT_ALL,               0, 1 },
         // The watcher and duplicates groups start at the separator before their anchor button.
         TabToolBarGroup{ FileTab::Watcher,    ID_WATCHER_LABEL,                  -1, 6 },
-        TabToolBarGroup{ FileTab::Duplicates, ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, -1, 2 },
+        TabToolBarGroup{ FileTab::Duplicates, ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, -1, 3 },
     };
 
     bool changed = false;

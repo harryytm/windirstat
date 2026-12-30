@@ -189,7 +189,7 @@ protected:
     void OnUpdateViewAbsolutePercentages(CCmdUI* pCmdUI);
     void OnUpdateViewShowFileTypes(CCmdUI* pCmdUI) const;
     void OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const;
-    void OnUpdateViewGroupDuplicatesByFolder(CCmdUI* pCmdUI) const;
+    void OnUpdateDupeViewCommand(CCmdUI* pCmdUI) const;
     void OnUpdateViewShowWatcher(CCmdUI* pCmdUI) const;
     void OnViewShowVisualization();
     void OnViewTreeMapStyle(UINT commandId);
@@ -206,7 +206,7 @@ protected:
     void OnViewAbsolutePercentages() const;
     void OnViewShowFileTypes();
     void OnViewFileTypesOption(UINT commandId) const;
-    void OnViewGroupDuplicatesByFolder() const;
+    void OnDupeViewCommand(UINT commandId) const;
     void OnViewTreeMapOverlay(UINT commandId) const;
     void OnUpdateViewTreeMapOverlay(CCmdUI* pCmdUI) const;
     void OnViewAllFiles() const { GetFileTabbedView()->SetActiveTab(FileTab::Tree); }
@@ -302,7 +302,8 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Command<&OnViewShowFileTypes>(ID_VIEW_SHOWFILETYPES),
         Route::Command<&OnViewFileTypesOption>(ID_VIEW_GROUP_TYPES),
         Route::Command<&OnViewFileTypesOption>(ID_VIEW_FILTER_TYPES),
-        Route::Command<&OnViewGroupDuplicatesByFolder>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
+        Route::Command<&OnDupeViewCommand>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
+        Route::Command<&OnDupeViewCommand>(ID_DUPE_SELECT_COPIES, ID_DUPE_FILTER_BRANCHES),
         Route::Command<&OnViewShowVisualization>(ID_VIEW_SHOWVISUALIZATION),
         Route::Command<&OnViewTreeMapStyle>(ID_VIEW_TREEMAP_ROWS, ID_VIEW_TREEMAP_MOORE),
         Route::Command<&OnViewGraphPreset>(ID_VIEW_GRAPH_PRESET_CLASSIC, ID_VIEW_GRAPH_PRESET_CUSTOM),
@@ -328,7 +329,8 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Update<&OnUpdateViewShowFileTypes>(ID_VIEW_SHOWFILETYPES),
         Route::Update<&OnUpdateViewFileTypesOption>(ID_VIEW_GROUP_TYPES),
         Route::Update<&OnUpdateViewFileTypesOption>(ID_VIEW_FILTER_TYPES),
-        Route::Update<&OnUpdateViewGroupDuplicatesByFolder>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
+        Route::Update<&OnUpdateDupeViewCommand>(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER),
+        Route::Update<&OnUpdateDupeViewCommand>(ID_DUPE_SELECT_COPIES, ID_DUPE_FILTER_BRANCHES),
         Route::Update<&OnUpdateViewTreeMapSize>(ID_TREEMAP_LOGICAL_SIZE, ID_TREEMAP_PHYSICAL_SIZE),
         Route::Update<&OnUpdateViewAbsolutePercentages>(ID_VIEW_ABSOLUTE_PERCENTAGES),
         Route::Command<&OnViewTreeMapOverlay>(ID_TREEMAP_SHOW_EXTENSIONS, ID_TREEMAP_SHOW_FOLDER_FRAMES),
