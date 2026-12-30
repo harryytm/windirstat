@@ -1207,3 +1207,98 @@ COLORREF CItem::GetPercentageColor() const noexcept
     const int i = GetIndent() % COptions::FileTreeColorCount;
     return COptions::FileTreeColors[i];
 }
+
+static int CalculateVisualWidth(const std::wstring_view text) noexcept
+{
+    int visualWidth = 0;
+    for (const WCHAR ch : text)
+    {
+        visualWidth += ((ch >= 0x2E80 && ch <= 0x9FFF) ||
+            (ch >= 0xAC00 && ch <= 0xD7A3) ||
+            (ch >= 0xFF00 && ch <= 0xFFEF)) ? 2 : 1;
+    }
+    return visualWidth;
+}
+
+std::wstring CItem::GetToolTipText() const
+{
+    // Conditions
+    const bool isDrive    = IsTypeOrFlag(IT_DRIVE);
+    const bool isFile     = IsTypeOrFlag(IT_FILE);
+    const bool isDirFile  = IsTypeOrFlag(IT_DIRECTORY, IT_FILE);
+    const bool isPath     = IsTypeOrFlag(IT_MYCOMPUTER, IT_DRIVE, IT_DIRECTORY);
+    const bool isFullPath = IsTypeOrFlag(IT_MYCOMPUTER, IT_DRIVE, IT_DIRECTORY, IT_FILE);
+
+    enum TooltipRow : int
+    {
+        ROW_NAME,
+        ROW_ITEMS,
+        ROW_FILES,
+        ROW_FOLDERS,
+        ROW_PERCENTAGE,
+        ROW_SIZE_PHYSICAL,
+        ROW_SIZE_LOGICAL,
+        ROW_ATTRIBUTES,
+        ROW_LAST_CHANGE,
+        ROW_OWNER
+    };
+
+    const auto& visibility = COptions::GraphViewTooltipVisibility.Obj();
+
+    // Tooltip header with full path (or parent folder path when Name row is shown) or item name
+    const bool showNameRow = isFile && COptions::IsColumnVisible(visibility, ROW_NAME);
+    std::wstring output = isDirFile
+        ? (showNameRow ? GetFolderPath() : GetPath())
+        : std::wstring(GetNameView(isDrive));
+
+    std::vector<std::pair<std::wstring, std::wstring>> activeRows;
+
+    const struct { int row; bool condition; std::wstring_view labelId; int col; } rows[] =
+    {
+        { ROW_NAME,          isFile,     IDS_COL_NAME,          COL_NAME          },
+        { ROW_ITEMS,         isPath,     IDS_COL_ITEMS,         COL_ITEMS         },
+        { ROW_FILES,         isPath,     IDS_COL_FILES,         COL_FILES         },
+        { ROW_FOLDERS,       isPath,     IDS_COL_FOLDERS,       COL_FOLDERS       },
+        { ROW_PERCENTAGE,    true,       IDS_COL_PERCENTAGE,    COL_SIZE_PROPORTION },
+        { ROW_SIZE_PHYSICAL, true,       IDS_COL_SIZE_PHYSICAL, COL_SIZE_PHYSICAL },
+        { ROW_SIZE_LOGICAL,  isFullPath, IDS_COL_SIZE_LOGICAL,  COL_SIZE_LOGICAL  },
+        { ROW_ATTRIBUTES,    isFullPath, IDS_COL_ATTRIBUTES,    COL_ATTRIBUTES    },
+        { ROW_LAST_CHANGE,   isFullPath, IDS_COL_LAST_CHANGE,   COL_LAST_CHANGE   },
+        { ROW_OWNER,         isDirFile,  IDS_COL_OWNER,         COL_OWNER         },
+    };
+
+    for (const auto& [row, condition, labelId, col] : rows)
+    {
+        if (!condition || !COptions::IsColumnVisible(visibility, row)) continue;
+        std::wstring value = row == ROW_PERCENTAGE
+            ? FormatDouble((COptions::UseAbsolutePercentages ? GetAbsoluteFraction() : GetFraction()) * 100) + L"%"
+            : col == COL_NAME ? std::wstring(GetNameView())
+            : col == COL_OWNER ? GetOwner(true)
+            : GetText(col);
+        if (!value.empty()) activeRows.emplace_back(Localization::Lookup(labelId), std::move(value));
+    }
+
+    if (!activeRows.empty())
+    {
+        output.append(L"\n\n");
+
+        // Calculate the maximum visual width of the labels to align the values in the tooltip
+        int maxVisualWidth = 0;
+        for (const auto& [label, value] : activeRows)
+        {
+            maxVisualWidth = std::max(maxVisualWidth, CalculateVisualWidth(label));
+        }
+
+        // Format the tooltip text with aligned labels and values
+        for (const auto& [label, value] : activeRows)
+        {
+            const int paddingNeeded = maxVisualWidth - CalculateVisualWidth(label);
+            output.append(std::format(L"{}{}\t{}\n", label, std::wstring(paddingNeeded, L'\u2007'), value));
+        }
+
+        // Remove the trailing newline character if present
+        if (output.back() == L'\n') output.pop_back();
+    }
+
+    return output;
+}

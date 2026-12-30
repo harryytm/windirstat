@@ -138,6 +138,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Плаский
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Висока контрастність
 IDS_MENU_GRAPH_PRESET_PASTEL=П&астельний
 IDS_MENU_GRAPH_PRESETS=&Колірні налаштування
+IDS_MENU_GRAPH_TOOLTIPS=Показувати спливаючі пі&дказки
 IDS_MENU_GROUP_TYPES=Групува&ти незареєстровані типи
 IDS_MENU_HELP_ABOUT=Про WinDirStat...
 IDS_MENU_HELP_REPORT=Надіслати повідомлення про помилку або відгук...
