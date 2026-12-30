@@ -34,7 +34,7 @@ std::wstring CItemDupe::GetText(const int subitem) const
     if (m_kind == NodeKind::Root)
     {
         if (subitem != COL_ITEMDUP_NAME) return {};
-        return Localization::Lookup(CFileDupeControl::Get() != nullptr && CFileDupeControl::Get()->IsFolderFilterActive()
+        return Localization::Lookup(CFileDupeControl::Get() != nullptr && CFileDupeControl::Get()->IsViewFiltered()
             ? IDS_DUPLICATE_FILES_FILTERED : IDS_DUPLICATE_FILES);
     }
 
@@ -142,7 +142,7 @@ std::wstring CItemDupe::GetHashAndExtensions() const
     return FormatDupeCaption(m_sampled, m_caption);
 }
 
-void CItemDupe::AddDupeItemChildren(std::span<CItemDupe* const> children)
+void CItemDupe::AddDupeItemChildren(std::span<CItemDupe* const> children, const bool publishVisible)
 {
     if (children.empty()) return;
 
@@ -161,7 +161,7 @@ void CItemDupe::AddDupeItemChildren(std::span<CItemDupe* const> children)
 
     m_children.append_range(children);
     m_captionDirty = true;
-    if (!IsVisible() || !IsExpanded()) return;
+    if (!publishVisible || !IsVisible() || !IsExpanded()) return;
 
     // Publish visible rows with a single list insertion.
     const std::vector<CTreeListItem*> rows(children.begin(), children.end());

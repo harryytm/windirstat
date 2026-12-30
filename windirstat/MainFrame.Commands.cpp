@@ -430,7 +430,9 @@ void CMainFrame::OnUpdateViewFileTypesOption(CCmdUI* pCmdUI) const
         ? COptions::GroupUnregisteredTypes : COptions::FilterFileTypesByZoom);
 }
 
-static_assert(ID_DUPE_SELECT_COPIES + 1 == ID_DUPE_FILTER_BRANCHES);
+static_assert(ID_DUPE_SELECT_COPIES + 1 == ID_DUPE_FILTER_BRANCHES &&
+    ID_DUPE_FILTER_BRANCHES + 1 == ID_DUPE_HIDE_ZERO_BYTE &&
+    ID_DUPE_HIDE_ZERO_BYTE + 1 == ID_DUPE_HIDE_HARDLINKS);
 
 void CMainFrame::OnDupeViewCommand(const UINT commandId) const
 {
@@ -441,8 +443,15 @@ void CMainFrame::OnDupeViewCommand(const UINT commandId) const
         duplicates->SetGroupByFolder(!duplicates->IsGroupByFolder());
     else if (commandId == ID_DUPE_SELECT_COPIES)
         duplicates->SelectDuplicateCopies();
-    else
+    else if (commandId == ID_DUPE_FILTER_BRANCHES)
         duplicates->ToggleFolderFilter();
+    else
+    {
+        auto& setting = commandId == ID_DUPE_HIDE_ZERO_BYTE
+            ? COptions::HideZeroByteDuplicates : COptions::HideHardlinkDuplicates;
+        setting = !setting;
+        duplicates->RefreshViewFilter();
+    }
 }
 
 void CMainFrame::OnUpdateDupeViewCommand(CCmdUI* pCmdUI) const
@@ -466,6 +475,14 @@ void CMainFrame::OnUpdateDupeViewCommand(CCmdUI* pCmdUI) const
     if (pCmdUI->m_nID == ID_DUPE_SELECT_COPIES)
     {
         pCmdUI->Enable(active && duplicates->HasSelectableDuplicateNode());
+        return;
+    }
+
+    if (pCmdUI->m_nID == ID_DUPE_HIDE_ZERO_BYTE || pCmdUI->m_nID == ID_DUPE_HIDE_HARDLINKS)
+    {
+        pCmdUI->Enable(active);
+        pCmdUI->SetCheck(pCmdUI->m_nID == ID_DUPE_HIDE_ZERO_BYTE
+            ? COptions::HideZeroByteDuplicates : COptions::HideHardlinkDuplicates);
         return;
     }
 
@@ -773,6 +790,8 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
         { ID_SEPARATOR,               {},{}},
         { ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, IDS_MENU_GROUP_DUPLICATES_BY_FOLDER, Icons::PaintDupeFolderTree},
         { ID_DUPE_FILTER_BRANCHES, IDS_MENU_FILTER_DUPLICATE_BRANCHES, Icons::PaintDupeBranchFilter},
+        { ID_DUPE_HIDE_ZERO_BYTE, IDS_MENU_HIDE_ZERO_BYTE_DUPLICATES, Icons::PaintDupeHideZeroByte},
+        { ID_DUPE_HIDE_HARDLINKS, IDS_MENU_HIDE_HARDLINK_DUPLICATES, Icons::PaintDupeHideHardlinks},
     });
 
     for (const auto& [id, text, painter] : toolbarButtons)
@@ -826,7 +845,7 @@ void CMainFrame::UpdateTabToolBarButtons(const FileTab activeTab, const bool upd
         TabToolBarGroup{ FileTab::Search,     ID_SEARCH_SELECT_ALL,               0, 1 },
         // The watcher and duplicates groups start at the separator before their anchor button.
         TabToolBarGroup{ FileTab::Watcher,    ID_WATCHER_LABEL,                  -1, 6 },
-        TabToolBarGroup{ FileTab::Duplicates, ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, -1, 3 },
+        TabToolBarGroup{ FileTab::Duplicates, ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, -1, 5 },
     };
 
     bool changed = false;

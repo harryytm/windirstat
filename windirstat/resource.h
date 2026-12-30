@@ -372,6 +372,8 @@
 #define ID_VIEW_SHOWRESERVED            32988
 #define ID_DUPE_SELECT_COPIES           32989
 #define ID_DUPE_FILTER_BRANCHES         32990
+#define ID_DUPE_HIDE_ZERO_BYTE          32991
+#define ID_DUPE_HIDE_HARDLINKS          32992
 #define IDS_APP_TITLE                   57344
 #define IDS_AUTHOR_EMAIL                57345
 #define IDS_FILTER_EXAMPLE_DIRS         57346
@@ -387,7 +389,7 @@
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        126
-#define _APS_NEXT_COMMAND_VALUE         32991
+#define _APS_NEXT_COMMAND_VALUE         32993
 #define _APS_NEXT_CONTROL_VALUE         1208
 #define _APS_NEXT_SYMED_VALUE           126
 #endif

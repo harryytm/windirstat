@@ -27,9 +27,11 @@ public:
         ULONGLONG sizeLogical = 0;
     };
     const FolderFilterStats* GetFolderFilterStats(const CItem* folder) const;
+    bool IsViewFiltered() const { return IsFolderFilterActive() || HasGroupFilter(); }
     bool HasSelectableDuplicateNode();
     void SelectDuplicateCopies();
     void ToggleFolderFilter();
+    void RefreshViewFilter();
     void UpdateNameColumnHeader();
     void UpdateColumnHeaders() override { CWdsListControl::UpdateColumnHeaders(); UpdateNameColumnHeader(); }
     void MarkFolderTreeDirty() { m_folderTree.dirty = true; }
@@ -48,6 +50,7 @@ private:
     int GetHardlinkSubitem() const override { return COL_ITEMDUP_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return m_groupByFolder ? COL_ITEMDUP_SIZE_LOGICAL : -1; }
     std::vector<CWdsListItem*> GetTreeChildren(CTreeListItem* item) override;
+    bool HasVisibleChildren(const CTreeListItem* item) const override;
     bool OnEscapeKey() override;
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
     using HashTracker = std::map<HashKey, std::vector<CItem*>>;
@@ -138,6 +141,8 @@ private:
     void SelectResolvedTargets(std::span<CItem* const> selectedItems, bool sort = true);
     std::vector<CTreeListItem*> ExpandSelectionTargets(std::span<CItem* const> selectedItems);
     std::unordered_set<const CItem*> CollectExpandedFolders() const;
+    bool HasGroupFilter() const noexcept { return COptions::HideZeroByteDuplicates || COptions::HideHardlinkDuplicates; }
+    bool IsGroupHidden(CItemDupe* group) const;
     bool IsVisibleInFilter(CItemDupe* node) const;
     void RebuildFilterAncestors();
     void ClearFolderFilter();

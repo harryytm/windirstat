@@ -456,6 +456,23 @@ namespace Icons
         g.DrawPolygon(&outlinePen, funnel, static_cast<INT>(std::size(funnel)));
     }
 
+    void PaintDupeHideZeroByte(Graphics& g)
+    {
+        const Pen digitPen(Neutral(), 6);
+        g.DrawEllipse(&digitPen, 16, 10, 32, 44);
+        const Pen slashPen(C(220, 40, 40), 6);
+        g.DrawLine(&slashPen, 10, 54, 54, 10);
+    }
+
+    void PaintDupeHideHardlinks(Graphics& g)
+    {
+        const Pen linkPen(Neutral(), 5);
+        g.DrawEllipse(&linkPen, 8, 22, 28, 20);
+        g.DrawEllipse(&linkPen, 28, 22, 28, 20);
+        const Pen slashPen(C(220, 40, 40), 6);
+        g.DrawLine(&slashPen, 10, 54, 54, 10);
+    }
+
     void PaintFilter(Graphics& g, const bool active)
     {
         const Point funnelShape[] = { {8, 6}, {56, 6}, {56, 14}, {38, 34}, {38, 56}, {26, 52}, {26, 34}, {8, 14} };

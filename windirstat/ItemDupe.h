@@ -63,6 +63,6 @@ public:
         m_sizePhysical += physicalSize;
     }
     void AttachFolderChild(CItemDupe* child) { child->SetParent(this); m_children.push_back(child); }
-    void AddDupeItemChildren(std::span<CItemDupe* const> children);
+    void AddDupeItemChildren(std::span<CItemDupe* const> children, bool publishVisible = true);
     void RemoveDupeItemChildren(const std::unordered_set<const CTreeListItem*>& children);
 };

@@ -135,6 +135,7 @@ public:
 
 protected:
     virtual std::vector<CWdsListItem*> GetTreeChildren(CTreeListItem* item);
+    virtual bool HasVisibleChildren(const CTreeListItem* item) const { return item->HasChildren(); }
     void OnItemContextMenu(CPoint pt) override;
     void OnItemDoubleClick(int i);
     void InsertItem(int i, CTreeListItem* item);

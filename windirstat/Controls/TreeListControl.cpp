@@ -430,7 +430,7 @@ void CTreeListControl::DrawNode(CDC* pDC, CRect& rcRest, CRect& rcPlusMinus, con
         return;
     }
 
-    if (item->HasChildren())
+    if (HasVisibleChildren(item))
     {
         const CRect nodeRect(remainingRect.left, remainingRect.top, rcRest.right, remainingRect.bottom);
         pDC->DrawTreeExpander(nodeRect, item->IsExpanded());
@@ -765,7 +765,7 @@ bool CTreeListControl::SelectedItemCanToggle()
     {
         const auto* item = GetItem(i);
         if (!item) continue;
-        if (!item->HasChildren()) return false;
+        if (!HasVisibleChildren(item)) return false;
         found = true;
     }
     return found;
@@ -865,13 +865,13 @@ void CTreeListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFla
             const int selectedIndex = FindTreeItem(selected);
             if (selectedIndex == -1) return;
 
-            if (selected->IsExpanded() && selected->HasChildren())
+            if (selected->IsExpanded() && HasVisibleChildren(selected))
             {
                 const CTreeListItem* child = GetItem(selectedIndex + 1);
                 SelectItem(child, true, true);
                 EnsureItemVisible(child);
             }
-            else if (selected->HasChildren())
+            else if (HasVisibleChildren(selected))
             {
                 ExpandItem(selectedIndex);
                 if (const int expandedIndex = FindTreeItem(selected); expandedIndex != -1)
@@ -897,7 +897,7 @@ void CTreeListControl::OnKeyDown(const UINT nChar, UINT /*nRepCnt*/, UINT /*nFla
         }
         if (nChar == VK_SPACE)
         {
-            if (selected->HasChildren())
+            if (HasVisibleChildren(selected))
             {
                 ToggleExpansion(FindTreeItem(selected));
                 return;
@@ -1105,7 +1105,7 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
     if (CWinDirStatModel::Get()->GetTreeSelectionTarget() == nullptr) sub.Remove(ID_TREELIST_SELECT, MF_BYCOMMAND);
 
     // Populate default menu items
-    if (item->GetTreeListChildCount() == 0)
+    if (!HasVisibleChildren(item))
     {
         sub.Remove(0); // Remove "Expand/Collapse" item
         sub.Remove(0); // Remove separator
@@ -1113,7 +1113,7 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
     }
     else
     {
-        const auto& command = Localization::Lookup(item->IsExpanded() && item->HasChildren() ?
+        const auto& command = Localization::Lookup(item->IsExpanded() && HasVisibleChildren(item) ?
             IDS_COLLAPSE : IDS_EXPAND);
         sub.Modify(ID_POPUP_TOGGLE, MF_BYCOMMAND | MF_STRING, ID_POPUP_TOGGLE, command);
         sub.SetDefaultItem(ID_POPUP_TOGGLE);
@@ -1123,7 +1123,8 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
     if (m_logicalFocus != LF_DUPELIST)
     {
         for (const UINT id : { ID_CLEANUP_VERIFY_DUPLICATES, ID_CLEANUP_CREATE_HARDLINK,
-            ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, ID_DUPE_SELECT_COPIES, ID_DUPE_FILTER_BRANCHES })
+            ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, ID_DUPE_SELECT_COPIES, ID_DUPE_FILTER_BRANCHES,
+            ID_DUPE_HIDE_ZERO_BYTE, ID_DUPE_HIDE_HARDLINKS })
             sub.Remove(id, MF_BYCOMMAND);
     }
 

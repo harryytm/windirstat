@@ -176,6 +176,8 @@ public:
     inline static Setting<int> ArchiveMaxNestDepth{ OptionsGeneral, L"ArchiveMaxNestDepth", 4, 0, 32 };
     inline static Setting<bool> ScanForDuplicates{ OptionsDupeTree, L"ScanForDuplicates", false };
     inline static Setting<bool> GroupDuplicatesByFolder{ OptionsDupeTree, L"GroupDuplicatesByFolder", false };
+    inline static Setting<bool> HideZeroByteDuplicates{ OptionsDupeTree, L"HideZeroByteDuplicates", false };
+    inline static Setting<bool> HideHardlinkDuplicates{ OptionsDupeTree, L"HideHardlinkDuplicates", false };
     inline static Setting<bool> SearchWholePhrase{ OptionsSearch, L"SearchWholePhrase", false };
     inline static Setting<bool> SearchRegex{ OptionsSearch, L"SearchRegex", false };
     inline static Setting<bool> SearchCase{ OptionsSearch, L"SearchCase", false };

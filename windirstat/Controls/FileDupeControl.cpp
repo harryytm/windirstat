@@ -230,16 +230,57 @@ static void FinalizeSelectionTargets(std::vector<CItem*>& targets, const CItem* 
         std::swap(targets.front(), *it);
 }
 
+bool CFileDupeControl::IsGroupHidden(CItemDupe* group) const
+{
+    if (!HasGroupFilter()) return false;
+    if (group == nullptr || group->GetKind() != CItemDupe::NodeKind::HashGroup) return false;
+    const auto& children = group->GetChildren();
+    if (children.empty()) return false;
+
+    if (COptions::HideZeroByteDuplicates)
+    {
+        if (const CItem* first = children.front()->GetLinkedItem(); first != nullptr && first->GetSizeLogical() == 0)
+            return true;
+    }
+
+    if (COptions::HideHardlinkDuplicates)
+    {
+        InodeKey firstInode{};
+        for (CItemDupe* child : children)
+        {
+            const CItem* item = child->GetLinkedItem();
+            if (item == nullptr) return false;
+            const InodeKey inode = MakeInodeKey(item);
+            if (inode.idx == 0) return false;
+            if (firstInode.idx == 0) firstInode = inode;
+            else if (inode != firstInode) return false;
+        }
+        return firstInode.idx != 0;
+    }
+
+    return false;
+}
+
 bool CFileDupeControl::IsVisibleInFilter(CItemDupe* node) const
 {
-    return m_folderTree.filter.items.empty() || !m_groupByFolder || node == nullptr ||
-        node->GetKind() == CItemDupe::NodeKind::Root ||
-        m_folderTree.filter.items.contains(node->GetLinkedItem());
+    if (node == nullptr || node->GetKind() == CItemDupe::NodeKind::Root) return true;
+    if (!m_groupByFolder) return !IsGroupHidden(node);
+    return m_folderTree.filter.items.empty() || m_folderTree.filter.items.contains(node->GetLinkedItem());
+}
+
+bool CFileDupeControl::HasVisibleChildren(const CTreeListItem* item) const
+{
+    if (item == nullptr) return false;
+    const auto* dupe = static_cast<const CItemDupe*>(item);
+    if (!m_groupByFolder && dupe->GetKind() == CItemDupe::NodeKind::Root && HasGroupFilter())
+        return std::ranges::any_of(dupe->GetChildren(), [this](CItemDupe* g) { return !IsGroupHidden(g); });
+    return item->HasChildren();
 }
 
 std::vector<CWdsListItem*> CFileDupeControl::GetTreeChildren(CTreeListItem* item)
 {
-    if (!IsFolderFilterActive()) return CTreeListControl::GetTreeChildren(item);
+    if (m_groupByFolder ? m_folderTree.filter.items.empty() : !HasGroupFilter())
+        return CTreeListControl::GetTreeChildren(item);
 
     std::vector<CWdsListItem*> children;
     for (CItemDupe* child : static_cast<CItemDupe*>(item)->GetChildren())
@@ -263,6 +304,7 @@ void CFileDupeControl::RebuildFilterAncestors()
     {
         for (CItemDupe* group : m_rootItem->GetChildren())
         {
+            if (IsGroupHidden(group)) continue;
             if (std::ranges::any_of(group->GetChildren(), [&](CItemDupe* child) {
                     return m_folderTree.filter.items.contains(child->GetLinkedItem());
                 }))
@@ -375,26 +417,46 @@ void CFileDupeControl::DrainPendingAdds()
     {
         const auto& [parent, child] = pair;
         (parent == nullptr ? groups : additions[parent]).push_back(child);
-        if (parent != nullptr && child->GetLinkedItem() != nullptr)
-            newFiles.push_back(child->GetLinkedItem());
     }
 
-    // Publish new groups before their children so visible parents exist for each batch.
-    m_rootItem->AddDupeItemChildren(groups);
-    for (const auto& [parent, children] : additions) parent->AddDupeItemChildren(children);
+    // Publish groups only after their children are attached so visibility filters see full membership.
+    m_rootItem->AddDupeItemChildren(groups, false);
+    std::vector<CItemDupe*> shownGroups;
+    bool needFolderRebuild = false;
+    for (const auto& [parent, children] : additions)
+    {
+        const bool wasHidden = !parent->GetChildren().empty() && IsGroupHidden(parent);
+        parent->AddDupeItemChildren(children, parent->IsVisible());
+        const bool hidden = IsGroupHidden(parent);
+        if (wasHidden && !hidden) needFolderRebuild = true;
+        if (!hidden)
+        {
+            if (!parent->IsVisible()) shownGroups.push_back(parent);
+            for (CItemDupe* child : children)
+                if (CItem* file = child->GetLinkedItem()) newFiles.push_back(file);
+        }
+    }
 
-    if (newFiles.empty()) return;
-    const bool filterHit = IsFolderFilterActive() && std::ranges::any_of(additions, [&](const auto& entry) {
+    if (!m_groupByFolder && !shownGroups.empty() && m_rootItem->IsVisible() && m_rootItem->IsExpanded())
+    {
+        const std::vector<CTreeListItem*> rows(shownGroups.begin(), shownGroups.end());
+        OnChildrenAdded(m_rootItem, rows);
+    }
+
+    const bool filterHit = IsFolderFilterActive() && !newFiles.empty() && std::ranges::any_of(additions, [&](const auto& entry) {
         return std::ranges::any_of(entry.first->GetChildren(), [&](CItemDupe* child) {
             return m_folderTree.filter.items.contains(child->GetLinkedItem());
         });
     });
-    if (filterHit)
+    if (needFolderRebuild || filterHit)
         m_folderTree.dirty = true;
-    else if (m_groupByFolder && !m_folderTree.NeedsRebuild())
-        AddFilesToFolderTree(newFiles, true);
-    else
-        m_folderTree.dirty = true;
+    else if (!newFiles.empty())
+    {
+        if (m_groupByFolder && !m_folderTree.NeedsRebuild())
+            AddFilesToFolderTree(newFiles, true);
+        else
+            m_folderTree.dirty = true;
+    }
 }
 
 bool CFileDupeControl::EnsureFolderTreeReady()
@@ -419,9 +481,12 @@ void CFileDupeControl::RebuildFolderTree()
     if (m_rootItem != nullptr)
     {
         std::vector<CItem*> files;
-        for (const auto* group : m_rootItem->GetChildren())
+        for (CItemDupe* group : m_rootItem->GetChildren())
+        {
+            if (IsGroupHidden(group)) continue;
             for (CItemDupe* fileNode : group->GetChildren())
                 if (CItem* file = fileNode->GetLinkedItem()) files.push_back(file);
+        }
         AddFilesToFolderTree(files, false);
     }
     m_folderTree.dirty = false;
@@ -695,6 +760,15 @@ void CFileDupeControl::ToggleFolderFilter()
     ApplyFolderFilter(CollectSelectedGroups(false));
 }
 
+void CFileDupeControl::RefreshViewFilter()
+{
+    DrainPendingAdds();
+    const auto expanded = m_groupByFolder ? CollectExpandedFolders() : std::unordered_set<const CItem*>{};
+    const auto selected = GetAllSelected<CItem>();
+    if (!m_groupByFolder) m_folderTree.dirty = true;
+    DisplayRoot(m_groupByFolder, expanded, selected);
+}
+
 void CFileDupeControl::SetGroupByFolder(const bool enable)
 {
     if (enable == m_groupByFolder && (!enable || m_folderTree.root != nullptr)) return;
@@ -859,6 +933,13 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool def
         OnItemsRemoved(removed);
         for (auto* parent : changed) parent->RemoveDupeItemChildren(removed);
         m_rootItem->RemoveDupeItemChildren(removed);
+        if (COptions::HideHardlinkDuplicates)
+        {
+            std::unordered_set<const CTreeListItem*> newlyHidden;
+            for (auto* parent : changed)
+                if (parent->IsVisible() && IsGroupHidden(parent)) newlyHidden.insert(parent);
+            OnItemsRemoved(newlyHidden);
+        }
         m_folderTree.ClearTree();
         return;
     }
@@ -949,8 +1030,16 @@ bool CFileDupeControl::SelectDuplicateItem(const CItem* item, const bool filterI
         return true;
     }
 
-    // Switch out of folder mode before activating the tab so OnChangeActiveTab sorts once and doesn't rebuild a stale tree.
-    if (m_groupByFolder)
+    // Clear any active hide toggle matching this group before swapping out of folder mode.
+    bool clearedFilter = false;
+    if (IsGroupHidden(group))
+    {
+        if (item->GetSizeLogical() == 0) COptions::HideZeroByteDuplicates = false;
+        if (IsGroupHidden(group)) COptions::HideHardlinkDuplicates = false;
+        m_folderTree.dirty = true;
+        clearedFilter = true;
+    }
+    if (m_groupByFolder || clearedFilter)
     {
         DrainPendingAdds();
         m_groupByFolder = false;
@@ -992,7 +1081,8 @@ std::vector<CItemDupe*> CFileDupeControl::GetVerifiableSelectedGroups()
         switch (node->GetKind())
         {
         case CItemDupe::NodeKind::Root:
-            for (CItemDupe* group : m_rootItem->GetChildren()) addGroup(group);
+            for (CItemDupe* group : m_rootItem->GetChildren())
+                if (!IsGroupHidden(group)) addGroup(group);
             break;
         case CItemDupe::NodeKind::HashGroup:
             addGroup(node);
