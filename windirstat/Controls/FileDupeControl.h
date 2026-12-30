@@ -55,7 +55,12 @@ private:
     bool HasVisibleChildren(const CTreeListItem* item) const override;
     bool OnEscapeKey() override;
     using HashKey = std::pair<ULONGLONG, std::vector<BYTE>>;
-    using HashTracker = std::map<HashKey, std::vector<CItem*>>;
+    struct HashBucket
+    {
+        std::vector<CItem*> items;
+        bool cached = false;
+    };
+    using HashTracker = std::map<HashKey, HashBucket>;
     std::mutex m_trackerMutex;
     std::map<ULONGLONG, std::vector<CItem*>> m_sizeTracker;
     std::array<HashTracker, 3> m_hashTrackers;
@@ -75,7 +80,7 @@ private:
             hashLevel == ITHASH_MEDIUM ? wds::Mi : std::numeric_limits<ULONGLONG>::max();
     }
 
-    CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled);
+    CItemDupe* PublishMatch(const HashKey& key, std::span<CItem* const> items, bool sampled, bool cached = false);
 
     struct InodeKey
     {
@@ -136,6 +141,7 @@ private:
     static void RecordFilteredGroup(CItemDupe* group, FilterMatchState& state,
         std::unordered_set<const CItem*>& groupAncestors);
     void SavePercentColumnWidth();
+    static unsigned int HeavyWorkersFor(StorageMedia media) noexcept;
     void DrainPendingAdds();
     bool EnsureFolderTreeReady();
     void NotifyViewStateChanged();

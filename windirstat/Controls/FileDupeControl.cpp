@@ -76,8 +76,9 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
 
         // Hash without the tracker lock and requeue the claimed level if the read is interrupted.
         lock.unlock();
+        bool fromCache = false;
         std::vector<BYTE> hash;
-        try { hash = itemToHash->GetFileHash(HashThreshold(hashLevel), queue, sampleCount); }
+        try { hash = itemToHash->GetFileHash(HashThreshold(hashLevel), queue, sampleCount, &fromCache); }
         catch (...)
         {
             lock.lock();
@@ -100,37 +101,43 @@ void CFileDupeControl::ProcessDuplicate(CItem* item, BlockingQueue<CItem*>* queu
         const auto match = tracker.lower_bound(key);
         if (match == tracker.end() || match->first != key)
         {
-            tracker.emplace_hint(match, std::move(key), std::vector{ itemToHash });
+            tracker.emplace_hint(match, std::move(key), HashBucket{ { itemToHash }, fromCache });
             continue;
         }
 
-        auto& entry = match->second;
-        entry.emplace_back(itemToHash);
+        auto& bucket = match->second;
+        bucket.cached |= fromCache;
+        bucket.items.emplace_back(itemToHash);
 
         // Promote the first matching pair once, then only each new arrival.
         if (level != maxHashLevel)
         {
             m_pendingHashes.emplace_back(itemToHash, level + 1);
-            if (entry.size() == 2) m_pendingHashes.emplace_back(entry.front(), level + 1);
+            if (bucket.items.size() == 2) m_pendingHashes.emplace_back(bucket.items.front(), level + 1);
             continue;
         }
 
         // Publish completed matches before another hash can be cancelled.
-        std::array<CItem*, 2> pair{ entry.size() == 2 ? entry.front() : nullptr, itemToHash };
+        const bool publishCached = bucket.cached;
+        std::array<CItem*, 2> pair{ bucket.items.size() == 2 ? bucket.items.front() : nullptr, itemToHash };
         lock.unlock();
-        PublishMatch(key, pair, sampleCount > 0);
+        PublishMatch(key, pair, sampleCount > 0, publishCached);
     }
 }
 
-CItemDupe* CFileDupeControl::PublishMatch(const HashKey& key, std::span<CItem* const> items, const bool sampled)
+CItemDupe* CFileDupeControl::PublishMatch(const HashKey& key, std::span<CItem* const> items, const bool sampled, const bool cached)
 {
     std::scoped_lock lock(m_nodeTrackerMutex);
     auto& [groupKey, dupeParent] = *m_nodeTracker.try_emplace(key, nullptr).first;
     if (dupeParent == nullptr)
     {
         // Build the group caption from the stored digest.
-        dupeParent = new CItemDupe(groupKey.second, sampled);
+        dupeParent = new CItemDupe(groupKey.second, sampled, cached);
         m_pendingListAdds.push(std::make_pair(nullptr, dupeParent));
+    }
+    else if (cached && !dupeParent->IsCached())
+    {
+        dupeParent->SetCached(true);
     }
 
     for (CItem* item : items)
@@ -917,8 +924,8 @@ void CFileDupeControl::RemoveItems(std::span<CItem* const> items, const bool def
             auto it = tracker.lower_bound({ size, {} });
             while (it != tracker.end() && it->first.first == size)
             {
-                std::erase_if(it->second, removedFile);
-                if (it->second.empty()) it = tracker.erase(it);
+                std::erase_if(it->second.items, removedFile);
+                if (it->second.items.empty()) it = tracker.erase(it);
                 else ++it;
             }
         }
@@ -1116,7 +1123,7 @@ std::vector<CItemDupe*> CFileDupeControl::GetVerifiableSelectedGroups()
     std::unordered_set<CItemDupe*> seen;
     const auto addGroup = [&](CItemDupe* group)
     {
-        if (group != nullptr && group->IsSampled() && seen.insert(group).second)
+        if (group != nullptr && (group->IsSampled() || group->IsCached()) && seen.insert(group).second)
             result.push_back(group);
     };
 
@@ -1165,92 +1172,103 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
 {
     struct GroupSnapshot
     {
+        CItemDupe* node = nullptr;
+        bool sampled = false;
         bool expanded = false;
+        std::wstring originalHash;
         std::vector<CItem*> files;
     };
-    struct VerifiedGroup
+    struct DiskGroup
     {
-        bool expanded = false;
-        std::vector<CItem*> files;
-        std::map<HashKey, std::vector<CItem*>> buckets;
+        StorageMedia media = StorageMedia::Unknown;
+        std::vector<CItem*> items;
+        std::shared_ptr<BlockingQueue<CItem*>> queue = std::make_shared<BlockingQueue<CItem*>>();
     };
 
     std::vector<GroupSnapshot> snapshots;
     snapshots.reserve(groups.size());
     ULONGLONG totalBytes = 0;
-    size_t totalFiles = 0;
-    for (const CItemDupe* group : groups)
+    std::unordered_map<const CItem*, StorageDeviceInfo> deviceCache;
+    std::unordered_map<std::wstring, DiskGroup> byDisk;
+    std::unordered_set<CItem*> queuedFiles;
+    for (CItemDupe* group : groups)
     {
-        GroupSnapshot snap{ group->IsExpanded(), {} };
+        GroupSnapshot snap{ group, group->IsSampled(), group->IsExpanded(), std::wstring(group->GetHash()), {} };
         for (CItemDupe* child : group->GetChildren())
         {
-            if (CItem* file = child->GetLinkedItem())
-            {
-                snap.files.push_back(file);
-                totalBytes += file->GetSizeLogical();
-                ++totalFiles;
-            }
+            CItem* const file = child->GetLinkedItem();
+            if (file == nullptr) continue;
+            snap.files.push_back(file);
+            if (!queuedFiles.insert(file).second) continue;
+            totalBytes += file->GetSizeLogical();
+
+            const CItem* const vol = file->GetVolumeRoot();
+            const auto [device, inserted] = deviceCache.try_emplace(vol);
+            if (inserted) device->second = QueryVolumeDeviceInfo(vol);
+            auto& disk = byDisk[device->second.key];
+            disk.media = device->second.media;
+            disk.items.push_back(file);
         }
         if (!snap.files.empty()) snapshots.push_back(std::move(snap));
     }
-    if (snapshots.empty()) return;
+    if (queuedFiles.empty()) return;
 
     const std::wstring baseMessage = Localization::Lookup(IDS_PROGRESS);
-    std::vector<VerifiedGroup> completedGroups;
-    CProgressDlg(totalBytes, CProgressDlg::Flags::PercentageOnly, parent, [&](CProgressDlg* progress)
+    std::mutex hashesMutex;
+    std::unordered_map<CItem*, std::vector<BYTE>> hashes;
+    hashes.reserve(queuedFiles.size());
+
+    CProgressDlg(totalBytes, CProgressDlg::Flags::PercentageOnly | CProgressDlg::Flags::ShowByteRate, parent, [&](CProgressDlg* progress)
     {
-        size_t filesDone = 0;
-        progress->SetMessage(std::format(L"{} ({} / {})", baseMessage, FormatCount(0), FormatCount(totalFiles)));
-        BlockingQueue<CItem*> queue(false);
+        std::atomic<size_t> filesDone = 0;
+        progress->SetMessage(std::format(L"{}: {} / {}", baseMessage, FormatCount(0), FormatCount(queuedFiles.size())));
+        std::atomic<size_t> remaining = byDisk.size();
         std::mutex doneMutex;
         std::condition_variable doneCv;
-        std::atomic<bool> done = false;
 
-        queue.StartThreads(1, [&]
+        for (auto& disk : byDisk | std::views::values)
         {
-            for (auto& snap : snapshots)
+            for (CItem* file : disk.items) disk.queue->Push(file);
+            const auto& q = disk.queue;
+            q->StartThreads(std::min(HeavyWorkersFor(disk.media), static_cast<unsigned int>(disk.items.size())),
+                [&progress, &hashesMutex, &hashes, &remaining, &doneCv, &baseMessage, &filesDone, totalFiles = queuedFiles.size(), q]
             {
-                if (progress->IsCancelled()) break;
-                VerifiedGroup verified{ snap.expanded, snap.files, {} };
-                bool completed = true;
-                for (CItem* file : snap.files)
+                for (auto itemOpt = q->Pop(); itemOpt.has_value(); itemOpt = q->Pop())
                 {
-                    if (progress->IsCancelled())
-                    {
-                        completed = false;
-                        break;
-                    }
+                    if (progress->IsCancelled()) break;
+                    CItem* const file = itemOpt.value();
                     std::vector<BYTE> hash;
-                    try { hash = file->GetFileHash(std::numeric_limits<ULONGLONG>::max(), &queue, 0, progress); }
-                    catch (...)
+                    try { hash = file->GetFileHash(std::numeric_limits<ULONGLONG>::max(), q.get(), 0, nullptr, true, progress); }
+                    catch (...) { break; }
                     {
-                        completed = false;
-                        break;
+                        std::scoped_lock lk(hashesMutex);
+                        hashes.emplace(file, std::move(hash));
                     }
-                    if (!hash.empty())
-                        verified.buckets[{ file->GetSizeLogical(), std::move(hash) }].push_back(file);
-                    progress->SetMessage(std::format(L"{} ({} / {})", baseMessage, FormatCount(++filesDone), FormatCount(totalFiles)));
+                    const size_t doneCount = ++filesDone;
+                    progress->SetMessage(std::format(L"{}: {} / {}", baseMessage, FormatCount(doneCount), FormatCount(totalFiles)));
                 }
-                if (!completed) break;
-                completedGroups.push_back(std::move(verified));
+            });
+        }
+
+        std::thread waiter([&]
+        {
+            for (auto& disk : byDisk | std::views::values)
+            {
+                disk.queue->WaitForCompletion();
+                disk.queue->JoinThreads();
             }
-            done = true;
+            remaining = 0;
             doneCv.notify_all();
         });
 
         std::unique_lock lk(doneMutex);
-        while (!doneCv.wait_for(lk, std::chrono::milliseconds(25), [&] { return done.load(); }))
+        while (!doneCv.wait_for(lk, std::chrono::milliseconds(25), [&] { return remaining.load() == 0; }))
         {
             if (progress->IsCancelled())
-            {
-                queue.CancelExecution();
-                break;
-            }
+                for (auto& disk : byDisk | std::views::values) disk.queue->CancelExecution();
         }
-        queue.JoinThreads();
+        waiter.join();
     }).ShowModal();
-
-    if (completedGroups.empty()) return;
 
     struct PendingGroup
     {
@@ -1260,12 +1278,32 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
     };
     std::vector<CItem*> filesToRemove;
     std::vector<PendingGroup> pendingGroups;
-    for (auto& result : completedGroups)
+    for (const auto& snap : snapshots)
     {
-        filesToRemove.append_range(result.files);
-        for (auto& [key, bucketItems] : result.buckets)
+        if (std::ranges::any_of(snap.files, [&](CItem* f) { return !hashes.contains(f); })) continue;
+
+        if (!snap.sampled && std::ranges::all_of(snap.files, [&](CItem* f)
+        {
+            const auto& h = hashes.at(f);
+            return !h.empty() && FormatHex(h, false) == snap.originalHash;
+        }))
+        {
+            snap.node->SetCached(false);
+            if (const int idx = FindTreeItem(snap.node); idx >= 0) RedrawItems(idx, idx);
+            continue;
+        }
+
+        std::map<HashKey, std::vector<CItem*>> buckets;
+        for (CItem* file : snap.files)
+        {
+            const auto& h = hashes.at(file);
+            if (!h.empty()) buckets[{ file->GetSizeLogical(), h }].push_back(file);
+        }
+
+        filesToRemove.append_range(snap.files);
+        for (auto& [key, bucketItems] : buckets)
             if (bucketItems.size() >= 2)
-                pendingGroups.push_back({ key, std::move(bucketItems), result.expanded });
+                pendingGroups.push_back({ key, std::move(bucketItems), snap.expanded });
     }
     if (filesToRemove.empty()) return;
 
@@ -1291,7 +1329,7 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
         }
         for (const auto& pending : pendingGroups)
         {
-            CItemDupe* const newGroup = PublishMatch(pending.key, pending.items, false);
+            CItemDupe* const newGroup = PublishMatch(pending.key, pending.items, false, false);
             if (pending.expanded && newGroup != nullptr) toExpand.push_back(newGroup);
         }
     }
@@ -1307,3 +1345,18 @@ void CFileDupeControl::VerifyDuplicateGroups(std::span<CItemDupe* const> groups,
     for (CItemDupe* group : toExpand)
         if (!group->IsExpanded()) ExpandItem(group);
 }
+
+unsigned int CFileDupeControl::HeavyWorkersFor(StorageMedia media) noexcept
+{
+    const auto user = static_cast<unsigned int>(std::max(1, COptions::ScanningThreads.Obj()));
+    if (media == StorageMedia::Mtp || media == StorageMedia::Hdd) return 1u;
+    const bool crypto = static_cast<HashAlgorithm>(COptions::FileHashAlgorithm.Obj()) != HASH_XXHASH;
+    if (media == StorageMedia::SataSsd) return std::min(user, crypto ? 2u : 1u);
+    if (media == StorageMedia::Nvme)
+    {
+        const auto hw = std::max(4u, std::thread::hardware_concurrency());
+        return std::min(user, crypto ? std::clamp(hw / 2u, 4u, 8u) : 2u);
+    }
+    return std::min(user, crypto ? 4u : 2u);
+}
+

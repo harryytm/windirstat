@@ -9,8 +9,8 @@
 #include "FileDupeControl.h"
 #include "Filtering.h"
 
-CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled) :
-    m_hashString(FormatHex(hash, false)), m_kind(NodeKind::HashGroup), m_sampled(sampled)
+CItemDupe::CItemDupe(const std::vector<BYTE>& hash, const bool sampled, const bool cached) :
+    m_hashString(FormatHex(hash, false)), m_kind(NodeKind::HashGroup), m_sampled(sampled), m_cached(cached)
 {
 }
 
@@ -143,14 +143,19 @@ HICON CItemDupe::GetIcon()
     return m_item == nullptr || GetViewState() == nullptr ? icon : GetWrapperIcon(icon);
 }
 
-static std::wstring FormatDupeCaption(const bool sampled, const std::wstring& caption)
+static std::wstring FormatDupeCaption(const bool sampled, const bool cached, const std::wstring& caption)
 {
-    return sampled ? std::format(L"{}: {}", Localization::Lookup(IDS_PROBABLE_DUPLICATES), caption) : caption;
+    if (sampled && cached)
+        return std::format(L"{} ({}): {}", Localization::Lookup(IDS_PROBABLE_DUPLICATES),
+            Localization::Lookup(IDS_CACHED_DUPLICATES), caption);
+    if (sampled) return std::format(L"{}: {}", Localization::Lookup(IDS_PROBABLE_DUPLICATES), caption);
+    if (cached) return std::format(L"{}: {}", Localization::Lookup(IDS_CACHED_DUPLICATES), caption);
+    return caption;
 }
 
 std::wstring CItemDupe::GetHashAndExtensions() const
 {
-    if (!m_captionDirty) return FormatDupeCaption(m_sampled, m_caption);
+    if (!m_captionDirty) return FormatDupeCaption(m_sampled, m_cached, m_caption);
 
     // Create set of unique extensions
     std::unordered_set<std::wstring> extensionsSet;
@@ -175,7 +180,7 @@ std::wstring CItemDupe::GetHashAndExtensions() const
     }
     m_caption += L')';
     m_captionDirty = false;
-    return FormatDupeCaption(m_sampled, m_caption);
+    return FormatDupeCaption(m_sampled, m_cached, m_caption);
 }
 
 void CItemDupe::AddDupeItemChildren(std::span<CItemDupe* const> children, const bool publishVisible)
