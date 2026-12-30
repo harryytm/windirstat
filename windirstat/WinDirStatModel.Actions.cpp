@@ -1090,6 +1090,7 @@ void CWinDirStatModel::OnScanSuspend()
     // Wait for all scan workers to pause
     for (auto& queue : m_queues | std::views::values)
         RunTaskWithUiUpdates([&queue] { queue.SuspendExecution(); });
+    RunTaskWithUiUpdates(&CFileDupeControl::SuspendHashing);
 
     // Freeze the shared item clock only after every scan worker is idle.
     CItem::SuspendScanClock();
@@ -1106,6 +1107,7 @@ void CWinDirStatModel::OnScanResume()
 
     for (auto& queue : m_queues | std::views::values)
         queue.ResumeExecution();
+    CFileDupeControl::ResumeHashing();
 
     if (CMainFrame::Get() != nullptr)
         CMainFrame::Get()->SuspendState(false);
@@ -1121,6 +1123,7 @@ void CWinDirStatModel::StopScanningEngine(StopReason stopReason)
     // Cancel pending and active work before joining the coordinator.
     for (auto& queue : m_queues | std::views::values)
         RunTaskWithUiUpdates([&queue, &stopReason] { queue.CancelExecution(stopReason); });
+    RunTaskWithUiUpdates([stopReason] { CFileDupeControl::CancelHashing(stopReason); });
 
     // Wait for wrapper thread to complete
     if (m_thread.joinable())
@@ -1537,6 +1540,7 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
     }
 
     // Discover WSL disks and start the workers off the UI thread.
+    CFileDupeControl::StartHashing();
     m_thread = std::jthread([this, items = std::move(items), parents = std::move(parents),
         visualInfo = std::move(visualInfo),
         recalcParents = std::move(recalcParents), affectedWslRoots = std::move(affectedWslRoots),
@@ -1548,9 +1552,11 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
             const ULONGLONG range = HasRootItem() ? GetRootItem()->GetProgressRange() : 0;
             spinner.emplace(
                 std::format(L"{}: {}", GetAppTitle(), Localization::Lookup(IDS_SCANNING)),
-                [this, range]() noexcept -> int {
-                    return range > 0 && HasRootItem() ?
-                        static_cast<int>(std::min(100ull, GetRootItem()->GetProgressPos() * 100 / range)) : -1;
+                [this, range, highWater = 0ull]() mutable noexcept -> int {
+                    if (range == 0 || !HasRootItem()) return -1;
+                    highWater = CFileDupeControl::AdjustProgressPos(GetRootItem()->GetProgressPos(), highWater);
+                    const ULONGLONG cap = CFileDupeControl::HasPendingHashes() ? 99ull : 100ull;
+                    return static_cast<int>(std::min(cap, highWater * 100ull / range));
                 });
         }
 
@@ -1623,6 +1629,8 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items, const bool
         for (auto& queue : m_queues | std::views::values)
             stopReason = std::max(stopReason, static_cast<StopReason>(queue.WaitForCompletion().value_or(Failed)));
         for (auto& queue : m_queues | std::views::values) queue.JoinThreads();
+
+        stopReason = std::max(stopReason, static_cast<StopReason>(CFileDupeControl::FinalizeHashing(stopReason)));
 
         // Complete scan UI cleanup before tearing down the tree on a new scan or close.
         if (stopReason == Abort)
