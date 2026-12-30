@@ -138,6 +138,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Lame
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Suur kontrastsus
 IDS_MENU_GRAPH_PRESET_PASTEL=&Pastelne
 IDS_MENU_GRAPH_PRESETS=&Värvide eelseadistused
+IDS_MENU_GRAPH_TOOLTIPS=Kuva koh&tspikrid osutamisel
 IDS_MENU_GROUP_TYPES=R&ühmita registreerimata tüübid
 IDS_MENU_HELP_ABOUT=&WinDirStat-ist...
 IDS_MENU_HELP_REPORT=Teata veast/tagasisidest

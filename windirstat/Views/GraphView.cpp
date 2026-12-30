@@ -603,6 +603,7 @@ void CGraphView::OnContextMenu(WindowRef /*pWnd*/, const CPoint point)
         ID_VIEW_GROUP_TYPES,
         ID_TREEMAP_SHOW_EXTENSIONS,
         ID_VIEW_ZOOM_ANIMATION,
+        ID_VIEW_GRAPH_TOOLTIPS,
         ID_TREEMAP_LOGICAL_SIZE,
         ID_TREEMAP_PHYSICAL_SIZE,
         ID_VIEW_GRAPH_PRESET_CLASSIC,

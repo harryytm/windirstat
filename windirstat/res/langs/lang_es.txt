@@ -138,6 +138,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Plano
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=A&lto contraste
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astel
 IDS_MENU_GRAPH_PRESETS=&Preajustes de color
+IDS_MENU_GRAPH_TOOLTIPS=Mostrar &información emergente
 IDS_MENU_GROUP_TYPES=Agrupar tipos &no registrados
 IDS_MENU_HELP_ABOUT=&Acerca de WinDirStat...
 IDS_MENU_HELP_REPORT=&Informar Errores/Retroalimentación...

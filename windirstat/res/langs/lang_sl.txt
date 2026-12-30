@@ -138,6 +138,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Ploska
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Visok kontrast
 IDS_MENU_GRAPH_PRESET_PASTEL=P&astelna
 IDS_MENU_GRAPH_PRESETS=&Barvne prednastavitve
+IDS_MENU_GRAPH_TOOLTIPS=Prikaži &namige ob lebdenju
 IDS_MENU_GROUP_TYPES=Zdru&ži neregistrirane vrste
 IDS_MENU_HELP_ABOUT=O p&rogramu
 IDS_MENU_HELP_REPORT=&Prijavi napako/Povratne informacije...

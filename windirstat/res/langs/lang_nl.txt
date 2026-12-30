@@ -138,6 +138,7 @@ IDS_MENU_GRAPH_PRESET_FLAT=&Vlak
 IDS_MENU_GRAPH_PRESET_HIGH_CONTRAST=&Hoog contrast
 IDS_MENU_GRAPH_PRESET_PASTEL=&Pastel
 IDS_MENU_GRAPH_PRESETS=&Kleurvoorinstellingen
+IDS_MENU_GRAPH_TOOLTIPS=&Knopinfo weergeven
 IDS_MENU_GROUP_TYPES=&Niet-geregistreerde typen groeperen
 IDS_MENU_HELP_ABOUT=&Over
 IDS_MENU_HELP_REPORT=Bug/feedback &melden...

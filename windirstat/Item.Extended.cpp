@@ -1208,6 +1208,18 @@ COLORREF CItem::GetPercentageColor() const noexcept
     return COptions::FileTreeColors[i];
 }
 
+static int CalculateVisualWidth(const std::wstring_view text) noexcept
+{
+    int visualWidth = 0;
+    for (const WCHAR ch : text)
+    {
+        visualWidth += ((ch >= 0x2E80 && ch <= 0x9FFF) ||
+            (ch >= 0xAC00 && ch <= 0xD7A3) ||
+            (ch >= 0xFF00 && ch <= 0xFFEF)) ? 2 : 1;
+    }
+    return visualWidth;
+}
+
 std::wstring CItem::GetToolTipText() const
 {
     // Conditions
@@ -1240,7 +1252,6 @@ std::wstring CItem::GetToolTipText() const
         : std::wstring(GetNameView(isDrive));
 
     std::vector<std::pair<std::wstring, std::wstring>> activeRows;
-    activeRows.reserve(10); // Reserve space for the most common number of rows to avoid reallocations
 
     const struct { int row; bool condition; std::wstring_view labelId; int col; } rows[] =
     {
@@ -1267,18 +1278,6 @@ std::wstring CItem::GetToolTipText() const
         if (!value.empty()) activeRows.emplace_back(Localization::Lookup(labelId), std::move(value));
     }
 
-    // Calculate the maximum visual width of the labels to align the values in the tooltip
-    static constexpr auto calculateVisualWidth = [](const std::wstring_view text) -> int {
-        int visualWidth = 0;
-        for (const wchar_t character : text)
-        {
-            visualWidth += ((character >= 0x2E80 && character <= 0x9FFF) ||
-                (character >= 0xAC00 && character <= 0xD7A3) ||
-                (character >= 0xFF00 && character <= 0xFFEF)) ? 2 : 1;
-        }
-        return visualWidth;
-    };
-
     if (!activeRows.empty())
     {
         output.append(L"\n\n");
@@ -1287,13 +1286,13 @@ std::wstring CItem::GetToolTipText() const
         int maxVisualWidth = 0;
         for (const auto& [label, value] : activeRows)
         {
-            maxVisualWidth = std::max(maxVisualWidth, calculateVisualWidth(label));
+            maxVisualWidth = std::max(maxVisualWidth, CalculateVisualWidth(label));
         }
 
         // Format the tooltip text with aligned labels and values
         for (const auto& [label, value] : activeRows)
         {
-            const int paddingNeeded = maxVisualWidth - calculateVisualWidth(label);
+            const int paddingNeeded = maxVisualWidth - CalculateVisualWidth(label);
             output.append(std::format(L"{}{}\t{}\n", label, std::wstring(paddingNeeded, L'\u2007'), value));
         }
 
