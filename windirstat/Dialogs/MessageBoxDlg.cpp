@@ -106,6 +106,15 @@ void CMessageBoxDlg::LayoutFooter(const std::initializer_list<CWnd*> controlsToS
     ShiftControls(controlsToShift, -std::max(0, space - ScaleForDpi(16)));
 }
 
+static std::pair<CSize, TEXTMETRICW> MeasureText(CDC& dc, const HFONT font, const std::wstring& text,
+    const int maxWidth, const UINT flags)
+{
+    const GdiObjectSelection selectFont(&dc, font);
+    CRect rect(0, 0, maxWidth, 0);
+    dc.DrawText(text, &rect, flags);
+    return { rect.Size(), dc.GetTextMetrics().value_or(TEXTMETRICW{}) };
+}
+
 bool CMessageBoxDlg::OnInitDialog()
 {
     CLayoutDialog::OnInitDialog();
@@ -165,40 +174,18 @@ bool CMessageBoxDlg::OnInitDialog()
     // Move the footer below the message when the list has no rows.
     LayoutFooter({ &m_checkbox, &m_buttons[0], &m_buttons[1], &m_buttons[2] });
 
-    // Measure message text
+    // Measure and lay out message text
     const CRect rectMessage = GetChildWindowRect(m_messageCtrl.Handle());
+    const CRect rectList = GetChildWindowRect(m_listView.Handle());
+    m_listGap = rectList.top - rectMessage.bottom;
+    m_minListTop = rectList.top;
 
-    // Account for control borders/margins
     const int messageBorders = rectMessage.Width() - m_messageCtrl.GetClientRect().Width();
-
-    // Calculate scaling for initial size requirements
     CRect rectWindow(Handle());
     const int initialWidthExpansion = std::max(0, ScaleForDpi(m_initialSize.cx) - rectWindow.Width());
-
-    CClientDC dc(&m_messageCtrl);
-    GdiObjectSelection selectFont(&dc, m_messageCtrl.GetFont());
-
-    CRect rectTextCalc = rectMessage;
-    // Auto width measures the full text. Otherwise wrap within the expanded client area.
-    rectTextCalc.right = m_autoWidth ? LONG_MAX : rectTextCalc.right + initialWidthExpansion - messageBorders;
-    constexpr UINT baseFlags = DT_CALCRECT | DT_NOPREFIX | DT_EXPANDTABS;
-    dc.DrawText(m_message, &rectTextCalc, m_autoWidth ? baseFlags : baseFlags | DT_WORDBREAK);
-
-    // Restore border width to the calculated rect for layout consistency
-    rectTextCalc.right += messageBorders;
-
-    // The requested expansion already has a lower bound of zero.
+    const int textWidth = LayoutMessageText(rectMessage.Width() + initialWidthExpansion - messageBorders, false);
     const int deltaWidth = m_autoWidth ?
-        std::max(initialWidthExpansion, rectTextCalc.Width() - rectMessage.Width()) : initialWidthExpansion;
-
-    // Expand the message control and shift the footer by the same amount.
-    if (const int extra = rectTextCalc.Height() - rectMessage.Height(); extra > 0)
-    {
-        const int shift = extra + ScaleForDpi(16);
-        m_messageCtrl.SetWindowPos(nullptr, 0, 0, rectMessage.Width(), rectMessage.Height() + shift,
-            SWP_NOMOVE | SWP_NOZORDER);
-        ShiftControls({ &m_listView, &m_checkbox, &m_buttons[0], &m_buttons[1], &m_buttons[2] }, shift);
-    }
+        std::max(initialWidthExpansion, textWidth + messageBorders - rectMessage.Width()) : initialWidthExpansion;
 
     // Activate automatic layout management (snapshots current positions)
     m_layout.AddControl(IDC_MESSAGE_ICON, 0, 0, 0, 0);
@@ -242,10 +229,98 @@ void CMessageBoxDlg::UpdateListViewColumnWidth()
     if (column.cx != width) m_listView.SetColumnWidth(0, width);
 }
 
+CMessageBoxDlg::TextLayout CMessageBoxDlg::MeasureMessageLayout(const int maxWidth, const bool wrap) const
+{
+    const CRect rectIcon = GetChildWindowRect(m_iconCtrl.Handle());
+    constexpr UINT baseFlags = DT_CALCRECT | DT_NOPREFIX | DT_EXPANDTABS;
+    const UINT flags = wrap ? baseFlags | DT_WORDBREAK : baseFlags;
+    const int calcWidth = wrap ? maxWidth : LONG_MAX;
+
+    CClientDC dc(&m_messageCtrl);
+    const auto [msgSize, msgTm] = MeasureText(dc, m_messageCtrl.GetFont(), m_message, calcWidth, flags);
+    int messageTop = rectIcon.top;
+    if (msgSize.cy <= msgTm.tmHeight && msgSize.cy < rectIcon.Height())
+        messageTop = rectIcon.top + (rectIcon.Height() - msgSize.cy) / 2;
+
+    return { messageTop, msgSize.cy, msgSize.cx };
+}
+
+int CMessageBoxDlg::LayoutMessageText(const int maxWidth, const bool reflow)
+{
+    if (!m_messageCtrl.Handle() || maxWidth <= 0) return 0;
+
+    const CRect rectMessage = GetChildWindowRect(m_messageCtrl.Handle());
+    auto layout = MeasureMessageLayout(maxWidth, reflow || !m_autoWidth);
+
+    if (!reflow)
+    {
+        m_messageCtrl.SetWindowPos(nullptr, rectMessage.left, layout.messageTop,
+            rectMessage.Width(), layout.messageHeight, SWP_NOZORDER);
+        if (const int extra = layout.messageTop + layout.messageHeight - rectMessage.bottom; extra > 0)
+            ShiftControls({ &m_listView, &m_checkbox, &m_buttons[0], &m_buttons[1], &m_buttons[2] }, extra);
+        return layout.textWidth;
+    }
+
+    if (m_listView.Handle() && (m_listView.GetStyle() & WS_VISIBLE))
+    {
+        const CRect listRect = GetChildWindowRect(m_listView.Handle());
+        const int desiredListTop = std::max<int>(m_minListTop, layout.messageTop + layout.messageHeight + m_listGap);
+        const int maxListTop = std::max<int>(m_minListTop, listRect.bottom - std::min<int>(listRect.Height(), ScaleForDpi(36)));
+        const int listTop = std::min(desiredListTop, maxListTop);
+        layout.messageHeight = std::min<int>(layout.messageHeight, std::max(0, listTop - m_listGap - layout.messageTop));
+        if (listTop != listRect.top)
+            m_listView.SetWindowPos(nullptr, listRect.left, listTop,
+                listRect.Width(), listRect.bottom - listTop, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    else if (m_buttons.back().Handle())
+    {
+        const int maxBottom = GetChildWindowRect(m_buttons.back().Handle()).top - m_listGap - ScaleForDpi(16);
+        layout.messageHeight = std::min<int>(layout.messageHeight, std::max(0, maxBottom - layout.messageTop));
+    }
+
+    m_messageCtrl.SetWindowPos(nullptr, rectMessage.left, layout.messageTop,
+        rectMessage.Width(), layout.messageHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+    m_messageCtrl.Invalidate();
+    return layout.textWidth;
+}
+
 void CMessageBoxDlg::OnSize(const UINT nType, const int cx, const int cy)
 {
     CLayoutDialog::OnSize(nType, cx, cy);
+    if (!m_autoWidth && m_minListTop > 0) LayoutMessageText(m_messageCtrl.GetClientRect().Width(), true);
     UpdateListViewColumnWidth();
+}
+
+LRESULT CMessageBoxDlg::OnSizing(const WPARAM edge, const LPARAM lParam) const
+{
+    if (m_autoWidth || m_minListTop == 0 || !m_messageCtrl.Handle()) return false;
+
+    auto* rect = reinterpret_cast<RECT*>(lParam);
+    const CRect curWindow = GetWindowRect();
+    const int msgWidth = m_messageCtrl.GetClientRect().Width() + (rect->right - rect->left - curWindow.Width());
+    if (msgWidth <= 0) return false;
+
+    const auto layout = MeasureMessageLayout(msgWidth, true);
+    const int messageBottom = layout.messageTop + layout.messageHeight;
+    int minHeight = 0;
+    if (m_listView.Handle() && (m_listView.GetStyle() & WS_VISIBLE))
+    {
+        const CRect listRect = GetChildWindowRect(m_listView.Handle());
+        minHeight = std::max<int>(m_minListTop, messageBottom + m_listGap)
+            + std::min<int>(listRect.Height(), ScaleForDpi(36)) + curWindow.Height() - listRect.bottom;
+    }
+    else if (m_buttons.back().Handle())
+    {
+        minHeight = messageBottom + m_listGap + ScaleForDpi(16)
+            + curWindow.Height() - GetChildWindowRect(m_buttons.back().Handle()).top;
+    }
+
+    minHeight = std::min<int>(minHeight, GetWorkArea(Handle()).Height());
+    if (rect->bottom - rect->top >= minHeight) return false;
+
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT) rect->top = rect->bottom - minHeight;
+    else rect->bottom = rect->top + minHeight;
+    return true;
 }
 
 void CMessageBoxDlg::OnListViewCustomDraw(NMHDR* pNMHDR, LRESULT* pResult)
