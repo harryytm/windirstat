@@ -63,6 +63,8 @@ inline void SetToolBarSizePercent(const int percent) noexcept
     g_toolBarSizePercent = std::clamp(percent, 100, 200);
 }
 
+inline constexpr std::array TextScalePercents{ 100, 125, 150, 175, 200, 0 };
+
 int ResolveTextScalePercent(int configuredPercent) noexcept;
 
 inline int ScaleForScreenDpi(const int value, const HWND window = nullptr) noexcept

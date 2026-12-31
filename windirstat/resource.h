@@ -28,6 +28,7 @@
 #define IDD_CLOUD_CONNECTION            123
 #define IDR_WSLSCAN_X64                 124
 #define IDR_WSLSCAN_ARM64               125
+#define IDD_FIRST_RUN                   127
 #define IDC_ADD_CLEANUP                 1000
 #define IDC_ADD_FOLDER                  1001
 #define IDC_ASKFORCONFIRMATION          1002
@@ -229,6 +230,9 @@
 #define IDC_MULTI_SELECT_CHECKBOX       1206
 #define IDC_SCAN_ARCHIVES               1207
 #define IDC_PROGRESS_BACKGROUND         1208
+#define IDC_DARK_MODE                   1212
+#define IDC_FONT_SIZE                   1213
+#define IDC_TOOLBAR_SIZE                1214
 #define ID_APP_ABOUT                    32768
 #define ID_APP_EXIT                     32769
 #define ID_CLEANUP_CREATE_HARDLINK      32770
@@ -394,9 +398,9 @@
 //
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        126
+#define _APS_NEXT_RESOURCE_VALUE        128
 #define _APS_NEXT_COMMAND_VALUE         32993
-#define _APS_NEXT_CONTROL_VALUE         1209
-#define _APS_NEXT_SYMED_VALUE           126
+#define _APS_NEXT_CONTROL_VALUE         1215
+#define _APS_NEXT_SYMED_VALUE           128
 #endif
 #endif

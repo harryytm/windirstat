@@ -249,6 +249,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="Views\SunburstView.h" />
     <ClInclude Include="WinDirStat.h" />
     <ClInclude Include="Dialogs\AboutDlg.h" />
+    <ClInclude Include="Dialogs\FirstRunDlg.h" />
     <ClInclude Include="Dialogs\SelectDrivesDlg.h" />
     <ClInclude Include="UiTypes.h" />
     <ClInclude Include="UiWindow.h" />
@@ -378,6 +379,8 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Controls\IconHandler.cpp">
     </ClCompile>
     <ClCompile Include="Dialogs\AboutDlg.cpp">
+    </ClCompile>
+    <ClCompile Include="Dialogs\FirstRunDlg.cpp">
     </ClCompile>
     <ClCompile Include="Dialogs\SelectDrivesDlg.cpp">
     </ClCompile>

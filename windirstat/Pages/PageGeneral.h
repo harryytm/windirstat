@@ -20,6 +20,14 @@ public:
     CPageGeneral();
     ~CPageGeneral() override = default;
 
+    static bool IsContextMenuRegistered(HKEY root);
+    static bool SetContextMenuRegistration(bool enable);
+    static int CurrentDarkMode()
+    {
+        return std::clamp<int>(COptions::DarkMode, std::to_underlying(DM_DISABLED), std::to_underlying(DM_USE_WINDOWS));
+    }
+    static void PopulateLanguageCombo(CComboBox& combo, LANGID selected);
+
 protected:
     void InitializePage() override;
     std::optional<ValidationError> PrepareSettings() override;
@@ -37,14 +45,6 @@ protected:
     };
 
     CComboBox m_combo;
-
-    static int CurrentDarkMode()
-    {
-        return std::clamp<int>(COptions::DarkMode, std::to_underlying(DM_DISABLED), std::to_underlying(DM_USE_WINDOWS));
-    }
-
-    static bool IsContextMenuRegistered(HKEY root);
-    static bool SetContextMenuRegistration(bool enable);
 
 public:
     static std::span<const RouteEntry> Routes();

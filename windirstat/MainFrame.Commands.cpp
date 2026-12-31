@@ -1002,7 +1002,6 @@ void CMainFrame::OnUpdateScanBackground(CCmdUI* pCmdUI) const
     pCmdUI->SetCheck(IsBackgroundPriorityMode());
 }
 
-static constexpr auto sizePercents = std::to_array<int>({ 100, 125, 150, 175, 200, 0 });
 static_assert(ID_VIEW_FONT_SIZE_200 - ID_VIEW_FONT_SIZE_100 == 4 &&
     ID_VIEW_FONT_SIZE_USE_WINDOWS - ID_VIEW_FONT_SIZE_100 == 5 &&
     ID_VIEW_TOOLBAR_SIZE_200 - ID_VIEW_TOOLBAR_SIZE_100 == 4 &&
@@ -1011,8 +1010,8 @@ static_assert(ID_VIEW_FONT_SIZE_200 - ID_VIEW_FONT_SIZE_100 == 4 &&
 static constexpr int SizePercentFromCommand(const UINT commandId, const UINT firstCommand) noexcept
 {
     const UINT index = commandId - firstCommand;
-    assert(commandId >= firstCommand && std::cmp_less(index, sizePercents.size()));
-    return sizePercents[index];
+    assert(commandId >= firstCommand && std::cmp_less(index, TextScalePercents.size()));
+    return TextScalePercents[index];
 }
 
 void CMainFrame::OnViewToolBarSize(const UINT commandId)

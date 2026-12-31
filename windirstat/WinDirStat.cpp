@@ -6,6 +6,7 @@
 
 #include "pch.h"
 #include "SelectDrivesDlg.h"
+#include "FirstRunDlg.h"
 #include "PageShared.h"
 #include "AboutDlg.h"
 #include "CsvLoader.h"
@@ -452,7 +453,7 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
     Localization::LoadResource(MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL));
 
     // A portable executable creates its INI; other executables use an existing INI when available.
-    SetPortableMode(true, !IsForcedPortableMode());
+    const bool portableReadOnly = SetPortableMode(true, !IsForcedPortableMode()) != ERROR_SUCCESS && IsForcedPortableMode();
 
     COptions::LoadAppSettings();
     SetProcessPriority(COptions::ProcessPriority);
@@ -485,6 +486,11 @@ bool CDirStatApp::InitInstance(const wchar_t* commandLine, const int showCommand
 
     const bool hideApp = m_report.IsExport();
     const bool isStdout = hideApp && IsStdoutPath(m_report.path);
+
+    // Show first-run setup only for interactive launches with no explicit targets or report commands.
+    if (!COptions::FirstRunCompleted && !portableReadOnly &&
+        !hideApp && !options.legacyUninstall && options.targets.empty() && m_report.id == 0)
+        CFirstRunDlg::Show();
     const bool autoElevate = IsElevationAvailable() && COptions::AutoElevate && !COptions::ShowElevationPrompt;
 
     // Elevate non-interactive operations before rejecting protected paths or applying changes.

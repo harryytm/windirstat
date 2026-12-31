@@ -115,6 +115,9 @@
     <ClInclude Include="Dialogs\AboutDlg.h">
       <Filter>Header Files\User Interface\Dialogs</Filter>
     </ClInclude>
+    <ClInclude Include="Dialogs\FirstRunDlg.h">
+      <Filter>Header Files\User Interface\Dialogs</Filter>
+    </ClInclude>
     <ClInclude Include="Dialogs\SelectDrivesDlg.h">
       <Filter>Header Files\User Interface\Dialogs</Filter>
     </ClInclude>
@@ -406,6 +409,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Dialogs\AboutDlg.cpp">
+      <Filter>Source Files\User Interface\Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="Dialogs\FirstRunDlg.cpp">
       <Filter>Source Files\User Interface\Dialogs</Filter>
     </ClCompile>
     <ClCompile Include="Dialogs\SelectDrivesDlg.cpp">
