@@ -288,6 +288,115 @@ function New-GzipBytes {
     return $ms.ToArray()
 }
 
+function New-CabBytes {
+    param(
+        [Parameter(Mandatory)] [hashtable[]] $Entries,
+        [uint16] $Flags = 0,
+        [byte[]] $TrailingBytes = @()
+    )
+
+    $folderCount = 1
+    foreach ($e in $Entries) {
+        $f = if ($e.ContainsKey('Folder')) { [int]$e.Folder } else { 0 }
+        if ($f + 1 -gt $folderCount) { $folderCount = $f + 1 }
+    }
+
+    $folderChunks = [System.Collections.Generic.List[byte[]]]::new()
+    $folderBlocks = [uint16[]]::new($folderCount)
+    $folderOffsets = [uint32[]]::new($folderCount)
+    $folderCursor = [uint32[]]::new($folderCount)
+    $fileRecords = [System.IO.MemoryStream]::new()
+    $bwFiles = [System.IO.BinaryWriter]::new($fileRecords)
+
+    for ($f = 0; $f -lt $folderCount; ++$f) {
+        $fStream = [System.IO.MemoryStream]::new()
+        foreach ($e in $Entries) {
+            $ef = if ($e.ContainsKey('Folder')) { [int]$e.Folder } else { 0 }
+            if ($ef -ne $f) { continue }
+            [byte[]] $data = $e.Data
+            $fStream.Write($data, 0, $data.Length)
+        }
+        $raw = $fStream.ToArray()
+        $fStream.Dispose()
+
+        $chunkStream = [System.IO.MemoryStream]::new()
+        $bwChunk = [System.IO.BinaryWriter]::new($chunkStream)
+        $blocks = [uint16]0
+        $pos = 0
+        do {
+            $len = [int][Math]::Min(32768, $raw.Length - $pos)
+            $bwChunk.Write([uint32]0) # csum
+            $bwChunk.Write([uint16]$len) # cbData
+            $bwChunk.Write([uint16]$len) # cbUncomp
+            if ($len -gt 0) { $bwChunk.Write($raw, $pos, $len) }
+            $pos += $len
+            ++$blocks
+        } while ($pos -lt $raw.Length)
+        $bwChunk.Flush()
+        $folderChunks.Add($chunkStream.ToArray())
+        $folderBlocks[$f] = $blocks
+        $bwChunk.Dispose()
+        $chunkStream.Dispose()
+    }
+
+    foreach ($e in $Entries) {
+        $ef = if ($e.ContainsKey('Folder')) { [int]$e.Folder } else { 0 }
+        [byte[]] $data = $e.Data
+        $isUtf8 = $e.ContainsKey('Utf8') -and [bool]$e.Utf8
+        [byte[]] $nameBytes = if ($isUtf8) { [System.Text.Encoding]::UTF8.GetBytes([string]$e.Name) } else { [System.Text.Encoding]::ASCII.GetBytes([string]$e.Name) }
+        $bwFiles.Write([uint32]$data.Length) # cbFile
+        $bwFiles.Write([uint32]$folderCursor[$ef]) # uoffFolderStart
+        $bwFiles.Write([uint16]$ef) # iFolder
+        $bwFiles.Write([uint16]0x5821) # date
+        $bwFiles.Write([uint16]0x0000) # time
+        $bwFiles.Write([uint16]($(if ($isUtf8) { 0x0080 } else { 0x0000 }))) # attribs
+        $bwFiles.Write($nameBytes, 0, $nameBytes.Length)
+        $bwFiles.Write([byte]0)
+        $folderCursor[$ef] += [uint32]$data.Length
+    }
+    $bwFiles.Flush()
+    $filesBytes = $fileRecords.ToArray()
+    $bwFiles.Dispose()
+    $fileRecords.Dispose()
+
+    $coffFiles = [uint32](36 + ($folderCount * 8))
+    $curOffset = [uint32]($coffFiles + $filesBytes.Length)
+    for ($f = 0; $f -lt $folderCount; ++$f) {
+        $folderOffsets[$f] = $curOffset
+        $curOffset += [uint32]$folderChunks[$f].Length
+    }
+    $cbCabinet = $curOffset
+
+    $ms = [System.IO.MemoryStream]::new()
+    $bw = [System.IO.BinaryWriter]::new($ms)
+    $bw.Write([uint32]0x4643534D) # "MSCF"
+    $bw.Write([uint32]0) # reserved1
+    $bw.Write([uint32]$cbCabinet)
+    $bw.Write([uint32]0) # reserved2
+    $bw.Write([uint32]$coffFiles)
+    $bw.Write([uint32]0) # reserved3
+    $bw.Write([byte]3) # versionMinor
+    $bw.Write([byte]1) # versionMajor
+    $bw.Write([uint16]$folderCount)
+    $bw.Write([uint16]$Entries.Count)
+    $bw.Write([uint16]$Flags)
+    $bw.Write([uint16]0) # setID
+    $bw.Write([uint16]0) # iCabinet
+    for ($f = 0; $f -lt $folderCount; ++$f) {
+        $bw.Write([uint32]$folderOffsets[$f])
+        $bw.Write([uint16]$folderBlocks[$f])
+        $bw.Write([uint16]0) # typeCompress = NONE
+    }
+    $bw.Write($filesBytes, 0, $filesBytes.Length)
+    foreach ($chunk in $folderChunks) { $bw.Write($chunk, 0, $chunk.Length) }
+    if ($TrailingBytes.Length -gt 0) { $bw.Write($TrailingBytes, 0, $TrailingBytes.Length) }
+    $bw.Flush()
+    $result = $ms.ToArray()
+    $bw.Dispose()
+    $ms.Dispose()
+    return $result
+}
+
 function Get-PhysicalSize {
     param([Parameter(Mandatory)] [string] $Path)
     $fi = Get-Item -LiteralPath $Path
@@ -362,6 +471,31 @@ function Test-ArchiveFolderToggleAndFormats {
     $gzRow = $rowsOn | Where-Object Name -EQ (Join-Path $gzPath 'single.dat')
     Assert-Equal ([long]$gzRow.'Logical Size') $payloadA.Length 'Standalone GZ reports exact uncompressed Logical Size'
     Assert-Equal ([long]$gzRow.'Physical Size') (Get-PhysicalSize $gzPath) 'Standalone GZ reports container Physical Size'
+
+    # 4b. Multi-folder CAB with UTF-8 entry name, nested ZIP leaf, and trailing Authenticode-style bytes
+    $cabDir = New-TestTree (Join-Path $Context.Root 'cab-fixture')
+    $cabPath = Join-Path $cabDir 'multi.cab'
+    $utf8Name = "utf8/caf$([char]0x00E9).txt"
+    $innerZipBytes = New-ZipBytes @(@{ Name = 'secret/nested.txt'; Data = $payloadB; Store = $true })
+    $sigBytes = [byte[]]::new(512)
+    [System.IO.File]::WriteAllBytes($cabPath, (New-CabBytes @(
+        @{ Name = 'dir/one.bin'; Data = $payloadA; Folder = 0 },
+        @{ Name = $utf8Name; Data = $payloadB; Folder = 0; Utf8 = $true },
+        @{ Name = 'dir/two.bin'; Data = $payloadA; Folder = 1 },
+        @{ Name = 'inner.zip'; Data = $innerZipBytes; Folder = 1 }
+    ) -TrailingBytes $sigBytes))
+    $cabRows = Invoke-ScanReport $runnerOn @($cabDir) 'archives-cab'
+    Assert-True ($cabRows.Name -contains (Join-Path $cabPath 'dir\one.bin')) 'CAB folder 0 entry uses backslash path'
+    Assert-True ($cabRows.Name -contains (Join-Path $cabPath ($utf8Name -replace '/', '\'))) 'CAB UTF-8 entry name is decoded'
+    Assert-True ($cabRows.Name -contains (Join-Path $cabPath 'dir\two.bin')) 'CAB folder 1 entry is parsed'
+    Assert-True ($cabRows.Name -contains (Join-Path $cabPath 'inner.zip')) 'CAB nested ZIP stays present as a leaf'
+    Assert-True (-not ($cabRows.Name -contains (Join-Path $cabPath 'inner.zip\secret\nested.txt'))) 'Header-only CAB does not expand inner ZIP'
+    Assert-Equal ([long]($cabRows | Where-Object Name -EQ (Join-Path $cabPath 'dir\one.bin')).'Logical Size') $payloadA.Length 'CAB reports exact Logical Size'
+    $cabLeafSum = 0L
+    foreach ($leaf in ($cabRows | Where-Object { $_.Name.StartsWith($cabPath + '\') -and [long]$_.Files -eq 0 -and [long]$_.Folders -eq 0 })) {
+        $cabLeafSum += [long]$leaf.'Physical Size'
+    }
+    Assert-Equal $cabLeafSum ([WdsNativeFs]::GetAllocationSize($cabPath)) 'CAB leaf Physical Sizes + overhead sum to container allocation size'
 
     # 5. Corrupt ZIP in its own folder: treated as a normal IT_FILE leaf during inline folder scan
     $corruptDir = New-TestTree (Join-Path $Context.Root 'corrupt-fixture')
@@ -479,6 +613,32 @@ function Test-ArchiveAdversarialAndNestedZip {
         $nestedLeafSum += [long]$leaf.'Physical Size'
     }
     Assert-Equal $nestedLeafSum (Get-PhysicalSize $outerZip) 'Nested ZIP leaf Physical Sizes + overhead sum to container Physical Size'
+
+    # 4. CAB nested inside ZIP expands via ByteReader
+    $nestedCab = New-CabBytes @(@{ Name = 'cab/inside.txt'; Data = $payload })
+    $outerWithCab = Join-Path $root 'outer-with-cab.zip'
+    [System.IO.File]::WriteAllBytes($outerWithCab, (New-ZipBytes @(@{ Name = 'nested.cab'; Data = $nestedCab; Store = $false })))
+    $nestedCabRows = Invoke-ScanReport $runnerOn @($outerWithCab) 'archives-nested-cab'
+    Assert-True ($nestedCabRows.Name -contains (Join-Path $outerWithCab 'nested.cab\cab\inside.txt')) 'CAB nested inside ZIP expands cleanly'
+
+    # 5. Adversarial CAB cases: spanned, truncated, and zip-slip
+    $cabAdvDir = New-TestTree (Join-Path $Context.Root 'cab-adversarial')
+    $spannedCab = Join-Path $cabAdvDir 'spanned.cab'
+    [System.IO.File]::WriteAllBytes($spannedCab, (New-CabBytes @(@{ Name = 'part.bin'; Data = $payload }) -Flags 1))
+    $truncCab = Join-Path $cabAdvDir 'truncated.cab'
+    $fullCab = New-CabBytes @(@{ Name = 'cut.bin'; Data = $payload })
+    [System.IO.File]::WriteAllBytes($truncCab, $fullCab[0..19])
+    $slipCab = Join-Path $cabAdvDir 'slip.cab'
+    [System.IO.File]::WriteAllBytes($slipCab, (New-CabBytes @(
+        @{ Name = '..\escape.txt'; Data = $payload },
+        @{ Name = 'safe\ok.txt'; Data = $payload }
+    )))
+    $cabAdvRows = Invoke-ScanReport $runnerOn @($cabAdvDir) 'archives-cab-adv'
+    $cabAdvFiles = Get-ReportFiles $cabAdvRows
+    Assert-True ($cabAdvFiles.Name -contains $spannedCab) 'Spanned CAB stays a normal IT_FILE leaf'
+    Assert-True ($cabAdvFiles.Name -contains $truncCab) 'Truncated CAB stays a normal IT_FILE leaf'
+    Assert-True ($null -eq ($cabAdvRows | Where-Object Name -Like '*escape.txt')) 'CAB zip-slip ..\escape.txt is rejected'
+    Assert-True ($cabAdvRows.Name -contains (Join-Path $slipCab 'safe\ok.txt')) 'CAB safe entry safe\ok.txt is preserved'
 }
 
 function Test-ArchivePhase2Corruption {

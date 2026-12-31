@@ -25,6 +25,8 @@ public:
 
     explicit FinderArchive(BlockingQueue<CItem*>* queue = nullptr) noexcept : m_queue(queue) {}
 
+    static constexpr LPCWSTR SupportedExtensions = L".zip, .tar, .tar.gz, .tgz, .gz, .cab";
+
     static bool IsArchiveName(std::wstring_view name) noexcept;
     static bool IsArchivePath(std::wstring_view path) noexcept;
     static bool IsArchiveFile(std::wstring_view path);
