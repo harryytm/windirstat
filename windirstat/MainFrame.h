@@ -251,6 +251,7 @@ public:
     void SetBaseTitle(std::wstring title) { m_baseTitle = std::move(title); }
     static std::wstring GetFullBaseTitle();
     void UpdateFrameTitleForScan(std::wstring_view scanName = {});
+    void ReloadLanguage();
     void UpdateAllPanes(CWnd* sender, MODEL_CHANGE change, CItem* item) const;
     void RebuildToolBar(bool rebuildButtons = true);
     void SetWatcherToolBarButtons(const bool visible, const bool updateLayout = true) { SetToolBarGroupVisible(ID_WATCHER_LABEL, 6, visible, updateLayout); }

@@ -7,9 +7,49 @@
 #include "pch.h"
 #include "FinderBasic.h"
 
-std::unordered_map<std::wstring, std::wstring, string_hash, std::equal_to<>> Localization::m_map;
-bool Localization::m_rightToLeft = false;
-LANGID Localization::m_language = MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
+static const Localization::Bundle s_emptyBundle;
+static std::mutex s_retiredMutex;
+static std::vector<std::unique_ptr<Localization::Bundle>> s_retiredBundles;
+
+std::atomic<const Localization::Bundle*> Localization::m_active{ &s_emptyBundle };
+std::atomic<uint32_t> Localization::m_generation{ 1 };
+
+const Localization::Bundle& Localization::Active() noexcept
+{
+    return *m_active.load(std::memory_order_acquire);
+}
+
+const std::wstring& Localization::LookupIn(const StringMap& map, const std::wstring_view name)
+{
+    static const std::wstring empty;
+    const auto it = map.find(name);
+    return it != map.end() ? it->second : empty;
+}
+
+void Localization::Publish(std::unique_ptr<Bundle> bundle)
+{
+    bundle->sizeUnitsBin = {
+        LookupIn(bundle->strings, IDS_SPEC_BYTES),
+        LookupIn(bundle->strings, IDS_SPEC_KiB),
+        LookupIn(bundle->strings, IDS_SPEC_MiB),
+        LookupIn(bundle->strings, IDS_SPEC_GiB),
+        LookupIn(bundle->strings, IDS_SPEC_TiB),
+    };
+    bundle->sizeUnitsDec = {
+        LookupIn(bundle->strings, IDS_SPEC_BYTES),
+        LookupIn(bundle->strings, IDS_SPEC_KB),
+        LookupIn(bundle->strings, IDS_SPEC_MB),
+        LookupIn(bundle->strings, IDS_SPEC_GB),
+        LookupIn(bundle->strings, IDS_SPEC_TB),
+    };
+    const Bundle* raw = bundle.get();
+    {
+        const std::lock_guard lock(s_retiredMutex);
+        s_retiredBundles.push_back(std::move(bundle));
+    }
+    m_active.store(raw, std::memory_order_release);
+    m_generation.fetch_add(1, std::memory_order_release);
+}
 
 std::wstring Localization::FormatImpl(const std::wstring_view format, const std::wformat_args args)
 {
@@ -32,7 +72,7 @@ const std::wstring& Localization::GetResourceData()
     return data;
 }
 
-bool Localization::CrackStrings(const std::wstring_view data)
+bool Localization::CrackStrings(StringMap& map, const std::wstring_view data)
 {
     // Read the data line by line
     bool loaded = false;
@@ -45,7 +85,7 @@ bool Localization::CrackStrings(const std::wstring_view data)
         ReplaceString(line, L"\\t", L"\t");
         const auto separator = line.find(wds::chrEqual);
         if (separator == line.npos) continue;
-        m_map[line.substr(0, separator)].assign(line, separator + 1);
+        map[line.substr(0, separator)].assign(line, separator + 1);
         loaded = true;
     }
     return loaded;
@@ -140,6 +180,8 @@ bool Localization::LoadResource(const LANGID language)
 {
     const LANGID resolved = language == 0 ? ResolveLanguage(0) : language;
     const LCID lcid = MAKELCID(resolved, SORT_DEFAULT);
+    auto bundle = std::make_unique<Bundle>();
+    bundle->strings.reserve(Active().strings.empty() ? 800 : Active().strings.size());
 
     // Parse a "[language]" section of the combined resource up to the next section
     bool englishLoaded = false;
@@ -151,32 +193,35 @@ bool Localization::LoadResource(const LANGID language)
         const size_t start = data.find(header);
         if (start == data.npos) return false;
         const auto body = start + header.size();
-        return CrackStrings(data.substr(body, data.find(L"\n[", body) - body));
+        return CrackStrings(bundle->strings, data.substr(body, data.find(L"\n[", body) - body));
     };
 
     // Load English strings first as a baseline fallback
     englishLoaded = crackSection(L"en");
-    m_rightToLeft = false;
-    m_language = MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
-
-    if (GetLocaleInfo(lcid, LOCALE_SLANGUAGE, nullptr, 0) == 0) return true;
-
-    // External translations take precedence. Within each source prefer the full locale name.
-    const std::wstring folder = GetAppFolder() + L"\\";
-    const auto loadExternal = [&](const std::wstring& name)
+    bool loaded = true;
+    if (GetLocaleInfo(lcid, LOCALE_SLANGUAGE, nullptr, 0) != 0)
     {
-        const auto file = L"lang_" + name + L".txt";
-        return FinderBasic::DoesFileExist(folder, file) && LoadFile(folder + file);
-    };
-    const auto locale = GetLocaleString(LOCALE_SNAME, resolved);
-    bool loaded = loadExternal(locale);
-    if (!loaded)
-    {
-        const auto iso = GetLocaleString(LOCALE_SISO639LANGNAME, resolved);
-        loaded = loadExternal(iso) || crackSection(locale) || crackSection(iso);
+        // External translations take precedence. Within each source prefer the full locale name.
+        const std::wstring folder = GetAppFolder() + L"\\";
+        const auto loadExternal = [&](const std::wstring& name)
+        {
+            const auto file = L"lang_" + name + L".txt";
+            return FinderBasic::DoesFileExist(folder, file) && LoadFile(bundle->strings, folder + file);
+        };
+        const auto locale = GetLocaleString(LOCALE_SNAME, resolved);
+        loaded = loadExternal(locale);
+        if (!loaded)
+        {
+            const auto iso = GetLocaleString(LOCALE_SISO639LANGNAME, resolved);
+            loaded = loadExternal(iso) || crackSection(locale) || crackSection(iso);
+        }
+        if (loaded)
+        {
+            bundle->language = resolved;
+            bundle->rightToLeft = GetLocaleString(LOCALE_IREADINGLAYOUT, lcid) == L"1";
+        }
     }
-    if (loaded) m_language = resolved;
-    m_rightToLeft = loaded && GetLocaleString(LOCALE_IREADINGLAYOUT, lcid) == L"1";
+    Publish(std::move(bundle));
     return loaded;
 }
 
@@ -229,7 +274,7 @@ void Localization::UpdateWindowText(WindowRef wnd)
     GetClassNameW(wnd.Handle(), className.data(), static_cast<int>(className.size()));
     if (_wcsicmp(className.data(), WC_BUTTON) == 0 ||
         (label != nullptr && _wcsicmp(className.data(), WC_STATIC) == 0))
-        wnd.ModifyStyleEx(WS_EX_RTLREADING, m_rightToLeft ? WS_EX_RTLREADING : 0);
+        wnd.ModifyStyleEx(WS_EX_RTLREADING, IsRightToLeft() ? WS_EX_RTLREADING : 0);
 }
 
 void Localization::UpdateDialogs(const WindowRef& wnd)
@@ -243,7 +288,7 @@ void Localization::UpdateDialogs(const WindowRef& wnd)
     }
 }
 
-bool Localization::LoadFile(const std::wstring& file)
+bool Localization::LoadFile(StringMap& map, const std::wstring& file)
 {
     // The UTF-8 decoder takes a signed int byte count.
     std::ifstream f(file, std::ios::binary | std::ios::ate);
@@ -252,7 +297,7 @@ bool Localization::LoadFile(const std::wstring& file)
 
     // Process the data after reading the complete file.
     std::string data(static_cast<size_t>(size), '\0');
-    return f.seekg(0) && f.read(data.data(), size) && CrackStrings(ConvertToWideString(data));
+    return f.seekg(0) && f.read(data.data(), size) && CrackStrings(map, ConvertToWideString(data));
 }
 
 std::wstring Localization::ConvertToWideString(const std::string_view text)

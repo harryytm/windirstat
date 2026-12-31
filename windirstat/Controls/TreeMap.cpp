@@ -765,7 +765,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
                 const std::uint64_t minHeaderArea = (static_cast<std::uint64_t>(pixelCount) << depthShift) / 250;
                 if (folderArea >= minHeaderArea)
                 {
-                    const std::wstring_view name = item->GetNameView(true);
+                    const std::wstring name = item->GetName(true);
                     CSize nameSize;
                     GetTextExtentPoint32W(dc, name.data(), static_cast<int>(name.size()), &nameSize);
                     showHeader = nameSize.cx <= textWidth;
@@ -828,7 +828,7 @@ void CTreeMap::DrawTreeMap(HDC dc, CRect rc, CItem* root, const Options* options
         for (auto& folder : foldersToDraw)
         {
             if (!folder.showHeader) continue;
-            const std::wstring_view label = folder.item->GetNameView(true);
+            const std::wstring label = folder.item->GetName(true);
             DrawTextW(dc, label.data(), static_cast<int>(label.size()), &folder.rc,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_PATH_ELLIPSIS);
         }

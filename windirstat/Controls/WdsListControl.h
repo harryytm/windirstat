@@ -70,6 +70,9 @@ public:
     CWdsListControl(std::vector<int>* columnOrder, std::vector<int>* columnWidths, std::vector<int>* columnVisibility);
     ~CWdsListControl() override = default;
     void OnColumnsInserted(std::initializer_list<int> requiredColumns = {}, std::initializer_list<int> defaultHiddenColumns = {}, int stretchColumn = 0);
+    int InsertLocalizedColumn(std::wstring_view key, int fmt, int width, int subitem,
+        std::wstring_view prefix = {}, std::wstring_view altKey = {});
+    virtual void UpdateColumnHeaders();
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     virtual void SysColorChanged();
     void OnAppearanceChanged() override { SysColorChanged(); }
@@ -167,11 +170,15 @@ protected:
     bool m_showFullRowSelect = false;  // Whether to draw full row selection
 
     // Column layout and sort order
+    struct ColumnHeader { int subitem; std::wstring_view key; std::wstring_view prefix; std::wstring_view altKey; };
+    static std::wstring FormatColumnHeader(const ColumnHeader& header);
+
     std::vector<int>* m_columnOrder = nullptr;
     std::vector<int>* m_columnWidths = nullptr;
     std::vector<int>* m_columnVisibility = nullptr;
     std::vector<int> m_defaultColumnWidths;
     std::vector<int> m_requiredColumns;
+    std::vector<ColumnHeader> m_columnHeaders;
     SSorting m_sorting;
     int m_indicatedColumn = -1;
     int m_preferredStretchColumn = 0;

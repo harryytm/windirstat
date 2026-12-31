@@ -381,6 +381,7 @@ void CGraphView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item)
     case MODEL_CHANGE_ZOOM:
     case MODEL_CHANGE_NONE:
     case MODEL_CHANGE_SIZE_MODE:
+    case MODEL_CHANGE_LANGUAGE:
         OnVisualizationChanged(change, item);
         CWinDirStatPane::OnUpdate(sender, change, item);
         break;

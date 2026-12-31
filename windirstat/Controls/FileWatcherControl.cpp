@@ -139,7 +139,7 @@ void CFileWatcherControl::AddChange(std::wstring path, const DWORD action)
 
     const FILETIME fileTime = CurrentSystemFileTime();
 
-    static const auto verbs = SplitString(Localization::Lookup(IDS_WATCHER_VERBS), L',');
+    const auto& verbs = Localization::LookupSplit<IDS_WATCHER_VERBS, L','>();
     if (action == 0 || action > verbs.size()) return;
 
     const auto item = new CWatcherItem(std::move(path), verbs[action - 1], fileTime,

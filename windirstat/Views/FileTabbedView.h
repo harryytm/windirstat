@@ -20,6 +20,7 @@ public:
     CWnd* GetPane(FileTab tab) const { return m_tabControl.GetTabWindow(std::to_underlying(tab)); }
     void SetActiveTab(FileTab tab) { m_tabControl.SelectTab(std::to_underlying(tab)); }
     void SetTabVisible(FileTab tab, bool show);
+    void UpdateLocalization() { m_tabControl.UpdateLocalization(); }
     void FocusActiveTabContent();
     void OnUpdate(CWnd* sender, MODEL_CHANGE change, CItem* item) override;
     static std::span<const RouteEntry> Routes();

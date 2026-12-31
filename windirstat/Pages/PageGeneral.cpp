@@ -131,7 +131,7 @@ std::optional<CSettingsPage::ValidationError> CPageGeneral::PrepareSettings()
     // Assess whether a restart is required
     const auto sheet = GetParent<CSettingsSheet>();
     assert(sheet != nullptr);
-    sheet->SetRestartRequired(darkMode, language);
+    sheet->SetRestartRequired(darkMode);
     const auto checkboxes = ReadBinds(CheckboxBindings).value();
     const bool portableMode = IsChecked(IDC_PORTABLE_MODE);
     const bool contextMenuIntegration = IsChecked(IDC_CONTEXT_MENU);

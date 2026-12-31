@@ -10,6 +10,7 @@
 #include "FileTreeView.h"
 #include "ExtensionView.h"
 #include "ProgressDlg.h"
+#include "DrawTextCache.h"
 
 /////////////////////////////////////////////////////////////////////////////
 
@@ -238,13 +239,8 @@ void CMainFrame::UpdateProgress()
     }
 
     // Show the scan target with either its percentage or the localized scanning label.
-    static const std::wstring scanningString = Localization::Lookup(IDS_SCANNING);
-    std::wstring titlePrefix = percent > 0 ? std::to_wstring(percent) + L"%" : scanningString;
-    if (m_scanSuspend)
-    {
-        static const std::wstring suspendString = Localization::Lookup(IDS_SUSPENDED);
-        titlePrefix += L" " + suspendString;
-    }
+    std::wstring titlePrefix = percent > 0 ? std::to_wstring(percent) + L"%" : Localization::Lookup(IDS_SCANNING);
+    if (m_scanSuspend) titlePrefix += L" " + Localization::Lookup(IDS_SUSPENDED);
     if (m_progress != nullptr && m_progress.GetText() != titlePrefix) m_progress.SetText(titlePrefix);
     model->SetScanTitlePrefix(titlePrefix);
 }
@@ -314,8 +310,7 @@ int CMainFrame::OnCreate(LPCREATESTRUCT)
     UpdatePaneText();
     if (!m_watcherFilter.Create(WS_CHILD | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
         CRect(), &m_wndToolBar, ID_WATCHER_FILTER)) return -1;
-    const auto filterHint = Localization::Lookup(IDS_WATCHER_FILTER);
-    m_watcherFilter.SendNativeMessage(EM_SETCUEBANNER, true, filterHint.c_str());
+    m_watcherFilter.SendNativeMessage(EM_SETCUEBANNER, true, Localization::Lookup(IDS_WATCHER_FILTER).c_str());
 
     // Save the unscaled default button size before any SetMetrics call
     m_defaultButtonSize = m_wndToolBar.GetButtonSize();
@@ -520,6 +515,38 @@ bool CMainFrame::Create()
     Localization::UpdateDialogs(*this);
     UpdateFrameTitleForScan();
     return true;
+}
+
+void CMainFrame::ReloadLanguage()
+{
+    COptions::RefreshVirginCleanupTitles();
+    DrawTextCache::Get().ClearCache();
+
+    // Reload the menu resource so original IDS_* placeholders can be re-localized.
+    if (auto menu = CMenu::LoadResource(IDR_MAINFRAME))
+    {
+        const HMENU oldMenu = ::GetMenu(m_hWnd);
+        Localization::UpdateMenu(menu);
+        ::SetMenu(m_hWnd, menu.Handle());
+        menu.Detach();
+        if (oldMenu != nullptr) ::DestroyMenu(oldMenu);
+        ApplyMenuFont(m_hWnd);
+        ::DrawMenuBar(m_hWnd);
+    }
+
+    m_watcherFilter.SendNativeMessage(EM_SETCUEBANNER, true, Localization::Lookup(IDS_WATCHER_FILTER).c_str());
+    RebuildToolBar();
+    m_fileTabbedView->UpdateLocalization();
+
+    auto* model = CWinDirStatModel::Get();
+    if (const auto* root = model->GetRootItem())
+        for (auto* spaceRoot : root->GetSpaceItems()) spaceRoot->UpdateSpaceItems();
+    model->NotifyPanes(MODEL_CHANGE_LANGUAGE);
+    SetBaseTitle(GetFullBaseTitle());
+    if (model->IsScanRunning()) UpdateProgress();
+    else model->SetScanTitlePrefix(wds::strEmpty);
+    UpdatePaneText();
+    RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
 void CMainFrame::UpdateLayout()

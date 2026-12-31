@@ -472,11 +472,7 @@ DWORD ParseAttributes(const std::wstring_view& attributes) noexcept
 // Size specifiers
 const std::array<std::wstring, 5>& GetSizeUnitLabels() noexcept
 {
-    static const std::array labelsBin{ Localization::Lookup(IDS_SPEC_BYTES), Localization::Lookup(IDS_SPEC_KiB),
-        Localization::Lookup(IDS_SPEC_MiB), Localization::Lookup(IDS_SPEC_GiB), Localization::Lookup(IDS_SPEC_TiB) };
-    static const std::array labelsDec{ Localization::Lookup(IDS_SPEC_BYTES), Localization::Lookup(IDS_SPEC_KB),
-        Localization::Lookup(IDS_SPEC_MB), Localization::Lookup(IDS_SPEC_GB), Localization::Lookup(IDS_SPEC_TB) };
-    return COptions::UseBinSizeSuffixes ? labelsBin : labelsDec;
+    return Localization::GetSizeUnits(COptions::UseBinSizeSuffixes);
 }
 
 // System information

@@ -58,7 +58,8 @@ enum MODEL_CHANGE : std::uint8_t
     MODEL_CHANGE_ZOOM,                // Only zoom item has changed (item is the previous one)
     MODEL_CHANGE_LIST_STYLE,          // Options: List style (grid/stripes) or treelist colors changed
     MODEL_CHANGE_TREEMAP_STYLE,       // Options: Graph/extension style (grid, colors, overlays, grouping) changed
-    MODEL_CHANGE_SIZE_MODE            // Options: Size mode (logical vs physical) changed
+    MODEL_CHANGE_SIZE_MODE,           // Options: Size mode (logical vs physical) changed
+    MODEL_CHANGE_LANGUAGE             // Options: Display language changed
 };
 
 // -----------------------------------------------------------------------------

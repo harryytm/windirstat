@@ -440,6 +440,8 @@ int CItem::CompareSibling(const CTreeListItem* tlib, const int subitem) const
         }
         if (IsTypeOrFlag(ITF_REMOTE) && other->IsTypeOrFlag(ITF_REMOTE))
             return signum(GetNameView().compare(other->GetNameView()));
+        if (IsTypeOrFlag(IT_UNKNOWN))
+            return signum(_wcsicmp(GetNameView().data(), other->GetNameView().data()));
 
         return CompareLocalName(other);
     }
@@ -1497,7 +1499,7 @@ std::wstring CItem::GetToolTipText() const
     const bool showNameRow = isFile && COptions::IsColumnVisible(visibility, ROW_NAME);
     std::wstring output = isDirFile
         ? (showNameRow ? GetFolderPath() : GetPath())
-        : std::wstring(GetNameView(isDrive));
+        : GetName(isDrive);
 
     std::vector<std::pair<std::wstring, std::wstring>> activeRows;
 

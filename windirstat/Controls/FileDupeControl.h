@@ -20,6 +20,7 @@ public:
     bool IsGroupByFolder() const { return m_groupByFolder; }
     void SetGroupByFolder(bool enable);
     void UpdateNameColumnHeader();
+    void UpdateColumnHeaders() override { CWdsListControl::UpdateColumnHeaders(); UpdateNameColumnHeader(); }
     void MarkFolderTreeDirty() { m_folderTreeDirty = true; }
     CItemDupe* GetDuplicateGroup(const CItem* item) const;
     bool HasPartiallyDuplicatedFolderSelection();

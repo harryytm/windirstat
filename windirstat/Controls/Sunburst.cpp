@@ -493,8 +493,8 @@ bool CSunburst::RenderLabel(Gdiplus::Graphics& graphics,
     const Gdiplus::FontFamily* fontFamily, const LayoutEntry& entry,
     std::vector<Gdiplus::PointF>& points, std::vector<BYTE>& types) const
 {
-    std::wstring_view name = entry.remainderSize != 0
-        ? std::wstring_view{ L"\u2026" } : entry.item->GetNameView(true);
+    const std::wstring itemName = entry.remainderSize != 0 ? L"\u2026" : entry.item->GetName(true);
+    std::wstring_view name = itemName;
 
     // Drive list names include free-space statistics that needlessly crowd out the ring title.
     if (entry.item->IsTypeOrFlag(IT_DRIVE) && name.ends_with(L"%)"))

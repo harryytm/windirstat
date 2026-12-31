@@ -19,8 +19,8 @@ static constexpr std::array columns{ COL_NAME, COL_ITEMS, COL_SIZE_PHYSICAL, COL
 std::wstring CItemDupe::GetText(const int subitem) const
 {
     // Root node
-    static std::wstring duplicates = Localization::Lookup(IDS_DUPLICATE_FILES);
-    if (m_kind == NodeKind::Root) return subitem == COL_ITEMDUP_NAME ? duplicates : std::wstring{};
+    if (m_kind == NodeKind::Root)
+        return subitem == COL_ITEMDUP_NAME ? Localization::Lookup(IDS_DUPLICATE_FILES) : std::wstring{};
 
     if (m_kind == NodeKind::HashFile)
     {
@@ -88,9 +88,14 @@ HICON CItemDupe::GetIcon()
     return m_item == nullptr || GetViewState() == nullptr ? icon : GetWrapperIcon(icon);
 }
 
+static std::wstring FormatDupeCaption(const bool sampled, const std::wstring& caption)
+{
+    return sampled ? std::format(L"{}: {}", Localization::Lookup(IDS_PROBABLE_DUPLICATES), caption) : caption;
+}
+
 std::wstring CItemDupe::GetHashAndExtensions() const
 {
-    if (!m_captionDirty) return m_caption;
+    if (!m_captionDirty) return FormatDupeCaption(m_sampled, m_caption);
 
     // Create set of unique extensions
     std::unordered_set<std::wstring> extensionsSet;
@@ -102,9 +107,7 @@ std::wstring CItemDupe::GetHashAndExtensions() const
     }
 
     // Limit only the comma-separated extension list, leaving the full hash visible.
-    m_caption.clear();
-    if (m_sampled) m_caption.append(Localization::Lookup(IDS_PROBABLE_DUPLICATES)).append(L": ");
-    m_caption.append(m_hashString).append(L" (");
+    m_caption = m_hashString + L" (";
     constexpr std::wstring_view separator = L", ";
     const auto start = m_caption.size();
     for (const auto& extension : extensionsSet)
@@ -117,7 +120,7 @@ std::wstring CItemDupe::GetHashAndExtensions() const
     }
     m_caption += L')';
     m_captionDirty = false;
-    return m_caption;
+    return FormatDupeCaption(m_sampled, m_caption);
 }
 
 void CItemDupe::AddDupeItemChildren(std::span<CItemDupe* const> children)

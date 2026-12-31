@@ -699,6 +699,36 @@ void CWdsListControl::SavePersistentAttributes() const
     }
 }
 
+std::wstring CWdsListControl::FormatColumnHeader(const ColumnHeader& header)
+{
+    if (!header.altKey.empty())
+        return std::format(L"{}{}{}", Localization::Lookup(header.key), header.prefix, Localization::Lookup(header.altKey));
+    if (!header.prefix.empty())
+        return std::format(L"{}{}", header.prefix, Localization::Lookup(header.key));
+    return Localization::Lookup(header.key);
+}
+
+int CWdsListControl::InsertLocalizedColumn(const std::wstring_view key, const int fmt,
+    const int width, const int subitem, const std::wstring_view prefix, const std::wstring_view altKey)
+{
+    const ColumnHeader header{ subitem, key, prefix, altKey };
+    m_columnHeaders.push_back(header);
+    return InsertColumn(CHAR_MAX, FormatColumnHeader(header), fmt, width, subitem);
+}
+
+void CWdsListControl::UpdateColumnHeaders()
+{
+    for (const int col : std::views::iota(0, m_columnCount))
+    {
+        const auto it = std::ranges::find(m_columnHeaders, ColumnToSubItem(col), &ColumnHeader::subitem);
+        if (it == m_columnHeaders.end()) continue;
+        std::wstring text = FormatColumnHeader(*it);
+        const LVCOLUMNW colInfo{ .mask = LVCF_TEXT, .pszText = text.data() };
+        SetColumn(col, &colInfo);
+    }
+    GetHeader().Invalidate();
+}
+
 int CWdsListControl::ColumnToSubItem(const int col) const
 {
     LVCOLUMN column_info{ .mask = LVCF_SUBITEM };
