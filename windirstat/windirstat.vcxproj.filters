@@ -376,6 +376,9 @@
     <ClInclude Include="..\contrib\xxhash\xxhash.h">
       <Filter>Header Files\Contrib</Filter>
     </ClInclude>
+    <ClInclude Include="..\contrib\miniz\miniz.h">
+      <Filter>Header Files\Contrib</Filter>
+    </ClInclude>
     <ClInclude Include="UiControls.h">
       <Filter>Header Files\User Interface\Framework</Filter>
     </ClInclude>
@@ -634,6 +637,9 @@
       <Filter>Source Files\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\contrib\xxhash\xxhash.c">
+      <Filter>Source Files\Contrib</Filter>
+    </ClCompile>
+    <ClCompile Include="..\contrib\miniz\miniz.c">
       <Filter>Source Files\Contrib</Filter>
     </ClCompile>
     <ClCompile Include="LegacyOsCompat.cpp">

@@ -574,6 +574,20 @@ function Test-ArchiveTarPaxBase256AndMultiGz {
     $multiGzPath = Join-Path $root 'multi.dat.gz'
     [System.IO.File]::WriteAllBytes($multiGzPath, $multiGz)
 
+    # 2b. Multi-member .gz whose first member exceeds ByteReader's 64 KiB chunk size
+    $rng = [System.Random]::new(12345)
+    $largePart1 = [byte[]]::new(80 * 1024)
+    $largePart2 = [byte[]]::new(12 * 1024)
+    $rng.NextBytes($largePart1)
+    $rng.NextBytes($largePart2)
+    $lgz1 = New-GzipBytes $largePart1
+    $lgz2 = New-GzipBytes $largePart2
+    $largeMultiGz = [byte[]]::new($lgz1.Length + $lgz2.Length)
+    [Array]::Copy($lgz1, 0, $largeMultiGz, 0, $lgz1.Length)
+    [Array]::Copy($lgz2, 0, $largeMultiGz, $lgz1.Length, $lgz2.Length)
+    $largeMultiGzPath = Join-Path $root 'large-multi.bin.gz'
+    [System.IO.File]::WriteAllBytes($largeMultiGzPath, $largeMultiGz)
+
     $rows = Invoke-ScanReport $runnerOn @($root) 'archives-pax-multigz'
     $globalRow = $rows | Where-Object Name -EQ (Join-Path $paxTarPath 'global_sized.bin')
     Assert-True ($null -ne $globalRow) 'PAX global header entry is parsed'
@@ -586,6 +600,11 @@ function Test-ArchiveTarPaxBase256AndMultiGz {
     Assert-True ($null -ne $multiRow) 'Multi-member .gz inner entry is emitted'
     Assert-Equal ([long]$multiRow.'Logical Size') ($part1.Length + $part2.Length) 'Multi-member .gz sums uncompressed sizes'
     Assert-Equal ([long]$multiRow.'Physical Size') (Get-PhysicalSize $multiGzPath) 'Multi-member .gz conserves diskPhysical'
+
+    $largeMultiRow = $rows | Where-Object Name -EQ (Join-Path $largeMultiGzPath 'large-multi.bin')
+    Assert-True ($null -ne $largeMultiRow) 'Large (>64 KiB chunk) multi-member .gz inner entry is emitted'
+    Assert-Equal ([long]$largeMultiRow.'Logical Size') ($largePart1.Length + $largePart2.Length) 'Large multi-member .gz sums uncompressed sizes'
+    Assert-Equal ([long]$largeMultiRow.'Physical Size') (Get-PhysicalSize $largeMultiGzPath) 'Large multi-member .gz conserves diskPhysical'
 
     # 3. GNU base-256 64-bit overflow rejection (Phase 1 and Phase 2)
     $overflowDir = New-TestTree (Join-Path $Context.Root 'base256-overflow')

@@ -275,6 +275,27 @@ namespace
             return true;
         }
 
+        // Return a zero-copy slice from the active memory span or 64 KiB file buffer.
+        std::span<const uint8_t> ReadChunk(const size_t maxBytes)
+        {
+            if (maxBytes == 0 || m_pos >= m_size) return {};
+            const size_t toRead = static_cast<size_t>(std::min<ULONGLONG>(maxBytes, m_size - m_pos));
+            if (m_isMemory)
+            {
+                const auto* ptr = reinterpret_cast<const uint8_t*>(m_mem.data() + m_pos);
+                m_pos += toRead;
+                return { ptr, toRead };
+            }
+            if (m_pos < m_bufStart || m_pos >= m_bufStart + m_bufLen)
+            {
+                if (!Refill()) return {};
+            }
+            const size_t offsetInBuf = static_cast<size_t>(m_pos - m_bufStart);
+            const size_t chunk = std::min(m_bufLen - offsetInBuf, toRead);
+            m_pos += chunk;
+            return { m_buffer.data() + offsetInBuf, chunk };
+        }
+
     private:
         bool Refill()
         {
@@ -306,7 +327,7 @@ namespace
 
     InflateSource MakeInflateSource(ByteReader& reader) noexcept
     {
-        return { &reader, [](void* ctx, uint8_t& out) { return static_cast<ByteReader*>(ctx)->ReadByte(out); } };
+        return { &reader, [](void* ctx, const size_t maxBytes) { return static_cast<ByteReader*>(ctx)->ReadChunk(maxBytes); } };
     }
 
     InflateCancel MakeInflateCancel(BlockingQueue<CItem*>* queue) noexcept
@@ -1060,15 +1081,10 @@ namespace
             const ULONGLONG streamStart = reader.Tell();
             InflateStream inflate(MakeInflateSource(reader), UINT64_MAX, cancel,
                 MaxGzipInflateBytes - totalUncompressed);
-            std::array<uint8_t, 32 * wds::Ki> buf{};
-            for (;;)
-            {
-                size_t got = 0;
-                bool eof = false;
-                if (!inflate.Read(buf.data(), buf.size(), got, eof)) return false;
-                totalUncompressed += got;
-                if (eof) break;
-            }
+            // Zero-copy count all uncompressed bytes; InflateStream enforces the remaining 64 GiB cap.
+            uint64_t skipped = 0;
+            if (!inflate.Skip(UINT64_MAX, skipped)) return false;
+            totalUncompressed += skipped;
             parsedMember = true;
 
             const ULONGLONG consumed = inflate.ConsumedInputBytes();
