@@ -67,9 +67,26 @@ namespace
         constexpr uint8_t FlagComment = 0x10u;
     }
 
+    namespace CabSpec
+    {
+        constexpr uint32_t Signature = 0x4643534Du; // "MSCF"
+        constexpr uint8_t VersionMajor = 1;
+        constexpr uint8_t VersionMinor = 3;
+        constexpr size_t HeaderSize = 36;
+        constexpr size_t FolderSize = 8;
+        constexpr size_t FileSize = 16;
+        constexpr uint16_t FlagPrevCabinet = 0x0001u;
+        constexpr uint16_t FlagNextCabinet = 0x0002u;
+        constexpr uint16_t FlagReservePresent = 0x0004u;
+        constexpr uint16_t AttrNameIsUtf8 = 0x0080u;
+        constexpr uint16_t MaxReserveHeader = 60000u;
+        constexpr uint16_t MaxCompressionType = 3u; // None, MSZIP, Quantum, LZX
+        constexpr size_t MaxNameBytes = 4096;
+    }
+
     enum class SizeWeight : uint8_t { Logical, Physical };
 
-    enum class ArchiveKind : uint8_t { None, Zip, Tar, Gzip, TarGz };
+    enum class ArchiveKind : uint8_t { None, Zip, Tar, Gzip, TarGz, Cab };
 
     bool EndsWithIgnoreCase(const std::wstring_view s, const std::wstring_view suffix) noexcept
     {
@@ -83,6 +100,7 @@ namespace
         if (EndsWithIgnoreCase(name, L".tar")) return ArchiveKind::Tar;
         if (EndsWithIgnoreCase(name, L".tar.gz") || EndsWithIgnoreCase(name, L".tgz")) return ArchiveKind::TarGz;
         if (EndsWithIgnoreCase(name, L".gz")) return ArchiveKind::Gzip;
+        if (EndsWithIgnoreCase(name, L".cab")) return ArchiveKind::Cab;
         return ArchiveKind::None;
     }
 
@@ -1107,6 +1125,178 @@ namespace
         return true;
     }
 
+    struct CabHeader
+    {
+        uint32_t cbCabinet = 0;
+        uint32_t coffFiles = 0;
+        uint16_t cFolders = 0;
+        uint16_t cFiles = 0;
+        uint8_t cbCFFolder = 0;
+        uint64_t foldersOffset = 0;
+        uint64_t foldersEnd = 0;
+    };
+
+    bool ReadCabString(ByteReader& reader, const uint64_t maxEnd, std::string& out)
+    {
+        out.clear();
+        const uint64_t limit = std::min<uint64_t>(CabSpec::MaxNameBytes,
+            reader.Tell() < maxEnd ? maxEnd - reader.Tell() : 0);
+        for (uint64_t i = 0; i < limit; ++i)
+        {
+            uint8_t b = 0;
+            if (!reader.ReadByte(b)) return false;
+            if (b == 0) return true;
+            out.push_back(static_cast<char>(b));
+        }
+        return false;
+    }
+
+    bool ReadCabHeader(ByteReader& reader, CabHeader& out)
+    {
+        uint8_t hdr[CabSpec::HeaderSize]{};
+        if (!reader.Seek(0) || !reader.ReadExact(hdr, sizeof(hdr))) return false;
+
+        if (ReadLE<uint32_t>(hdr + 0) != CabSpec::Signature ||
+            ReadLE<uint32_t>(hdr + 4) != 0 || ReadLE<uint32_t>(hdr + 12) != 0 ||
+            ReadLE<uint32_t>(hdr + 20) != 0)
+        {
+            return false;
+        }
+        if (hdr[24] != CabSpec::VersionMinor || hdr[25] != CabSpec::VersionMajor) return false;
+
+        out.cbCabinet = ReadLE<uint32_t>(hdr + 8);
+        out.coffFiles = ReadLE<uint32_t>(hdr + 16);
+        out.cFolders = ReadLE<uint16_t>(hdr + 26);
+        out.cFiles = ReadLE<uint16_t>(hdr + 28);
+        const uint16_t flags = ReadLE<uint16_t>(hdr + 30);
+
+        // Reject truncated or spanned multi-volume cabinets; allow trailing Authenticode signatures.
+        if (out.cbCabinet < CabSpec::HeaderSize || out.cbCabinet > reader.Size() || out.cFolders == 0 ||
+            (flags & (CabSpec::FlagPrevCabinet | CabSpec::FlagNextCabinet)) != 0)
+        {
+            return false;
+        }
+
+        out.cbCFFolder = 0;
+        if ((flags & CabSpec::FlagReservePresent) != 0)
+        {
+            uint8_t res[4]{};
+            if (!reader.ReadExact(res, sizeof(res))) return false;
+            const uint16_t cbCFHeader = ReadLE<uint16_t>(res + 0);
+            out.cbCFFolder = res[2];
+            if (cbCFHeader > CabSpec::MaxReserveHeader ||
+                cbCFHeader > out.cbCabinet - reader.Tell() ||
+                !reader.Seek(reader.Tell() + cbCFHeader))
+            {
+                return false;
+            }
+        }
+
+        out.foldersOffset = reader.Tell();
+        const uint64_t foldersBytes = static_cast<uint64_t>(out.cFolders) * (CabSpec::FolderSize + out.cbCFFolder);
+        if (out.foldersOffset > out.cbCabinet || foldersBytes > out.cbCabinet - out.foldersOffset) return false;
+
+        out.foldersEnd = out.foldersOffset + foldersBytes;
+        return out.coffFiles >= out.foldersEnd &&
+            (out.cFiles == 0 ? out.coffFiles <= out.cbCabinet : out.coffFiles < out.cbCabinet);
+    }
+
+    bool ParseCab(ByteReader& reader, ParseContext& ctx, bool& isSolidStream)
+    {
+        CabHeader hdr{};
+        if (!ReadCabHeader(reader, hdr)) return false;
+
+        std::vector<uint32_t> folderStarts(hdr.cFolders);
+        bool monotonicFolders = true;
+        for (uint16_t i = 0; i < hdr.cFolders; ++i)
+        {
+            uint8_t fld[CabSpec::FolderSize]{};
+            if (!reader.ReadExact(fld, sizeof(fld))) return false;
+            if ((ReadLE<uint16_t>(fld + 6) & 0x0Fu) > CabSpec::MaxCompressionType) return false;
+            folderStarts[i] = ReadLE<uint32_t>(fld + 0);
+            if (folderStarts[i] < hdr.foldersEnd || folderStarts[i] > hdr.cbCabinet ||
+                (i > 0 && folderStarts[i] < folderStarts[i - 1]))
+            {
+                monotonicFolders = false;
+            }
+            if (hdr.cbCFFolder > 0 && !reader.Seek(reader.Tell() + hdr.cbCFFolder)) return false;
+        }
+        if (hdr.cFiles == 0) return true;
+        if (!reader.Seek(hdr.coffFiles)) return false;
+
+        const size_t baseIndex = ctx.out.size();
+        std::vector<uint16_t> entryFolders;
+        entryFolders.reserve(hdr.cFiles);
+        std::string rawName;
+
+        for (uint16_t i = 0; i < hdr.cFiles; ++i)
+        {
+            ctx.CheckPauseOrCancel();
+            uint8_t rec[CabSpec::FileSize]{};
+            if (!reader.ReadExact(rec, sizeof(rec))) return false;
+
+            const uint32_t cbFile = ReadLE<uint32_t>(rec + 0);
+            const uint16_t iFolder = ReadLE<uint16_t>(rec + 8);
+            const uint16_t dosDate = ReadLE<uint16_t>(rec + 10);
+            const uint16_t dosTime = ReadLE<uint16_t>(rec + 12);
+            const uint16_t attribs = ReadLE<uint16_t>(rec + 14);
+            if (iFolder >= hdr.cFolders || !ReadCabString(reader, hdr.cbCabinet, rawName)) return false;
+
+            const std::wstring decoded = (attribs & CabSpec::AttrNameIsUtf8) != 0
+                ? DecodeUtf8OrAcp(rawName) : MultiByteToWide(rawName, CP_ACP);
+            bool isDir = false;
+            std::wstring normPath;
+            if (!NormalizeArchivePath(decoded, normPath, isDir) || isDir) continue;
+            if (!ctx.TryReserveEntry()) return false;
+
+            Entry entry;
+            entry.path = JoinArchivePrefix(ctx.prefix, normPath);
+            entry.sizeLogical = cbFile;
+            entry.lastWrite = DosTimeToFileTime(dosDate, dosTime);
+            entry.attributes = FILE_ATTRIBUTE_NORMAL;
+            ctx.out.push_back(std::move(entry));
+            entryFolders.push_back(iFolder);
+        }
+
+        if (!monotonicFolders)
+        {
+            isSolidStream = true;
+            return true;
+        }
+
+        // Prorate each CFFOLDER's compressed byte span across its entries by logical size.
+        for (uint16_t f = 0; f < hdr.cFolders; ++f)
+        {
+            const uint64_t folderEnd = (f + 1 < hdr.cFolders) ? folderStarts[f + 1] : hdr.cbCabinet;
+            const uint64_t folderPhysical = folderEnd - folderStarts[f];
+            std::vector<size_t> indices;
+            ULONGLONG totalLogical = 0;
+            for (size_t k = 0; k < entryFolders.size(); ++k)
+            {
+                if (entryFolders[k] != f) continue;
+                indices.push_back(baseIndex + k);
+                totalLogical += ctx.out[baseIndex + k].sizeLogical;
+            }
+            if (totalLogical == 0) continue;
+
+            ULONGLONG assigned = 0;
+            for (const size_t idx : indices)
+            {
+                ctx.out[idx].sizePhysical = MulDivU64(folderPhysical, ctx.out[idx].sizeLogical, totalLogical);
+                assigned += ctx.out[idx].sizePhysical;
+            }
+            ULONGLONG rem = folderPhysical > assigned ? folderPhysical - assigned : 0;
+            for (const size_t idx : indices)
+            {
+                if (rem == 0) break;
+                if (ctx.out[idx].sizeLogical == 0) continue;
+                ++ctx.out[idx].sizePhysical;
+                --rem;
+            }
+        }
+        return true;
+    }
+
     bool ParseArchiveAny(ByteReader& reader, const std::wstring_view containerName,
         ParseContext& ctx, bool& isSolidStream)
     {
@@ -1124,6 +1314,8 @@ namespace
             TarSource tarSrc(reader);
             return ParseTar(tarSrc, ctx);
         }
+        case ArchiveKind::Cab:
+            return ParseCab(reader, ctx, isSolidStream);
         case ArchiveKind::None:
         default:
             return false;
@@ -1243,6 +1435,18 @@ bool FinderArchive::IsValidArchive(const std::wstring_view path)
             return static_cast<uint16_t>(ReadLE<uint16_t>(lenBytes) ^ 0xFFFFu) == ReadLE<uint16_t>(lenBytes + 2);
         }
         return true;
+    }
+    case ArchiveKind::Cab:
+    {
+        CabHeader hdr{};
+        if (!ReadCabHeader(reader, hdr)) return false;
+        if (hdr.cFiles == 0) return true;
+        uint8_t first[CabSpec::FileSize]{};
+        std::string name;
+        return hdr.coffFiles <= hdr.cbCabinet - CabSpec::FileSize &&
+            reader.Seek(hdr.coffFiles) && reader.ReadExact(first, sizeof(first)) &&
+            ReadLE<uint16_t>(first + 8) < hdr.cFolders &&
+            ReadCabString(reader, hdr.cbCabinet, name);
     }
     case ArchiveKind::None:
     default:
