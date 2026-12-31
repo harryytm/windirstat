@@ -16,6 +16,7 @@ struct string_hash {
 class Localization final
 {
     static bool m_rightToLeft;
+    static LANGID m_language;
     static const std::wstring& GetResourceData();
     static bool CrackStrings(std::wstring_view data);
     static void UpdateWindowText(WindowRef wnd);
@@ -51,6 +52,8 @@ public:
     }
 
     static bool IsRightToLeft() noexcept { return m_rightToLeft; }
+    static LANGID GetLoadedLanguage() noexcept { return m_language; }
+    static LANGID ResolveLanguage(LANGID language);
     static void UpdateMenu(MenuRef menu);
     static std::wstring TabLabel(std::wstring_view name);
     static void UpdateDialogs(const WindowRef& wnd);

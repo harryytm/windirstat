@@ -9,6 +9,7 @@
 
 std::unordered_map<std::wstring, std::wstring, string_hash, std::equal_to<>> Localization::m_map;
 bool Localization::m_rightToLeft = false;
+LANGID Localization::m_language = MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
 
 std::wstring Localization::FormatImpl(const std::wstring_view format, const std::wformat_args args)
 {
@@ -81,9 +82,64 @@ std::set<LANGID> Localization::GetLanguageList()
     return results;
 }
 
+static LANGID LookupSupportedTag(const wchar_t* name, const std::set<LANGID>& languages)
+{
+    const LCID lcid = LocaleNameToLCID(name, LOCALE_ALLOW_NEUTRAL_NAMES);
+    if (lcid == LOCALE_NEUTRAL || lcid == LOCALE_CUSTOM_UNSPECIFIED) return 0;
+    const LANGID lang = LANGIDFROMLCID(lcid);
+    return languages.contains(lang) ? lang : 0;
+}
+
+static LANGID MatchSupportedTag(const wchar_t* tag, const std::set<LANGID>& languages)
+{
+    if (const LANGID exact = LookupSupportedTag(tag, languages); exact != 0) return exact;
+    const std::wstring_view view(tag);
+    if (const size_t dash = view.find(L'-'); dash != view.npos)
+        return LookupSupportedTag(std::wstring(view.substr(0, dash)).c_str(), languages);
+    return 0;
+}
+
+LANGID Localization::ResolveLanguage(const LANGID language)
+{
+    const auto languages = GetLanguageList();
+    if (language != 0 && languages.contains(language)) return language;
+
+    // Windows 8/10/11 "Preferred languages" (Apps & websites), matching GlobalizationPreferences.Languages.
+    DWORD bytes = 0;
+    if (RegGetValueW(HKEY_CURRENT_USER, LR"(Control Panel\International\User Profile)", L"Languages",
+        RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &bytes) == ERROR_SUCCESS && bytes > sizeof(wchar_t))
+    {
+        std::wstring buffer(bytes / sizeof(wchar_t) + 2, L'\0');
+        if (RegGetValueW(HKEY_CURRENT_USER, LR"(Control Panel\International\User Profile)", L"Languages",
+            RRF_RT_REG_MULTI_SZ, nullptr, buffer.data(), &bytes) == ERROR_SUCCESS)
+        {
+            for (const wchar_t* tag = buffer.c_str(); *tag != L'\0'; tag += wcslen(tag) + 1)
+                if (const LANGID match = MatchSupportedTag(tag, languages); match != 0) return match;
+        }
+    }
+
+    // Windows 7 fallback: MUI preferred UI languages, then active UI language, then English.
+    ULONG count = 0;
+    ULONG size = 0;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, nullptr, &size) && size > 1)
+    {
+        std::wstring buffer(size, L'\0');
+        if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &count, buffer.data(), &size))
+        {
+            for (const wchar_t* tag = buffer.c_str(); *tag != L'\0'; tag += wcslen(tag) + 1)
+                if (const LANGID match = MatchSupportedTag(tag, languages); match != 0) return match;
+        }
+    }
+
+    if (const std::wstring uiName = GetLocaleString(LOCALE_SNAME, GetUserDefaultUILanguage()); !uiName.empty())
+        if (const LANGID match = MatchSupportedTag(uiName.c_str(), languages); match != 0) return match;
+    return MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
+}
+
 bool Localization::LoadResource(const LANGID language)
 {
-    const LCID lcid = MAKELCID(language, SORT_DEFAULT);
+    const LANGID resolved = language == 0 ? ResolveLanguage(0) : language;
+    const LCID lcid = MAKELCID(resolved, SORT_DEFAULT);
 
     // Parse a "[language]" section of the combined resource up to the next section
     bool englishLoaded = false;
@@ -101,6 +157,7 @@ bool Localization::LoadResource(const LANGID language)
     // Load English strings first as a baseline fallback
     englishLoaded = crackSection(L"en");
     m_rightToLeft = false;
+    m_language = MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
 
     if (GetLocaleInfo(lcid, LOCALE_SLANGUAGE, nullptr, 0) == 0) return true;
 
@@ -111,13 +168,14 @@ bool Localization::LoadResource(const LANGID language)
         const auto file = L"lang_" + name + L".txt";
         return FinderBasic::DoesFileExist(folder, file) && LoadFile(folder + file);
     };
-    const auto locale = GetLocaleString(LOCALE_SNAME, language);
+    const auto locale = GetLocaleString(LOCALE_SNAME, resolved);
     bool loaded = loadExternal(locale);
     if (!loaded)
     {
-        const auto iso = GetLocaleString(LOCALE_SISO639LANGNAME, language);
+        const auto iso = GetLocaleString(LOCALE_SISO639LANGNAME, resolved);
         loaded = loadExternal(iso) || crackSection(locale) || crackSection(iso);
     }
+    if (loaded) m_language = resolved;
     m_rightToLeft = loaded && GetLocaleString(LOCALE_IREADINGLAYOUT, lcid) == L"1";
     return loaded;
 }

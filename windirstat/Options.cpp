@@ -141,15 +141,10 @@ void COptions::PostProcessPersistedSettings()
     SanitizeRect(DriveSelectWindowRect.Obj());
     SanitizeRect(SearchWindowRect.Obj());
 
-    // Fall back to the user's locale, its neutral language, then neutral English.
-    if (const auto& languages = Localization::GetLanguageList();
-        !languages.contains(static_cast<LANGID>(LanguageId)))
+    // Preserve 0 ("Use Windows Setting"); reset missing explicit IDs (e.g. removed external lang_*.txt).
+    if (LanguageId != 0 && !Localization::GetLanguageList().contains(static_cast<LANGID>(LanguageId)))
     {
-        const LANGID specified = GetUserDefaultLangID();
-        const LANGID generic = MAKELANGID(PRIMARYLANGID(specified), SUBLANG_NEUTRAL);
-        LanguageId =
-            languages.contains(specified) ? specified :
-            languages.contains(generic) ? generic : MAKELANGID(LANG_ENGLISH, SUBLANG_NEUTRAL);
+        LanguageId = 0;
     }
     Localization::LoadResource(static_cast<LANGID>(LanguageId));
 
@@ -203,7 +198,7 @@ void COptions::SetColumnVisible(std::vector<int>& visibility, const int subitem,
 LCID COptions::GetLocaleForFormatting()
 {
     return UseWindowsLocaleSetting ? LOCALE_USER_DEFAULT :
-        MAKELCID(LanguageId, SORT_DEFAULT);
+        MAKELCID(Localization::GetLoadedLanguage(), SORT_DEFAULT);
 }
 
 void COptions::LoadAppSettings()

@@ -99,13 +99,23 @@ void CPageGeneral::InitializePage()
     SetChecked(IDC_CONTEXT_MENU, systemRegistered || IsContextMenuRegistered(HKEY_CURRENT_USER));
     if (systemRegistered && !IsElevationActive()) GetDlgItem(IDC_CONTEXT_MENU).EnableWindow(false);
 
+    const int defaultIndex = m_combo.AddString(GetLocalizedMenuText(IDS_GENERIC_USE_WINDOWS_SETTING));
+    m_combo.SetItemData(defaultIndex, 0);
+    m_combo.SetCurSel(defaultIndex);
+
+    std::vector<std::pair<std::wstring, LANGID>> entries;
     for (const auto language : Localization::GetLanguageList())
+        entries.emplace_back(GetLocaleLanguage(language), language);
+    std::ranges::sort(entries, [](const auto& a, const auto& b)
     {
-        const int index = m_combo.AddString(GetLocaleLanguage(language));
+        return _wcsicmp(a.first.c_str(), b.first.c_str()) < 0;
+    });
+    for (const auto& [label, language] : entries)
+    {
+        const int index = m_combo.AddString(label);
         m_combo.SetItemData(index, language);
         if (language == COptions::LanguageId) m_combo.SetCurSel(index);
     }
-
 }
 
 std::optional<CSettingsPage::ValidationError> CPageGeneral::PrepareSettings()
