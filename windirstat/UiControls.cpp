@@ -334,6 +334,18 @@ void CListCtrl::SetColumnWidthKeepSnap(const int column, const int width, const 
     }
 }
 
+void CListCtrl::UpdateStretchSnap()
+{
+    if (m_stretchColumn < 0 || Handle() == nullptr) return;
+    const int count = GetHeader().GetItemCount();
+    const int clientWidth = GetClientRect().Width();
+    int totalWidth = 0;
+    for (int col = 0; col < count; ++col) totalWidth += GetColumnWidth(col);
+    m_pendingSnapColumn = -1;
+    m_snapped = (clientWidth > 0 && totalWidth == clientWidth);
+    if (m_snapped) m_lastFitClientWidth = clientWidth;
+}
+
 void CListCtrl::FitStretchColumn(const int clientWidthOverride)
 {
     if (!m_snapped || m_stretchColumn < 0 || m_fittingColumns || Handle() == nullptr) return;

@@ -9,8 +9,6 @@
 #include "FileDupeControl.h"
 #include "FileTreeControl.h"
 
-static constexpr int AutoResizeColumnPadding = 3;
-
 HICON CTreeListItem::GetIcon()
 {
     auto* viewState = GetViewState();

@@ -224,6 +224,7 @@ public:
     void FitStretchColumn(int clientWidthOverride = 0);
     void SetColumnWidthKeepSnap(int column, int width, bool refit = true);
     bool IsStretchSnapped() const { return m_stretchColumn >= 0 && m_snapped; }
+    int GetStretchColumn() const { return m_stretchColumn; }
     bool IsDragSelecting() const { return m_dragAnchor >= 0; }
     bool BeginDragSelect(int row, UINT nFlags, bool toggleMode = false);
     void EndDragSelect();
@@ -317,6 +318,7 @@ public:
 
 protected:
     void ExcludeFromSelection(int row);
+    void UpdateStretchSnap();
     MessageResult OnNotify(WPARAM wParam, LPARAM lParam) override;
     LRESULT OnWindowPosChanging(WPARAM wParam, LPARAM lParam);
     LRESULT OnWindowPosChanged(WPARAM wParam, LPARAM lParam);

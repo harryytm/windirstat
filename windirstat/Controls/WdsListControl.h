@@ -135,6 +135,8 @@ protected:
     virtual void OnItemContextMenu(CPoint /*point*/) {}
     void SavePersistentAttributes() const override;
     void ShowColumnContextMenu(CPoint point);
+    void AutoFitColumns(std::span<const int> columns, bool batchUpdate);
+    void AutoFitAllColumns();
     struct HoverToolTip
     {
         CRect rect;
@@ -191,6 +193,7 @@ protected:
     mutable CFont m_symbolFont;
     std::wstring m_typeAheadQuery;
     ULONGLONG m_typeAheadUntil = 0;
+    static constexpr int AutoResizeColumnPadding = 3;
     static constexpr UINT HoverToolTipId = 1;
     static constexpr int HoverToolTipWidth = 400;
     CToolTipCtrl m_toolTip;

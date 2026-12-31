@@ -960,6 +960,11 @@ void CWdsListControl::ShowColumnContextMenu(const CPoint point)
     CMenu menu = CMenu::CreatePopup();
     if (!menu) return;
 
+    constexpr UINT autoFitCommand = 1;
+    constexpr UINT columnCommandBase = 2;
+    menu.Append(MF_STRING | MF_ENABLED, autoFitCommand, Localization::Lookup(IDS_MENU_AUTOFIT_COLUMNS));
+    menu.Append(MF_SEPARATOR, 0, nullptr);
+
     for (const int column : std::views::iota(0, m_columnCount))
     {
         std::array<wchar_t, 256> text{};
@@ -976,15 +981,19 @@ void CWdsListControl::ShowColumnContextMenu(const CPoint point)
         const UINT flags = MF_STRING |
             (required ? MF_GRAYED : MF_ENABLED) |
             (IsColumnVisible(subitem) ? MF_CHECKED : MF_UNCHECKED);
-        menu.Append(flags, static_cast<UINT>(column + 1), text.data());
+        menu.Append(flags, columnCommandBase + static_cast<UINT>(column), text.data());
     }
 
     const UINT command = menu.ShowPopup(
         TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD,
         point, this);
-    if (command > 0 && command <= static_cast<UINT>(m_columnCount))
+    if (command == autoFitCommand)
     {
-        const int subitem = ColumnToSubItem(command - 1);
+        AutoFitAllColumns();
+    }
+    else if (command >= columnCommandBase && command < columnCommandBase + static_cast<UINT>(m_columnCount))
+    {
+        const int subitem = ColumnToSubItem(static_cast<int>(command - columnCommandBase));
         SetColumnVisible(subitem, !IsColumnVisible(subitem));
     }
 }
@@ -1043,29 +1052,96 @@ void CWdsListControl::OnHdnBeginTrack(NMHDR* pNMHDR, LRESULT* pResult)
     *pResult = column >= 0 && column < m_columnCount && !IsColumnVisible(ColumnToSubItem(column));
 }
 
+void CWdsListControl::AutoFitColumns(const std::span<const int> columns, const bool batchUpdate)
+{
+    if (columns.empty()) return;
+
+    CWaitCursor waitCursor;
+    const ScopedRedrawPause listPause(this);
+    const auto header = batchUpdate ? GetHeader() : CHeaderCtrl{};
+    const bool pauseHeader = header.Handle() != nullptr && header.IsWindowVisible();
+    if (pauseHeader) header.SetRedraw(false);
+
+    // Give the final column a neighbor so header autosizing measures text instead of filling the viewport.
+    std::vector<int> widths;
+    widths.reserve(columns.size());
+    const int temporaryColumn = InsertColumn(m_columnCount + 1, L"");
+    for (const int column : columns)
+    {
+        SetColumnWidthKeepSnap(column, LVSCW_AUTOSIZE_USEHEADER, false);
+        widths.push_back(GetColumnWidth(column));
+    }
+    DeleteColumn(temporaryColumn);
+
+    CClientDC dc(this);
+    const GdiObjectSelection selectFont(&dc, GetFont());
+    for (auto [column, width] : std::views::zip(columns, widths))
+    {
+        // Keep the header width as the minimum when measuring owner-drawn rows.
+        const int subitem = ColumnToSubItem(column);
+        for (const auto item : m_items) width = std::max(width, GetSubItemWidth(item, subitem, &dc));
+        width += AutoResizeColumnPadding;
+    }
+
+    if (batchUpdate && IsStretchSnapped())
+    {
+        int growth = 0;
+        for (const auto [column, width] : std::views::zip(columns, widths))
+        {
+            growth += std::max(0, width - GetColumnWidth(column));
+        }
+        if (growth > 0)
+        {
+            const int stretchCol = GetStretchColumn();
+            SetColumnWidthKeepSnap(stretchCol, std::max(0, GetColumnWidth(stretchCol) - growth), false);
+        }
+    }
+
+    for (const auto [column, width] : std::views::zip(columns, widths))
+    {
+        if (batchUpdate) SetColumnWidthKeepSnap(column, width, false);
+        else SetColumnWidth(column, width);
+    }
+    if (batchUpdate)
+    {
+        if (IsStretchSnapped()) FitStretchColumn();
+        else UpdateStretchSnap();
+    }
+
+    if (pauseHeader)
+    {
+        header.SetRedraw(true);
+        header.Invalidate(false);
+    }
+    ClearHoverToolTip();
+}
+
+void CWdsListControl::AutoFitAllColumns()
+{
+    const int skipColumn = IsStretchSnapped() ? GetStretchColumn() : -1;
+    std::vector<int> columns;
+    columns.reserve(static_cast<size_t>(m_columnCount));
+    for (const int column : std::views::iota(0, m_columnCount))
+    {
+        if (column == skipColumn) continue;
+        LVCOLUMN columnInfo{ .mask = LVCF_SUBITEM | LVCF_FMT };
+        if (GetColumn(column, &columnInfo) &&
+            IsColumnVisible(columnInfo.iSubItem) &&
+            (columnInfo.fmt & LVCFMT_FIXED_WIDTH) == 0)
+        {
+            columns.push_back(column);
+        }
+    }
+    AutoFitColumns(columns, true);
+}
+
 void CWdsListControl::OnHdnDividerdblclick(NMHDR* pNMHDR, LRESULT* pResult)
 {
     OnHdnBeginTrack(pNMHDR, pResult);
     if (*pResult) return;
 
     const int column = reinterpret_cast<LPNMHEADER>(pNMHDR)->iItem;
-    const int subitem = ColumnToSubItem(column);
-
-    // Give the final column a neighbor so header autosizing measures text instead of filling the viewport.
-    const ScopedRedrawPause lock(this);
-    const int temporaryColumn = InsertColumn(m_columnCount + 1, L"");
-    SetColumnWidth(column, LVSCW_AUTOSIZE_USEHEADER);
-    int width = GetColumnWidth(column);
-    DeleteColumn(temporaryColumn);
-
-    CClientDC dc(this);
-    GdiObjectSelection sofont(&dc, GetFont());
-
-    // Keep the header width as the minimum when measuring owner-drawn rows.
-    for (const auto item : m_items) width = std::max(width, GetSubItemWidth(item, subitem, &dc));
-
-    constexpr int padding = 3;
-    SetColumnWidth(column, width + padding);
+    AutoFitColumns(std::span(&column, 1), false);
     *pResult = false;
 }
 
