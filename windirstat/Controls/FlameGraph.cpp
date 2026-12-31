@@ -75,7 +75,7 @@ void CFlameGraph::LayoutBreadcrumbs(const int width)
     const auto visibleCount = std::min(m_breadcrumbs.size(), static_cast<std::size_t>(width));
     const auto visibleBreadcrumbs = std::span(m_breadcrumbs).last(visibleCount);
     const auto weight = [](const CItem* item) {
-        return std::clamp<std::size_t>(item->GetNameView(true).size() + 2, 4, 32);
+        return std::clamp<std::size_t>(item->GetName(true).size() + 2, 4, 32);
     };
     std::size_t totalWeight = 0;
     for (const auto* ancestor : visibleBreadcrumbs) totalWeight += weight(ancestor);
@@ -280,7 +280,7 @@ void CFlameGraph::RenderLabel(CDC* pdc, const CItem* item,
 {
     if (rc.Width() < m_minLabelWidth || rc.Height() < m_minLabelHeight) return;
 
-    const auto name = item->GetNameView(true);
+    const auto name = item->GetName(true);
     if (name.empty()) return;
 
     const ScopedTextColor textColor(pdc->Handle(),

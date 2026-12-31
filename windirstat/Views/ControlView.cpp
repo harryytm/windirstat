@@ -21,7 +21,7 @@ int CControlView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
 
 int CControlView::InsertCol(const std::wstring_view& colName, const int nFormat, const int nWidth, const int nSubItem)
 {
-    return GetControl().InsertColumn(CHAR_MAX, Localization::Lookup(colName), nFormat, ScaleForDpi(nWidth), nSubItem);
+    return GetControl().InsertLocalizedColumn(colName, nFormat, ScaleForDpi(nWidth), nSubItem);
 }
 
 void CControlView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item)
@@ -37,6 +37,9 @@ void CControlView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item
             return;
         case MODEL_CHANGE_SIZE_MODE:
             control.SortItems();
+            break;
+        case MODEL_CHANGE_LANGUAGE:
+            control.UpdateColumnHeaders();
             break;
         case MODEL_CHANGE_NONE:
             CWinDirStatPane::OnUpdate(sender, change, item);

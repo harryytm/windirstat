@@ -134,9 +134,9 @@ public:
     static std::span<const RouteEntry> Routes();
 
     void RequestRescan() { m_rescan = true; }
-    void SetRestartRequired(const int darkMode, const int language)
+    void SetRestartRequired(const int darkMode)
     {
-        m_restartRequest = darkMode != m_initialDarkMode || language != m_initialLanguage;
+        m_restartRequest = darkMode != m_initialDarkMode;
     }
 
 private:
@@ -165,7 +165,6 @@ private:
     const int m_initialPage;
     int m_currentPage = -1;
     const int m_initialDarkMode = COptions::DarkMode;
-    const int m_initialLanguage = COptions::LanguageId;
     bool m_applying = false;
     bool m_rescan = false;
     bool m_restartApplication = false;

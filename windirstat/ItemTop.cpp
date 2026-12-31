@@ -13,8 +13,7 @@ static constexpr std::array columns{ COL_NAME, COL_SIZE_PHYSICAL, COL_SIZE_LOGIC
 std::wstring CItemTop::GetText(const int subitem) const
 {
     // Root node
-    static std::wstring tops = Localization::Lookup(IDS_LARGEST_FILES);
-    if (GetParent() == nullptr) return subitem == COL_ITEMTOP_NAME ? tops : std::wstring{};
+    if (GetParent() == nullptr) return subitem == COL_ITEMTOP_NAME ? Localization::Lookup(IDS_LARGEST_FILES) : std::wstring{};
 
     return GetLinkedText(subitem, columns);
 }

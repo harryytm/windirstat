@@ -91,6 +91,7 @@ private:
     double GetScaleForSelection(int sel) const;
     double GetActiveUnitScale() const;
     void UpdateCostLabels() const;
+    void UpdateLocalization();
     void ScrollContent(int bar, UINT code, int lines = 1);
 
     std::vector<TierInfo> m_tiers;

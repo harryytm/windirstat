@@ -467,6 +467,7 @@ public:
     int AddTab(CWnd* window, std::wstring_view label, bool visible = true);
     void SelectTab(int index, bool notify = true);
     void SetTabVisible(int index, bool show);
+    void UpdateLocalization();
 
     void OnAppearanceChanged() override { if (IsWindow(m_hWnd)) Invalidate(false); }
     int GetTabCount() const { return static_cast<int>(m_tabs.size()); }
@@ -494,7 +495,7 @@ protected:
     void OnPaint();
 
 private:
-    struct TabInfo { CWnd* window; std::wstring label; CRect paintedRect; };
+    struct TabInfo { CWnd* window; std::wstring_view key; std::wstring label; CRect paintedRect; };
 
     static bool IsPlainTabTraversal(const MSG& msg);
     static bool IsDarkColor(COLORREF color);

@@ -772,15 +772,34 @@ void CItem::SetName(const std::wstring_view name)
     m_nameLen = nameLen;
 }
 
-std::wstring CItem::GetName(const bool stripDrivePrefix) const noexcept
+static constexpr ITEMTYPE SyntheticNameTypes =
+    IT_FILES_NODE | IT_FREESPACE | IT_UNKNOWN | IT_HLINKS;
+
+std::wstring CItem::GetName(const bool stripDrivePrefix) const
 {
-    if (IsTypeOrFlag(ITF_REMOTE) && !IsScanRoot()) return StorageSource::DisplayName(GetNameView());
+    if (IsTypeOrFlag(IT_HLINKS_SET)) [[unlikely]]
+        return std::format(L"{} \u2261 0x{:02X}", Localization::Lookup(IDS_COL_INDEX), GetIndex());
+    if (IsTypeOrFlag(IT_HLINKS_IDX)) [[unlikely]]
+        return std::format(L"{} 0x{:016X}", Localization::Lookup(IDS_COL_INDEX), GetIndex());
+    if (IsTypeOrFlag(ITF_REMOTE) && !IsScanRoot() && !IsTypeOrFlag(SyntheticNameTypes))
+        return StorageSource::DisplayName(GetNameView());
     return std::wstring(GetNameView(stripDrivePrefix));
 }
 
 std::wstring_view CItem::GetNameView(const bool stripDrivePrefix) const noexcept
 {
     if (IsTypeOrFlag(IT_HLINKS_FILE)) return GetLinkedItem()->GetNameView(stripDrivePrefix);
+    if (IsTypeOrFlag(SyntheticNameTypes)) [[unlikely]]
+    {
+        switch (GetRawType() & IT_MASK)
+        {
+        case IT_FILES_NODE: return Localization::Lookup(IDS_FILES_ITEM);
+        case IT_FREESPACE:  return Localization::Lookup(IDS_FREESPACE_ITEM);
+        case IT_UNKNOWN:    return Localization::Lookup(GetParent() && GetParent()->IsWslRoot() ? IDS_WSL_UNUSED_ITEM : IDS_UNKNOWN_ITEM);
+        case IT_HLINKS:     return Localization::Lookup(IDS_HARDLINKS_ITEM);
+        default: break;
+        }
+    }
     const std::wstring_view name(GetNameBuffer(), m_nameLen);
 
     // Drive names store the two-character drive identifier and a pipe before the display label.
@@ -915,7 +934,7 @@ int CItem::ComparePath(const CItem* other) const
     }
 
     // Most path components can use the same comparison as sibling rows.
-    if (((left->m_type | right->m_type) & (IT_DRIVE | IT_HLINKS_FILE | ITF_REMOTE)) == IT_NONE)
+    if (((left->m_type | right->m_type) & (IT_DRIVE | IT_HLINKS_FILE | ITF_REMOTE | SyntheticNameTypes)) == IT_NONE)
     {
         if (const int order = left->CompareLocalName(right)) return order;
         return usignum(left->m_nameLen, right->m_nameLen);
@@ -1103,7 +1122,7 @@ std::wstring CItem::GetPathWithoutSlash() const
     // Collect the components and their final lengths in one walk up the tree.
     struct Part
     {
-        const CItem* item;
+        const wchar_t* data;
         size_t length;
         bool slash;
     };
@@ -1114,7 +1133,25 @@ std::wstring CItem::GetPathWithoutSlash() const
     {
         if (p->IsTypeOrFlag(IT_MYCOMPUTER)) continue;
         const bool drive = p->IsTypeOrFlag(IT_DRIVE);
-        const auto& part = parts.emplace_back(p, drive ? 2u : p->m_nameLen, drive || p->IsTypeOrFlag(IT_DIRECTORY));
+        const wchar_t* data = nullptr;
+        size_t partLength = 0;
+        if (drive)
+        {
+            data = p->GetNameBuffer();
+            partLength = 2u;
+        }
+        else if (p->IsTypeOrFlag(SyntheticNameTypes)) [[unlikely]]
+        {
+            const auto view = p->GetNameView();
+            data = view.data();
+            partLength = view.size();
+        }
+        else
+        {
+            data = p->GetNameBuffer();
+            partLength = p->m_nameLen;
+        }
+        const auto& part = parts.emplace_back(data, partLength, drive || p->IsTypeOrFlag(IT_DIRECTORY));
         length += part.length + part.slash;
 
         // A WSL root names its full \\wsl.localhost path, even inside a drive scan.
@@ -1127,7 +1164,7 @@ std::wstring CItem::GetPathWithoutSlash() const
     {
         for (const auto& part : parts | std::views::reverse)
         {
-            out = std::copy_n(part.item->GetNameBuffer(), part.length, out);
+            out = std::copy_n(part.data, part.length, out);
             if (part.slash) *out++ = wds::chrBackslash;
         }
         return size;

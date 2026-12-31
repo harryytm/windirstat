@@ -82,6 +82,11 @@ void CExtensionView::OnUpdate(CWnd* /*sender*/, const MODEL_CHANGE change, CItem
     case MODEL_CHANGE_LIST_STYLE:
         m_extensionListControl.ApplyListOptions();
         break;
+
+    case MODEL_CHANGE_LANGUAGE:
+        m_extensionListControl.UpdateColumnHeaders();
+        m_extensionListControl.Invalidate();
+        break;
     default:
         break;
     }

@@ -376,6 +376,7 @@ public:
     static void SetColumnVisible(std::vector<int>& visibility, int subitem, bool visible);
     static void LoadAppSettings();
     static void RescaleFontDependentState(int oldPercent, int newPercent);
+    static void RefreshVirginCleanupTitles();
     static void SetUserDefinedCleanups(const std::vector<USERDEFINEDCLEANUP>& cleanups);
     static void SetTreeMapOptions(const CTreeMap::Options& options, bool notify = true);
     static void SaveCustomTreeMapPreset(const CTreeMap::Options& options);

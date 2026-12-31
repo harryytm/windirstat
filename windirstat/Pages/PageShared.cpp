@@ -137,16 +137,27 @@ CSettingsSheet::CSettingsSheet(const int initialPage, const bool refreshOnFilter
 
 bool CSettingsSheet::ShowSettings(const int initialPage, const bool refreshOnFilteringChange)
 {
-    CSettingsSheet sheet(initialPage, refreshOnFilteringChange);
+    int page = initialPage;
+    INT_PTR result = IDCANCEL;
+    bool restart = false;
     alignas(DWORD) static constexpr struct
     {
         DLGTEMPLATE dialog;
         WORD menu, windowClass, title;
     } layout{{ WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | DS_MODALFRAME | DS_CENTER,
         WS_EX_CONTROLPARENT, 0, 0, 0, 400, 300 }, 0, 0, 0};
-    if (sheet.ShowModalTemplate(&layout.dialog) != -1 && sheet.m_currentPage >= 0)
-        COptions::ConfigPage = sheet.m_currentPage;
-    return sheet.m_restartApplication;
+    do
+    {
+        CSettingsSheet sheet(page, refreshOnFilteringChange);
+        result = sheet.ShowModalTemplate(&layout.dialog);
+        if (result != -1 && sheet.m_currentPage >= 0)
+        {
+            page = sheet.m_currentPage;
+            COptions::ConfigPage = page;
+        }
+        restart = sheet.m_restartApplication;
+    } while (result == IDRETRY);
+    return restart;
 }
 
 bool CSettingsSheet::PreprocessMessage(MSG* pMsg)
@@ -260,10 +271,19 @@ void CSettingsSheet::ApplyPages(const UINT command)
     }
 
     // Commit all settings before running effects that depend on several pages.
+    const int previousLanguage = COptions::LanguageId;
     for (const auto& page : m_pages) if (page.dialog) page.dialog->BeforeApply();
     for (const auto& page : m_pages) if (page.dialog) page.dialog->CommitApply();
     GetDlgItem(ID_APPLY_NOW).EnableWindow(false);
     for (const auto& page : m_pages) if (page.dialog) page.dialog->AfterApply();
+
+    // Reload UI strings in place when only the language changed.
+    const bool languageChanged = COptions::LanguageId != previousLanguage;
+    if (languageChanged && !restart)
+    {
+        Localization::LoadResource(static_cast<LANGID>(COptions::LanguageId));
+        CMainFrame::Get()->ReloadLanguage();
+    }
 
     // Apply all scan settings together, including freshly compiled filters.
     m_restartApplication = restart;
@@ -271,6 +291,7 @@ void CSettingsSheet::ApplyPages(const UINT command)
     if (std::exchange(m_rescan, false) && !restart && model->HasRootItem())
         model->StartScan(model->GetScanPathSpec());
     if (restart || command == IDOK) CloseModal(IDOK);
+    else if (languageChanged) CloseModal(IDRETRY);
 }
 
 bool CSettingsSheet::OnEraseBkgnd(CDC* pDC) const

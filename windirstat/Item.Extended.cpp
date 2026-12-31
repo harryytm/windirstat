@@ -185,11 +185,13 @@ std::wstring CItem::GetText(const int subitem) const
     }
 
     case COL_NAME:
+    {
         if (IsTypeOrFlag(ITF_SCANERROR))
             return GetName(true) + L" (" + Localization::Lookup(IDS_SCAN_INCOMPLETE) + L")";
         if (IsTypeOrFlag(ITF_REMOTE) && GetNameView().empty())
             return Localization::Lookup(IsTypeOrFlag(IT_FILE) ? IDS_S3_FOLDER_OBJECT : IDS_S3_EMPTY_PREFIX);
         return IsTypeOrFlag(IT_HLINKS_FILE) ? GetLinkedItem()->GetPath() : GetName(true);
+    }
 
     case COL_OWNER:
         if (IsTypeOrFlag(IT_FILE, IT_DIRECTORY))
@@ -300,6 +302,8 @@ int CItem::CompareSibling(const CTreeListItem* tlib, const int subitem) const
         }
         if (IsTypeOrFlag(ITF_REMOTE) && other->IsTypeOrFlag(ITF_REMOTE))
             return signum(GetNameView().compare(other->GetNameView()));
+        if (IsTypeOrFlag(IT_UNKNOWN))
+            return signum(_wcsicmp(GetNameView().data(), other->GetNameView().data()));
 
         return CompareLocalName(other);
     }
@@ -820,6 +824,7 @@ void CItem::CreateHardlinksItem()
     {
         const auto indexSet = CItem::Create(IT_HLINKS_SET,
             std::format(L"{} ≡ 0x{:02X}", Localization::Lookup(IDS_COL_INDEX), i));
+        indexSet->SetIndex(i);
         indexSet->SetDone();
         hardlinks->AddChild(indexSet);
     }

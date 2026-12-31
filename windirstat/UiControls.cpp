@@ -423,9 +423,20 @@ bool CTabControl::Create(const RECT& rect, CWnd* parent, const UINT id, const St
 int CTabControl::AddTab(CWnd* window, const std::wstring_view label, const bool visible)
 {
     const int index = GetTabCount();
-    m_tabs.push_back({ window, Localization::TabLabel(label) });
+    m_tabs.push_back({ window, label, Localization::TabLabel(label) });
     if (visible) SetTabVisible(index, true);
     return index;
+}
+
+void CTabControl::UpdateLocalization()
+{
+    for (auto& tab : m_tabs) tab.label = Localization::TabLabel(tab.key);
+    for (const auto [native, logical] : std::views::enumerate(m_visibleToLogical))
+    {
+        TCITEMW item{ .mask = TCIF_TEXT, .pszText = m_tabs[logical].label.data() };
+        SendNativeMessage(TCM_SETITEMW, static_cast<WPARAM>(native), &item);
+    }
+    if (IsWindow(m_hWnd)) Invalidate(false);
 }
 
 bool CTabControl::PreprocessMessage(MSG* pMsg)

@@ -380,6 +380,7 @@ void CGraphView::OnUpdate(CWnd* sender, const MODEL_CHANGE change, CItem* item)
 
     case MODEL_CHANGE_TREEMAP_STYLE:
     case MODEL_CHANGE_ZOOM:
+    case MODEL_CHANGE_LANGUAGE:
     case MODEL_CHANGE_NONE:
     case MODEL_CHANGE_SIZE_MODE:
         OnVisualizationChanged(change, item);

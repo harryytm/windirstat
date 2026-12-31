@@ -170,6 +170,11 @@ void COptions::PostProcessPersistedSettings()
     TreeMapOptions.SetLightSourceYPercent(TreeMapLightSourceY);
     SaveCustomTreeMapPreset(TreeMapOptions);
 
+    RefreshVirginCleanupTitles();
+}
+
+void COptions::RefreshVirginCleanupTitles()
+{
     // Keep custom titles intact when the display language changes.
     for (auto&& [i, cleanup] : std::views::enumerate(UserDefinedCleanups))
         if (cleanup.Title.Obj().empty() || cleanup.VirginTitle)

@@ -464,9 +464,7 @@ DWORD ParseAttributes(const std::wstring_view& attributes) noexcept
 // Size specifiers
 const std::array<std::wstring, 5>& GetSizeUnitLabels() noexcept
 {
-    static const std::array labels{ Localization::Lookup(IDS_SPEC_BYTES), Localization::Lookup(IDS_SPEC_KiB),
-        Localization::Lookup(IDS_SPEC_MiB), Localization::Lookup(IDS_SPEC_GiB), Localization::Lookup(IDS_SPEC_TiB) };
-    return labels;
+    return Localization::GetSizeUnits();
 }
 
 // System information

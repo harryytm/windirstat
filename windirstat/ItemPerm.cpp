@@ -118,14 +118,12 @@ static const std::wstring& PermissionLabel(const std::vector<std::wstring>& name
 
 const std::wstring& CItemPerm::GetRightsLevelName(const PERMSLEVEL level)
 {
-    static const auto names = SplitString(Localization::Lookup(IDS_PERMS_LEVELS), L',');
-    return PermissionLabel(names, std::to_underlying(level));
+    return PermissionLabel(Localization::LookupSplit<IDS_PERMS_LEVELS, L','>(), std::to_underlying(level));
 }
 
 const std::wstring& CItemPerm::GetAccessTypeName(const bool deny)
 {
-    static const auto names = SplitString(Localization::Lookup(IDS_PERMS_TYPES), L',');
-    return PermissionLabel(names, deny);
+    return PermissionLabel(Localization::LookupSplit<IDS_PERMS_TYPES, L','>(), deny);
 }
 
 PERMSAPPLIES CItemPerm::ComputeApplies(const BYTE aceFlags, const bool isContainer)
@@ -146,15 +144,20 @@ const std::wstring& CItemPerm::GetAppliesText() const
 {
     // Files have a dedicated label because only folders have child scopes.
     if (!m_isContainer) return Localization::Lookup(IDS_PERMS_APPLIES_FILE);
-    static const auto names = SplitString(Localization::Lookup(IDS_PERMS_APPLIES), L'|');
-    return PermissionLabel(names, std::to_underlying(m_applies));
+    return PermissionLabel(Localization::LookupSplit<IDS_PERMS_APPLIES, L'|'>(), std::to_underlying(m_applies));
 }
 
 const std::wstring& CItemPerm::GetInheritedName(const bool disabled)
 {
     // Reuse the shared yes/no strings, but strip button mnemonics before showing them in the grid/export.
-    static const std::wstring yes = GetLocalizedMenuText(IDS_GENERIC_YES);
-    static const std::wstring no  = GetLocalizedMenuText(IDS_GENERIC_NO);
+    thread_local uint32_t cachedGen = 0;
+    thread_local std::wstring yes, no;
+    if (const uint32_t gen = Localization::GetGeneration(); cachedGen != gen)
+    {
+        yes = GetLocalizedMenuText(IDS_GENERIC_YES);
+        no = GetLocalizedMenuText(IDS_GENERIC_NO);
+        cachedGen = gen;
+    }
     return disabled ? no : yes;
 }
 

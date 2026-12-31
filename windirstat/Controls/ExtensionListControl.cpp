@@ -21,8 +21,6 @@ CExtensionListControl::CListItem::CListItem(CExtensionListControl* list, std::ws
     , m_color(r.color)
     , m_aggregate(aggregate)
 {
-    // The aggregate row has no shell type, so give it a fixed description
-    if (aggregate) m_description = Localization::Lookup(IDS_EXTENSION_GROUPED);
 }
 
 bool CExtensionListControl::CListItem::DrawSubItem(const int subitem, CDC* pdc, CRect rc, const UINT state, int* width, int* focusLeft)
@@ -92,7 +90,9 @@ HICON CExtensionListControl::CListItem::GetIcon()
 const std::wstring& CExtensionListControl::CListItem::GetDescription() const
 {
     static const std::wstring empty;
-    return (m_aggregate || m_icon != nullptr) ? m_description : empty;
+    if (m_aggregate) return Localization::Lookup(IDS_EXTENSION_GROUPED);
+    if (m_extension.empty()) return Localization::Lookup(IDS_EXTENSION_MISSING);
+    return m_icon != nullptr ? m_description : empty;
 }
 
 std::wstring CExtensionListControl::CListItem::GetBytesPercent() const
@@ -149,12 +149,12 @@ bool CExtensionListControl::GetAscendingDefault(const int subitem)
 void CExtensionListControl::Initialize()
 {
     // Columns should be in the order of definition in order for sort to work
-    InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_EXTENSION), LVCFMT_LEFT, ScaleForDpi(60), COL_EXT_EXTENSION);
-    InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_COLOR), LVCFMT_LEFT, ScaleForDpi(40), COL_EXT_COLOR);
-    InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_DESCRIPTION), LVCFMT_LEFT, ScaleForDpi(170), COL_EXT_DESCRIPTION);
-    InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_BYTES), LVCFMT_RIGHT, ScaleForDpi(65), COL_EXT_BYTES);
-    InsertColumn(CHAR_MAX, (L"% " + Localization::Lookup(IDS_COL_BYTES)), LVCFMT_RIGHT, ScaleForDpi(50), COL_EXT_BYTESPERCENT);
-    InsertColumn(CHAR_MAX, Localization::Lookup(IDS_COL_FILES), LVCFMT_RIGHT, ScaleForDpi(50), COL_EXT_FILES);
+    InsertLocalizedColumn(IDS_COL_EXTENSION, LVCFMT_LEFT, ScaleForDpi(60), COL_EXT_EXTENSION);
+    InsertLocalizedColumn(IDS_COL_COLOR, LVCFMT_LEFT, ScaleForDpi(40), COL_EXT_COLOR);
+    InsertLocalizedColumn(IDS_COL_DESCRIPTION, LVCFMT_LEFT, ScaleForDpi(170), COL_EXT_DESCRIPTION);
+    InsertLocalizedColumn(IDS_COL_BYTES, LVCFMT_RIGHT, ScaleForDpi(65), COL_EXT_BYTES);
+    InsertLocalizedColumn(IDS_COL_BYTES, LVCFMT_RIGHT, ScaleForDpi(50), COL_EXT_BYTESPERCENT, L"% ");
+    InsertLocalizedColumn(IDS_COL_FILES, LVCFMT_RIGHT, ScaleForDpi(50), COL_EXT_FILES);
 
     SetSorting(COL_EXT_BYTES, GetAscendingDefault(COL_EXT_BYTES));
 

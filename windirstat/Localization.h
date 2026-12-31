@@ -15,28 +15,55 @@ struct string_hash {
 
 class Localization final
 {
+public:
+    using StringMap = std::unordered_map<std::wstring, std::wstring, string_hash, std::equal_to<>>;
+    struct Bundle
+    {
+        StringMap strings;
+        std::array<std::wstring, 5> sizeUnits;
+    };
+
+private:
     static bool m_rightToLeft;
+    static std::atomic<const Bundle*> m_active;
+    static std::atomic<uint32_t> m_generation;
+    static const Bundle& Active() noexcept;
+    static const std::wstring& LookupIn(const StringMap& map, std::wstring_view name);
     static const std::wstring& GetResourceData();
-    static bool CrackStrings(std::wstring_view data);
+    static bool CrackStrings(StringMap& map, std::wstring_view data);
+    static bool LoadFile(StringMap& map, const std::wstring& file);
+    static void Publish(std::unique_ptr<Bundle> bundle);
     static void UpdateWindowText(WindowRef wnd);
     static std::wstring FormatImpl(std::wstring_view format, std::wformat_args args);
-
-    static std::unordered_map<std::wstring, std::wstring, string_hash, std::equal_to<>> m_map;
 
     static const std::wstring* FindLabel(const std::wstring_view name)
     {
         if (!name.starts_with(L"ID")) return nullptr;
-        const auto it = m_map.find(name);
-        assert(it != m_map.end());
-        return it == m_map.end() ? nullptr : &it->second;
+        const auto& map = Active().strings;
+        const auto it = map.find(name);
+        assert(it != map.end());
+        return it == map.end() ? nullptr : &it->second;
     }
 
 public:
     static const std::wstring& Lookup(const std::wstring_view name)
     {
-        static const std::wstring empty;
-        const auto it = m_map.find(name);
-        return it != m_map.end() ? it->second : empty;
+        return LookupIn(Active().strings, name);
+    }
+
+    static const std::array<std::wstring, 5>& GetSizeUnits() noexcept { return Active().sizeUnits; }
+
+    template<const std::wstring_view& Id, wchar_t Sep>
+    static const std::vector<std::wstring>& LookupSplit()
+    {
+        thread_local uint32_t cachedGen = 0;
+        thread_local std::vector<std::wstring> parts;
+        if (const uint32_t gen = GetGeneration(); cachedGen != gen)
+        {
+            parts = SplitString(Lookup(Id), Sep);
+            cachedGen = gen;
+        }
+        return parts;
     }
 
     static std::wstring LookupNeutral(const UINT res)
@@ -51,10 +78,10 @@ public:
     }
 
     static bool IsRightToLeft() noexcept { return m_rightToLeft; }
+    static uint32_t GetGeneration() noexcept { return m_generation.load(std::memory_order_acquire); }
     static void UpdateMenu(MenuRef menu);
     static std::wstring TabLabel(std::wstring_view name);
     static void UpdateDialogs(const WindowRef& wnd);
-    static bool LoadFile(const std::wstring& file);
     static bool LoadResource(LANGID language);
     static std::wstring ConvertToWideString(std::string_view text);
     static std::set<LANGID> GetLanguageList();

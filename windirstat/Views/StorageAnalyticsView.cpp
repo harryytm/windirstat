@@ -78,10 +78,7 @@ int CStorageAnalyticsView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
     ModifyStyle(0, WS_HSCROLL | WS_VSCROLL, SWP_FRAMECHANGED);
     const CRect rect(0, 0, 0, 0);
 
-    const auto timeSuffixes = SplitString(Localization::Lookup(IDS_GENERIC_TIME_SUFFIXES), L',');
-    if (timeSuffixes.size() > 1) m_monthSuffix = timeSuffixes[1];
-
-    m_lblTitle.Create(Localization::Lookup(IDS_ANALYTICS_CONFIG).c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
+    m_lblTitle.Create(L"", WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
 
     // Dynamic Tier Parsing from comma-separated list
     const std::vector<std::wstring> tierNames = SplitString(Localization::Lookup(IDS_TIERS), L',');
@@ -114,9 +111,7 @@ int CStorageAnalyticsView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
         if (i > 0)
         {
             tier.lblThreshold = std::make_unique<CStatic>();
-            const std::wstring lblText = std::format(L"{} ({}):",
-                Localization::Format(IDS_ANALYTICS_THRESHOLD, tier.name), Localization::Lookup(IDS_GENERIC_DAYS));
-            tier.lblThreshold->Create(lblText.c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
+            tier.lblThreshold->Create(L"", WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
 
             tier.editThreshold = std::make_unique<CCenteredEdit>();
             tier.editThreshold->Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL, rect, this, 2000 + static_cast<int>(i) * 2);
@@ -132,18 +127,12 @@ int CStorageAnalyticsView::OnCreate(const LPCREATESTRUCT lpCreateStruct)
         m_tiers.push_back(std::move(tier));
     }
 
-    m_lblUnit.Create(Localization::Lookup(IDS_ANALYTICS_UNIT).c_str(), WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
+    m_lblUnit.Create(L"", WS_CHILD | WS_VISIBLE | SS_LEFT, rect, this);
     m_comboUnit.Create(WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST, rect, this, UnitId);
 
-    m_btnRecalculate.Create(Localization::Lookup(IDS_RECALCULATE).c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rect, this, RecalculateId);
+    m_btnRecalculate.Create(L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, rect, this, RecalculateId);
 
-    m_comboUnit.AddString(Localization::Lookup(IDS_SPEC_TiB));
-    m_comboUnit.AddString(Localization::Lookup(IDS_SPEC_GiB));
-    m_comboUnit.AddString(Localization::Lookup(IDS_SPEC_MiB));
-    m_comboUnit.AddString(Localization::Lookup(IDS_SPEC_KiB));
-    m_comboUnit.SetCurSel(1);
-
-    UpdateCostLabels();
+    UpdateLocalization();
 
     OnFontSizeChanged(0, 0);
 
@@ -426,6 +415,7 @@ void CStorageAnalyticsView::OnEditChangeRange(UINT)
 
 void CStorageAnalyticsView::OnUpdate(CWnd* /*sender*/, const MODEL_CHANGE change, CItem* /*item*/)
 {
+    if (change == MODEL_CHANGE_LANGUAGE) return UpdateLocalization();
     if (change == MODEL_CHANGE_NEW_ROOT || change == MODEL_CHANGE_NONE)
     {
         const auto* model = CWinDirStatModel::Get();
@@ -511,6 +501,35 @@ double CStorageAnalyticsView::GetActiveUnitScale() const
     int sel = m_comboUnit.GetCurSel();
     if (sel == CB_ERR) sel = 1;
     return GetScaleForSelection(sel);
+}
+
+void CStorageAnalyticsView::UpdateLocalization()
+{
+    const auto timeSuffixes = SplitString(Localization::Lookup(IDS_GENERIC_TIME_SUFFIXES), L',');
+    if (timeSuffixes.size() > 1) m_monthSuffix = timeSuffixes[1];
+
+    m_lblTitle.SetText(Localization::Lookup(IDS_ANALYTICS_CONFIG));
+    m_lblUnit.SetText(Localization::Lookup(IDS_ANALYTICS_UNIT));
+    m_btnRecalculate.SetText(Localization::Lookup(IDS_RECALCULATE));
+
+    const auto tierNames = SplitString(Localization::Lookup(IDS_TIERS), L',');
+    const std::wstring& days = Localization::Lookup(IDS_GENERIC_DAYS);
+    for (auto&& [i, tier] : std::views::enumerate(m_tiers))
+    {
+        if (std::cmp_less(i, tierNames.size())) tier.name = tierNames[i];
+        if (tier.lblThreshold)
+            tier.lblThreshold->SetText(std::format(L"{} ({}):",
+                Localization::Format(IDS_ANALYTICS_THRESHOLD, tier.name), days));
+    }
+
+    const int selected = m_comboUnit.GetCurSel();
+    m_comboUnit.SendNativeMessage(CB_RESETCONTENT);
+    for (const auto unitId : { IDS_SPEC_TiB, IDS_SPEC_GiB, IDS_SPEC_MiB, IDS_SPEC_KiB })
+        m_comboUnit.AddString(Localization::Lookup(unitId));
+    m_comboUnit.SetCurSel(selected == CB_ERR ? 1 : selected);
+
+    UpdateCostLabels();
+    Invalidate();
 }
 
 void CStorageAnalyticsView::UpdateCostLabels() const

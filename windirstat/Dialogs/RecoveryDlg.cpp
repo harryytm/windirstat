@@ -379,7 +379,7 @@ std::wstring RecoveryDlg::CellText(const size_t index, const int column) const
     case 3: return FormatFileTime(record.modified);
     case 4:
     {
-        static const auto levels = SplitString(Localization::Lookup(IDS_RECOVERY_CONFIDENCE), L'|');
+        const auto& levels = Localization::LookupSplit<IDS_RECOVERY_CONFIDENCE, L'|'>();
         const auto level = static_cast<size_t>(record.confidence);
         return level < levels.size() ? levels[level] : std::wstring{};
     }
