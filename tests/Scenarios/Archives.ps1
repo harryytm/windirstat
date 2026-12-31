@@ -453,6 +453,17 @@ function Test-ArchiveFolderToggleAndFormats {
     Assert-True ($rowsOn.Name -contains (Join-Path $zipPath 'sub\stored.bin')) 'ZIP inner file uses backslash path'
     Assert-True ($rowsOn.Name -contains (Join-Path $zipPath 'd2.zip\d3.zip\d4.zip\d5.zip\d6.zip')) 'Depth 4 boundary stops recursion and keeps d6.zip as a leaf'
     Assert-True (-not ($rowsOn.Name -contains (Join-Path $zipPath 'd2.zip\d3.zip\d4.zip\d5.zip\d6.zip\deep\leaf.txt'))) 'Depth 5 entry is not expanded'
+
+    # ArchiveMaxNestDepth = 0 disables nested archive expansion
+    $runnerDepth0 = New-TestRunner @{ Options = @{ ScanArchives = 1; ArchiveMaxNestDepth = 0 } }
+    $rowsDepth0 = Invoke-ScanReport $runnerDepth0 @($zipPath) 'archives-depth-0'
+    Assert-True ($rowsDepth0.Name -contains (Join-Path $zipPath 'd2.zip')) 'With ArchiveMaxNestDepth=0, d2.zip stays a leaf'
+    Assert-True (-not ($rowsDepth0.Name -contains (Join-Path $zipPath 'd2.zip\d3.zip'))) 'With ArchiveMaxNestDepth=0, depth 1 entry is not expanded'
+
+    # ArchiveMaxNestDepth = 5 expands through the 5th nested layer
+    $runnerDepth5 = New-TestRunner @{ Options = @{ ScanArchives = 1; ArchiveMaxNestDepth = 5 } }
+    $rowsDepth5 = Invoke-ScanReport $runnerDepth5 @($zipPath) 'archives-depth-5'
+    Assert-True ($rowsDepth5.Name -contains (Join-Path $zipPath 'd2.zip\d3.zip\d4.zip\d5.zip\d6.zip\deep\leaf.txt')) 'With ArchiveMaxNestDepth=5, depth 5 entry is expanded'
     Assert-True ($rowsOn.Name -contains (Join-Path $tarPath ($longName -replace '/', '\'))) 'TAR GNU longname >100 chars is parsed'
     Assert-True ($rowsOn.Name -contains (Join-Path $tgzPath 'pkg\one.txt')) 'TGZ streaming inflate extracts TAR entries'
     Assert-True ($rowsOn.Name -contains (Join-Path $gzPath 'single.dat')) 'Standalone GZ derives inner filename'

@@ -11,7 +11,6 @@
 
 namespace
 {
-    constexpr int MaxNestDepth = 4;
     constexpr size_t MaxArchiveEntries = 1'000'000;
     constexpr ULONGLONG MaxNestedInflateBytes = 64ull * wds::Mi;
     constexpr ULONGLONG MaxGzipInflateBytes = 64ull * wds::Gi;
@@ -368,13 +367,14 @@ namespace
         size_t& totalEntries;
         ULONGLONG& nestedInflateBytesUsed;
         int depth = 0;
+        int maxNestDepth = 0;
         std::wstring_view prefix;
 
         void CheckPauseOrCancel() const
         {
             if (queue != nullptr && queue->IsPauseOrCancelRequested()) queue->WaitIfSuspended();
         }
-        bool CanRecurse() const noexcept { return depth < MaxNestDepth; }
+        bool CanRecurse() const noexcept { return depth < maxNestDepth; }
         ULONGLONG RemainingNestedBudget() const noexcept
         {
             return nestedInflateBytesUsed < MaxNestedInflateBytes
@@ -467,7 +467,8 @@ namespace
     {
         std::vector<Entry> sub;
         const size_t savedTotal = ctx.totalEntries;
-        ParseContext childCtx{ sub, ctx.queue, ctx.totalEntries, ctx.nestedInflateBytesUsed, ctx.depth + 1, nestedPrefix };
+        ParseContext childCtx{ sub, ctx.queue, ctx.totalEntries, ctx.nestedInflateBytesUsed,
+            ctx.depth + 1, ctx.maxNestDepth, nestedPrefix };
         bool subSolid = false;
         if (!ParseArchiveAny(nestedReader, nestedName, childCtx, subSolid) || sub.empty())
         {
@@ -1480,7 +1481,10 @@ bool FinderArchive::FindFile(const CItem* item)
 
     size_t totalEntries = 0;
     ULONGLONG nestedInflateBytesUsed = 0;
-    ParseContext ctx{ m_entries, m_queue, totalEntries, nestedInflateBytesUsed, 0, {} };
+    const int maxNestDepth = std::clamp(
+        COptions::ArchiveMaxNestDepth.Obj(),
+        COptions::ArchiveMaxNestDepth.Min(), COptions::ArchiveMaxNestDepth.Max());
+    ParseContext ctx{ m_entries, m_queue, totalEntries, nestedInflateBytesUsed, 0, maxNestDepth, {} };
     bool isSolidStream = false;
     if (!ParseArchiveAny(reader, item->GetNameView(), ctx, isSolidStream))
     {
