@@ -6,6 +6,7 @@
 
 #include "pch.h"
 #include "CsvLoader.h"
+#include "InflateStream.h"
 #include "FinderMtp.h"
 #include "FinderWsl.h"
 #include "StorageSource.h"
@@ -94,13 +95,68 @@ static void DecodeReportText(const std::string_view text, std::wstring& value)
     });
 }
 
-// Split blocks on LF, retaining partial lines and a final record without a newline.
+// Split blocks on LF, transparently decompressing RFC 1952 GZIP streams when detected.
 struct ReportReader
 {
     std::ifstream& input;
     std::unique_ptr<char[]> buffer = std::make_unique_for_overwrite<char[]>(wds::Mi);
     std::string_view remaining;
     size_t bytesRead = 0;
+
+    std::unique_ptr<uint8_t[]> gzipInBuf;
+    size_t gzipInPos = 0;
+    size_t gzipInLen = 0;
+    uint64_t gzipConsumed = 0;
+    uint64_t gzipMemberPulled = 0;
+    std::unique_ptr<InflateStream> inflate;
+    bool isGzip = false;
+    bool bomChecked = false;
+    bool eof = false;
+    bool failed = false;
+
+    static constexpr size_t GzipInputSize = 64 * wds::Ki;
+    static constexpr size_t MaxGzipHeaderString = 64 * wds::Ki;
+
+    bool Init()
+    {
+        uint8_t head[2]{};
+        input.read(reinterpret_cast<char*>(head), 2);
+        const auto headGot = static_cast<size_t>(input.gcount());
+        if (input.bad() || (input.fail() && !input.eof()))
+        {
+            failed = true;
+            return false;
+        }
+
+        if (headGot == 2 && head[0] == 0x1Fu && head[1] == 0x8Bu)
+        {
+            isGzip = true;
+            gzipInBuf = std::make_unique_for_overwrite<uint8_t[]>(GzipInputSize);
+            gzipInBuf[0] = head[0];
+            gzipInBuf[1] = head[1];
+            gzipInPos = 0;
+            gzipInLen = 2;
+            if (!SkipGzipHeader()) { failed = true; return false; }
+            return true;
+        }
+
+        if (headGot > 0) std::memcpy(buffer.get(), head, headGot);
+        size_t total = headGot;
+        if (!input.eof())
+        {
+            input.read(buffer.get() + headGot, static_cast<std::streamsize>(wds::Mi - headGot));
+            if (input.bad() || (input.fail() && !input.eof())) { failed = true; return false; }
+            total += static_cast<size_t>(input.gcount());
+        }
+        remaining = { buffer.get(), total };
+        StripBom();
+        return true;
+    }
+
+    bool IsComplete() const noexcept
+    {
+        return !failed && (isGzip ? eof : (!input.bad() && input.eof()));
+    }
 
     bool ReadLine(std::string& line)
     {
@@ -111,18 +167,165 @@ struct ReportReader
             {
                 line.append(remaining.data(), end);
                 remaining.remove_prefix(end + 1);
-                bytesRead += end + 1;
+                if (!isGzip) bytesRead += end + 1;
                 return true;
             }
 
             line += remaining;
-            bytesRead += remaining.size();
+            if (!isGzip) bytesRead += remaining.size();
             remaining = {};
+
+            if (isGzip)
+            {
+                if (eof) return !line.empty();
+                if (!RefillGzipOutput()) return false;
+                if (remaining.empty() && eof) return !line.empty();
+                continue;
+            }
+
             if (input.eof()) return !line.empty();
             input.read(buffer.get(), wds::Mi);
-            if (input.bad() || (input.fail() && !input.eof())) return false;
+            if (input.bad() || (input.fail() && !input.eof())) { failed = true; return false; }
             remaining = { buffer.get(), static_cast<size_t>(input.gcount()) };
         }
+    }
+
+private:
+    void StripBom() noexcept
+    {
+        if (bomChecked) return;
+        bomChecked = true;
+        if (remaining.starts_with("\xEF\xBB\xBF"))
+        {
+            remaining.remove_prefix(3);
+            if (!isGzip) bytesRead += 3;
+        }
+    }
+
+    bool RefillGzipInput()
+    {
+        if (gzipInPos < gzipInLen) return true;
+        if (input.eof()) return false;
+        input.read(reinterpret_cast<char*>(gzipInBuf.get()), static_cast<std::streamsize>(GzipInputSize));
+        if (input.bad() || (input.fail() && !input.eof())) { failed = true; return false; }
+        gzipInPos = 0;
+        gzipInLen = static_cast<size_t>(input.gcount());
+        return gzipInLen > 0;
+    }
+
+    bool ReadGzipByte(uint8_t& out)
+    {
+        if (!RefillGzipInput()) return false;
+        out = gzipInBuf[gzipInPos++];
+        ++gzipConsumed;
+        return true;
+    }
+
+    bool SkipGzipBytes(size_t count)
+    {
+        while (count > 0)
+        {
+            if (!RefillGzipInput()) return false;
+            const size_t take = std::min(count, gzipInLen - gzipInPos);
+            gzipInPos += take;
+            gzipConsumed += take;
+            count -= take;
+        }
+        return true;
+    }
+
+    bool SkipGzipCString()
+    {
+        for (size_t i = 0; i < MaxGzipHeaderString; ++i)
+        {
+            uint8_t b = 0;
+            if (!ReadGzipByte(b)) return false;
+            if (b == 0) return true;
+        }
+        return false;
+    }
+
+    bool SkipGzipHeader()
+    {
+        uint8_t hdr[10]{};
+        for (uint8_t& b : hdr)
+        {
+            if (!ReadGzipByte(b)) return false;
+        }
+        if (hdr[0] != 0x1Fu || hdr[1] != 0x8Bu || hdr[2] != 0x08u) return false;
+        const uint8_t flags = hdr[3];
+        if ((flags & 0x04u) != 0)
+        {
+            uint8_t lo = 0, hi = 0;
+            if (!ReadGzipByte(lo) || !ReadGzipByte(hi)) return false;
+            const size_t extraLen = static_cast<size_t>(lo) | (static_cast<size_t>(hi) << 8);
+            if (!SkipGzipBytes(extraLen)) return false;
+        }
+        if ((flags & 0x08u) != 0 && !SkipGzipCString()) return false;
+        if ((flags & 0x10u) != 0 && !SkipGzipCString()) return false;
+        if ((flags & 0x02u) != 0 && !SkipGzipBytes(2)) return false;
+
+        gzipMemberPulled = 0;
+        inflate = std::make_unique<InflateStream>(InflateSource{ this, &ReportReader::ReadCompressedChunk }, UINT64_MAX);
+        return true;
+    }
+
+    static std::span<const uint8_t> ReadCompressedChunk(void* ctx, const size_t maxBytes)
+    {
+        auto* self = static_cast<ReportReader*>(ctx);
+        if (maxBytes == 0 || !self->RefillGzipInput()) return {};
+        const size_t take = std::min(maxBytes, self->gzipInLen - self->gzipInPos);
+        const auto* ptr = self->gzipInBuf.get() + self->gzipInPos;
+        self->gzipInPos += take;
+        self->gzipConsumed += take;
+        self->gzipMemberPulled += take;
+        return { ptr, take };
+    }
+
+    bool RefillGzipOutput()
+    {
+        size_t got = 0;
+        bool memberEof = false;
+        if (!inflate->Read(reinterpret_cast<uint8_t*>(buffer.get()), wds::Mi, got, memberEof))
+        {
+            failed = true;
+            return false;
+        }
+
+        if (memberEof)
+        {
+            // Return bytes pulled past the DEFLATE end before reading the 8-byte trailer.
+            const uint64_t unread = gzipMemberPulled - inflate->ConsumedInputBytes();
+            gzipInPos -= static_cast<size_t>(unread);
+            gzipConsumed -= unread;
+
+            if (!SkipGzipBytes(8))
+            {
+                failed = true;
+                return false;
+            }
+            inflate.reset();
+            if (RefillGzipInput())
+            {
+                if (!SkipGzipHeader()) { failed = true; return false; }
+            }
+            else if (failed)
+            {
+                return false;
+            }
+            else
+            {
+                eof = true;
+            }
+        }
+
+        bytesRead = static_cast<size_t>(gzipConsumed);
+        if (got > 0)
+        {
+            remaining = { buffer.get(), got };
+            StripBom();
+        }
+        return true;
     }
 };
 
@@ -571,7 +774,7 @@ static CItem* LoadResultsCsv(ReportReader& reader, CProgressDlg* pdlg = nullptr)
         if (!scan.Add(field)) return nullptr;
     }
 
-    if (reader.input.bad() || !reader.input.eof()) return nullptr;
+    if (!reader.IsComplete()) return nullptr;
     return scan.Finish();
 }
 
@@ -659,14 +862,8 @@ CItem* LoadResults(const std::wstring& path, CProgressDlg* pdlg)
     std::ifstream input(path, std::ios::binary);
     if (!input.is_open()) return nullptr;
 
-    char bom[3] = {};
-    if (input.read(bom, 3); std::string_view(bom, 3) != "\xEF\xBB\xBF")
-    {
-        input.clear();
-        input.seekg(0);
-    }
-
     ReportReader reader{ input };
+    if (!reader.Init()) return nullptr;
     return IsJsonPath(path) ? LoadResultsJson(reader, pdlg) : LoadResultsCsv(reader, pdlg);
 }
 
@@ -731,10 +928,48 @@ ScanReport::ScanReport(const CItem* root)
 
 static constexpr size_t ReportBufferSize = 64 * 1024;
 
+struct ReportWriter
+{
+    std::ofstream& out;
+    std::unique_ptr<GzipWriter> gzip;
+    bool flushStdout = false;
+
+    ReportWriter(std::ofstream& stream, const bool compress, const bool isStdout = false)
+        : out(stream), flushStdout(isStdout)
+    {
+        if (compress)
+        {
+            gzip = std::make_unique<GzipWriter>(GzipSink{ &out,
+                [](void* ctx, const void* data, const size_t size)
+                {
+                    auto* s = static_cast<std::ofstream*>(ctx);
+                    s->write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
+                    return s->good();
+                } });
+        }
+    }
+
+    bool Write(const std::string_view data)
+    {
+        if (gzip) return gzip->Write(data.data(), data.size());
+        out.write(data.data(), static_cast<std::streamsize>(data.size()));
+        return out.good();
+    }
+
+    bool Finish()
+    {
+        if (gzip && !gzip->Finish()) return false;
+        out.flush();
+        if (flushStdout) fflush(stdout);
+        return out.good();
+    }
+};
+
 static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
     const auto writeCsv, const auto writeJson, const auto&... args)
 {
     const auto write = IsJsonPath(path) ? writeJson : writeCsv;
+    const bool compress = IsGzipPath(path);
 
     // Stream directly to an elevated relay pipe when launched via RunElevated.
     if (!outputPipe.empty())
@@ -748,8 +983,8 @@ static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
         SmartPointer file(fclose, _fdopen(fd, "wb"));
         if (!file) { _close(fd); return false; }
         std::ofstream out(file);
-        const bool ok = write(out, args...);
-        out.flush();
+        ReportWriter writer(out, compress);
+        const bool ok = write(writer, args...);
         return ok && fflush(file) == 0 && out.good();
     }
 
@@ -761,7 +996,8 @@ static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
         const int fd = _fileno(stdout);
         if (fd < 0 || _setmode(fd, _O_BINARY) == -1) return false;
         std::ofstream out(stdout);
-        return write(out, args...);
+        ReportWriter writer(out, compress, true);
+        return write(writer, args...);
     }
 
     // Publish only a fully written and closed report. Close the stream before cleaning up a failed save.
@@ -772,7 +1008,8 @@ static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
     if (!out.is_open()) return false;
     cleanup = temporary.c_str();
 
-    if (!write(out, args...)) return false;
+    ReportWriter writer(out, compress);
+    if (!write(writer, args...)) return false;
     out.close();
     if (!out || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
     cleanup.Detach();
@@ -780,20 +1017,15 @@ static bool SaveReport(const std::wstring& path, const std::wstring& outputPipe,
 }
 
 // Write complete rows in chunks while retaining the buffer for the next rows.
-static bool FlushReportBuffer(std::ofstream& outf, std::string& buffer, const bool finish = false)
+static bool FlushReportBuffer(ReportWriter& outf, std::string& buffer, const bool finish = false)
 {
     if (buffer.size() < ReportBufferSize && !finish) return true;
-    outf.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    const bool ok = outf.Write(buffer);
     buffer.clear();
-
-    if (finish) {
-        outf.flush();
-        fflush(stdout);
-    }
-    return outf.good();
+    return ok && (!finish || outf.Finish());
 }
 
-static bool SaveCsv(std::ofstream& outf, const std::vector<std::wstring>& cols, const auto& items,
+static bool SaveCsv(ReportWriter& outf, const std::vector<std::wstring>& cols, const auto& items,
     const bool trailingNewline, const auto& writeItem, CProgressDlg* pdlg = nullptr)
 {
     std::string buffer;
@@ -844,7 +1076,7 @@ ScanReport::Fields ScanReport::GetFields(const CItem* item, const char* unknownP
         item->IsTypeOrFlag(ITF_MTP) ? 0 : item->GetIndex() };
 }
 
-static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
+static bool SaveResultsCsv(ReportWriter& outf, const ScanReport& report,
     const std::vector<std::wstring>& cols, const bool includeOwner, const bool includeVolumeInfo,
     CProgressDlg* pdlg = nullptr)
 {
@@ -876,7 +1108,7 @@ static bool SaveResultsCsv(std::ofstream& outf, const ScanReport& report,
 
 // ── JSON save ─────────────────────────────────────────────────────────────────
 
-static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
+static bool SaveJson(ReportWriter& outf, const std::vector<std::wstring>& cols,
     const auto& items, const auto& writeItem, CProgressDlg* pdlg = nullptr)
 {
     // Pre-quote all column key strings once.
@@ -902,7 +1134,7 @@ static bool SaveJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
     return FlushReportBuffer(outf, buffer, true);
 }
 
-static bool SaveResultsJson(std::ofstream& outf, const ScanReport& report,
+static bool SaveResultsJson(ReportWriter& outf, const ScanReport& report,
     const std::vector<std::wstring>& cols, const bool includeOwner, const bool includeVolumeInfo,
     CProgressDlg* pdlg = nullptr)
 {
@@ -973,7 +1205,7 @@ static std::vector<std::tuple<std::wstring_view, const CItem*, bool>>
     return dupeItems;
 }
 
-static bool SaveDuplicatesCsv(std::ofstream& outf, const std::vector<std::wstring>& cols,
+static bool SaveDuplicatesCsv(ReportWriter& outf, const std::vector<std::wstring>& cols,
     const std::vector<std::tuple<std::wstring_view, const CItem*, bool>>& dupeItems)
 {
     return SaveCsv(outf, cols, dupeItems, true, [](const auto& dupe, std::string& buffer)
@@ -992,7 +1224,7 @@ static bool SaveDuplicatesCsv(std::ofstream& outf, const std::vector<std::wstrin
 
 // ── JSON dupe save ─────────────────────────────────────────────────────────────
 
-static bool SaveDuplicatesJson(std::ofstream& outf,
+static bool SaveDuplicatesJson(ReportWriter& outf,
     const std::vector<std::wstring>& cols,
     const std::vector<std::tuple<std::wstring_view, const CItem*, bool>>& dupeItems)
 {
@@ -1035,7 +1267,7 @@ bool SaveDuplicates(const std::wstring& path, const CItemDupe* rootDupe, const s
 
 // ── permissions save ──────────────────────────────────────────────────────────
 
-static bool SavePermissionsCsv(std::ofstream& outf, const std::vector<std::wstring>& cols,
+static bool SavePermissionsCsv(ReportWriter& outf, const std::vector<std::wstring>& cols,
     const std::span<const CItemPerm* const> items)
 {
     return SaveCsv(outf, cols, items, true, [](const CItemPerm* item, std::string& buffer)
@@ -1051,7 +1283,7 @@ static bool SavePermissionsCsv(std::ofstream& outf, const std::vector<std::wstri
     });
 }
 
-static bool SavePermissionsJson(std::ofstream& outf, const std::vector<std::wstring>& cols,
+static bool SavePermissionsJson(ReportWriter& outf, const std::vector<std::wstring>& cols,
     const std::span<const CItemPerm* const> items)
 {
     // cols order: NAME, ACCOUNT, ACCESS, RIGHTS, APPLIES_TO, MASK, INHERITANCE

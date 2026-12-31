@@ -23,9 +23,9 @@
 static std::optional<std::wstring> ChooseReportPath(const CLSID& picker)
 {
     // Preserve the shell's open and save defaults, including overwrite confirmation.
-    const auto reports = std::format(L"{} (*.csv;*.json)", Localization::Lookup(IDS_FILE_FILTER));
+    const auto reports = std::format(L"{} (*.csv;*.json;*.csv.gz;*.json.gz)", Localization::Lookup(IDS_FILE_FILTER));
     const auto all = std::format(L"{} (*.*)", Localization::Lookup(IDS_ALL_FILES));
-    const COMDLG_FILTERSPEC filters[]{ { reports.c_str(), L"*.csv;*.json" }, { all.c_str(), L"*.*" } };
+    const COMDLG_FILTERSPEC filters[]{ { reports.c_str(), L"*.csv;*.json;*.csv.gz;*.json.gz" }, { all.c_str(), L"*.*" } };
     CComPtr<IFileDialog> dialog;
     DWORD options = 0;
     CComPtr<IShellItem> result;

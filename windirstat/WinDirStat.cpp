@@ -414,9 +414,9 @@ static void PrintCommandLineHelp()
     out.PrintLine(L"    Arguments:");
     out.PrintLine(L"        targets             Scan paths separated by '|' (folder, drive, URI,");
     out.PrintLine(L"                            or MTP device path).");
-    out.PrintLine(L"        file                Path to a saved CSV or JSON scan results file.");
-    out.PrintLine(L"        output              Target .csv/.json file path, or '-', 'stdout',");
-    out.PrintLine(L"                            'stdout-csv', or 'stdout-json'.");
+    out.PrintLine(L"        file                Path to a saved CSV or JSON (.gz) scan results file.");
+    out.PrintLine(L"        output              Target .csv/.json(.gz) file path, or '-', 'stdout',");
+    out.PrintLine(L"                            'stdout-csv', 'stdout-json', 'stdout-csv.gz', or 'stdout-json.gz'.");
     out.PrintLine();
     out.PrintLine(L"    Options:");
     out.PrintLine(L"        -help               Display this help message.");

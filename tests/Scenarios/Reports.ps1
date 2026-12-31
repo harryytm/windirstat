@@ -417,6 +417,54 @@ function Test-StdoutCsv {
     Assert-Equal $closed.ExitCode 1 'A closed pipe fails the save'
 }
 
+function Expand-TestGzipBytes {
+    param([byte[]] $Bytes)
+    $in = [IO.MemoryStream]::new($Bytes)
+    $gz = [IO.Compression.GZipStream]::new($in, [IO.Compression.CompressionMode]::Decompress)
+    $out = [IO.MemoryStream]::new()
+    try {
+        $gz.CopyTo($out)
+        return $out.ToArray()
+    } finally {
+        $gz.Dispose()
+        $in.Dispose()
+        $out.Dispose()
+    }
+}
+
+function Test-GzipReports {
+    param($Context, $Case)
+    $root = New-TestTree
+    $runner = New-TestRunner
+    foreach ($format in 'csv', 'json') {
+        $plainPath = Join-Path $Context.Root "plain.$format"
+        $gzPath = Join-Path $Context.Root "compressed.$format.gz"
+        Assert-Equal (Invoke-TestProcess $runner @('/saveto', $plainPath, $root)).ExitCode 0 "Plain $format export succeeds"
+        Assert-Equal (Invoke-TestProcess $runner @('/saveto', $gzPath, $root)).ExitCode 0 "GZIP $format export succeeds"
+        $plainBytes = [IO.File]::ReadAllBytes($plainPath)
+        $gzBytes = [IO.File]::ReadAllBytes($gzPath)
+        Assert-True ($gzBytes.Length -ge 2 -and $gzBytes[0] -eq 0x1F -and $gzBytes[1] -eq 0x8B) "GZIP $format starts with 1F 8B"
+        Assert-Sequence (Expand-TestGzipBytes $gzBytes) $plainBytes "Decompressed $format.gz matches plain $format"
+
+        $stdout = [IO.MemoryStream]::new()
+        $process = Start-TestProcess $runner @('/saveto', "stdout-$format.gz", $root) -Redirect
+        $copy = $process.StandardOutput.BaseStream.CopyToAsync($stdout)
+        Assert-True $process.WaitForExit($TimeoutSeconds * 1000) "stdout-$format.gz terminates"
+        $null = $copy.GetAwaiter().GetResult()
+        Assert-Equal $process.ExitCode 0 "stdout-$format.gz exits successfully"
+        Assert-Sequence (Expand-TestGzipBytes $stdout.ToArray()) $plainBytes "stdout-$format.gz matches plain $format"
+    }
+
+    $truncPath = Join-Path $Context.Root 'truncated.csv.gz'
+    $fullGz = [IO.File]::ReadAllBytes((Join-Path $Context.Root 'compressed.csv.gz'))
+    [IO.File]::WriteAllBytes($truncPath, $fullGz[0..([Math]::Max(1, $fullGz.Length - 6))])
+    $app = Start-TestApp -Runner $runner -Report $truncPath -Hidden
+    Assert-True ($app.Process.WaitForInputIdle(5000) -and
+        -not (Get-AppCommandState $app 'ID_SAVE_RESULTS').Enabled -and
+        -not [TestDesktop]::Text($app.Window).Contains($root)) 'The importer rejects truncated .csv.gz'
+    Stop-TestApp $app
+}
+
 foreach ($algorithm in @(@{ Name = 'sha256'; Algorithm = 2; Format = 'csv' },
     @{ Name = 'xxhash'; Algorithm = 5; Format = 'json' })) {
     Register-Scenario "reports.duplicates.$($algorithm.Name)" `
@@ -452,6 +500,9 @@ Register-Scenario reports.overwrite Reports 'Locked reports survive a failed sav
 Register-Scenario reports.stdout-csv Reports `
     'A dash save path writes the csv report to standard output' `
     Test-StdoutCsv -Tags External,Smoke
+Register-Scenario reports.gzip Reports `
+    'GZIP CSV and JSON exports round-trip via files and stdout and reject truncated streams' `
+    Test-GzipReports -Tags External,Smoke
 Register-Scenario reports.forced-portable Reports 'Forced portable settings remain local on read-only media' `
     Test-ForcedPortableSettings -Tags Filesystem,Persistence
 Register-Scenario reports.reordered-columns Reports 'CSV imports resolve reordered fields beyond 255 extra columns' `

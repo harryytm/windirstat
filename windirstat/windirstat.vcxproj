@@ -308,9 +308,9 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
       </DisableSpecificWarnings>
     </ClCompile>
     <ClCompile Include="..\contrib\miniz\miniz.c">
-      <!-- Strip miniz to raw DEFLATE (tinfl) only; force little-endian for MSVC ARM64 and /O2 for .gz/.tar.gz throughput. -->
+      <!-- Strip miniz to raw DEFLATE (tinfl + tdefl) and CRC-32; force little-endian for MSVC ARM64 and /O2 for throughput. -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PreprocessorDefinitions>MINIZ_LITTLE_ENDIAN=1;MINIZ_NO_STDIO;MINIZ_NO_TIME;MINIZ_NO_MALLOC;MINIZ_NO_ZLIB_APIS;MINIZ_NO_ZLIB_COMPATIBLE_NAMES;MINIZ_NO_DEFLATE_APIS;MINIZ_NO_ARCHIVE_APIS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>MINIZ_LITTLE_ENDIAN=1;MINIZ_NO_STDIO;MINIZ_NO_TIME;MINIZ_NO_MALLOC;MINIZ_NO_ZLIB_APIS;MINIZ_NO_ZLIB_COMPATIBLE_NAMES;MINIZ_NO_ARCHIVE_APIS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
       <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
     </ClCompile>

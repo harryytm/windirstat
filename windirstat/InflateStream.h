@@ -51,3 +51,27 @@ private:
 
 bool InflateToBuffer(InflateSource src, uint64_t compressedLimit,
     std::vector<std::byte>& out, uint64_t maxOut, InflateCancel cancel = {});
+
+struct GzipSink
+{
+    void* context = nullptr;
+    bool (*write)(void* context, const void* data, size_t size) = nullptr;
+};
+
+// Streaming RFC 1952 GZIP writer backed by miniz tdefl (fast greedy preset) + mz_crc32.
+class GzipWriter final
+{
+public:
+    explicit GzipWriter(GzipSink sink);
+    ~GzipWriter() noexcept;
+
+    GzipWriter(const GzipWriter&) = delete;
+    GzipWriter& operator=(const GzipWriter&) = delete;
+
+    bool Write(const void* data, size_t size);
+    bool Finish();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
