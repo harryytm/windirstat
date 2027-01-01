@@ -249,6 +249,7 @@ protected:
     void OnViewWindowLayout();
     void OnToolBarOverflow();
     LRESULT OnMouseActivate(WPARAM wParam, LPARAM lParam);
+    LRESULT OnAppCommand(WPARAM wParam, LPARAM lParam);
     void OnConfigure();
     void OnDestroy();
     LRESULT OnTaskButtonCreated(WPARAM, LPARAM);
@@ -407,6 +408,7 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Command<&OnViewWindowLayout>(ID_VIEW_WINDOW_LAYOUT),
         Route::Command<&OnToolBarOverflow>(WDS_TOOLBAR_OVERFLOW_ID),
         Route::Window<&OnMouseActivate>(WM_MOUSEACTIVATE),
+        Route::Window<&OnAppCommand>(WM_APPCOMMAND),
     };
     return entries;
 }

@@ -1298,6 +1298,16 @@ LRESULT CMainFrame::OnMouseActivate(WPARAM, const LPARAM lParam)
     return CallDefaultHandler();
 }
 
+LRESULT CMainFrame::OnAppCommand(WPARAM, const LPARAM lParam)
+{
+    const auto command = GET_APPCOMMAND_LPARAM(lParam);
+    if (command != APPCOMMAND_BROWSER_FORWARD && command != APPCOMMAND_BROWSER_BACKWARD)
+        return CallDefaultHandler();
+
+    SendMessage(WM_COMMAND, command == APPCOMMAND_BROWSER_FORWARD ? ID_TREEMAP_ZOOMIN : ID_TREEMAP_ZOOMOUT);
+    return TRUE;
+}
+
 void CMainFrame::OnViewWindowLayout()
 {
     const int idx = m_wndToolBar.GetButtonIndex(ID_VIEW_WINDOW_LAYOUT);
