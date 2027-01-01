@@ -25,13 +25,14 @@ struct SearchCriteria
     std::wstring owner;
     std::optional<std::wregex> termRegex;
     std::wstring requiredText;
+    bool emptyFoldersOnly = false;
 
     bool CompilePattern();
     bool MatchesSize(const CItem* item) const;
-    bool Matches(const CItem* item) const;
+    bool Matches(const CItem* item, CWinDirStatModel::EmptyFolderCache* emptyFolderCache = nullptr) const;
 };
 
-class CFileSearchControl final : public CTreeListControl
+class CFileSearchControl final : public MessageTarget<CFileSearchControl, CTreeListControl>
 {
 public:
     CFileSearchControl();
@@ -40,14 +41,21 @@ public:
     static CFileSearchControl* Get() { return m_singleton; }
     CItemSearch* GetRootItem() const { return m_rootItem; }
     void ProcessSearch(SearchCriteria criteria, CItem* scopeRoot = nullptr);
+    void SearchEmptyFolders(std::vector<CItem*> items);
+    bool HasResults() const { return !m_itemTracker.empty(); }
+    void SelectAllResults();
     void RemoveItems(std::span<CItem* const> items);
     void RestoreItems();
     void AfterDeleteAllItems() override;
+    static std::span<const RouteEntry> Routes();
 
 protected:
     int GetHardlinkSubitem() const override { return COL_ITEMSEARCH_SIZE_PHYSICAL; }
     int GetDuplicateLinkSubitem() const override { return COL_ITEMSEARCH_SIZE_LOGICAL; }
 
+    void PopulateSearchResults(SearchCriteria criteria, const std::vector<CItem*>& matchedItems,
+        const std::optional<CItemSearch::SizeTotals>& totals, bool limitExceeded);
+    void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
     inline static CFileSearchControl* m_singleton = nullptr;
     CItemSearch* m_rootItem = nullptr;
     std::unordered_map<CItem*, CItemSearch*> m_itemTracker;
@@ -62,3 +70,12 @@ protected:
     std::vector<RemovedItem> m_removedItems;
 
 };
+
+inline std::span<const RouteEntry> CFileSearchControl::Routes()
+{
+    static constexpr std::array entries
+    {
+        Route::Window<&OnKeyDown>(WM_KEYDOWN),
+    };
+    return entries;
+}

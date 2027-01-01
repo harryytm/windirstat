@@ -1127,6 +1127,12 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
         sub.Remove(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, MF_BYCOMMAND);
     }
 
+    // Search result selection applies only in the search results list.
+    if (m_logicalFocus != LF_SEARCHLIST)
+    {
+        sub.Remove(ID_SEARCH_SELECT_ALL, MF_BYCOMMAND);
+    }
+
     // Update dynamic menu items
     CMainFrame::Get()->UpdateDynamicMenuItems(sub, m_contextMenu);
 

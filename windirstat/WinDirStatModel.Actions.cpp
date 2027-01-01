@@ -92,6 +92,14 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     {
         return item != nullptr && item->IsRealFile() && item->HasShellIdentity();
     };
+    static bool (*canSearchEmpty)(CItem*) = [](CItem* item)
+    {
+        if (item == nullptr) item = model->GetRootItem();
+        return item != nullptr && (item->IsTypeOrFlag(IT_MYCOMPUTER) ?
+            std::ranges::any_of(item->GetChildren(), &CItem::SupportsFilesystemApis) :
+            item->SupportsFilesystemApis());
+    };
+    static bool (*hasSearchResults)(CItem*) = [](CItem*) { return CFileSearchControl::Get()->HasResults(); };
     static bool (*isRefreshable)(CItem*) = [](CItem* item)
     {
         if (item == nullptr) return false;
@@ -147,6 +155,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_CLEANUP_EMPTY_BIN,       { true,  true,  false, LF_NONE,     ITF_ANY } },
         { ID_CLEANUP_EMPTY_FOLDER,    { true,  true,  false, LF_NONE,     IT_DIRECTORY, canEmptyFolder } },
         { ID_CLEANUP_REMOVE_EMPTY,    { false, true,  false, LF_FILETREE, IT_DRIVE | IT_DIRECTORY, filesystemOnly } },
+        { ID_CLEANUP_SEARCH_EMPTY,    { true,  true,  false, LF_FILETREE, IT_MYCOMPUTER | IT_DRIVE | IT_DIRECTORY, canSearchEmpty } },
         { ID_CLEANUP_EXPLORER_SELECT, { false, true,  true,  LF_NONE,     IT_DIRECTORY | IT_FILE, hasShellIdentity } },
         { ID_CLEANUP_HIBERNATE,       { true,  true,  false, LF_NONE,     ITF_ANY, isHibernate } },
         { ID_CLEANUP_OPEN_IN_CONSOLE, { false, true,  true,  LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE, filesystemOnly } },
@@ -181,6 +190,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_SCAN_WSL_DISK,           { false, true,  false, LF_NONE,     IT_FILE, isWslDisk } },
         { ID_SCAN_SUSPEND,            { true,  true,  true,  LF_NONE,     ITF_ANY, isSuspendable } },
         { ID_SEARCH,                  { true,  true,  false, LF_NONE,     ITF_ANY } },
+        { ID_SEARCH_SELECT_ALL,       { true,  true,  false, LF_NONE,     ITF_ANY, hasSearchResults } },
         { ID_TOOLS_SET_DATES,         { true,  true,  false, LF_FILETREE, IT_DRIVE | IT_DIRECTORY, filesystemOnly } },
         { ID_TREEMAP_RESELECT_CHILD,  { true,  true,  false, LF_FILETREE, ITF_ANY, reselectAvail } },
         { ID_TREEMAP_SELECT_PARENT,   { false, false, false, LF_FILETREE, ITF_ANY, parentNotNull } },
@@ -763,6 +773,16 @@ void CWinDirStatModel::OnSearch()
     search.ShowModal();
 }
 
+void CWinDirStatModel::OnSearchSelectAll()
+{
+    if (!CFileSearchControl::Get()->HasResults()) return;
+
+    // Activate and focus Search Results so subsequent deletion commands target it.
+    CMainFrame::Get()->GetFileTabbedView()->SetActiveTab(FileTab::Search);
+    CMainFrame::Get()->MoveFocus(LF_SEARCHLIST);
+    CFileSearchControl::Get()->SelectAllResults();
+}
+
 void CWinDirStatModel::OnDisableHibernateFile()
 {
     if (!ConfirmOperation(IDS_MENU_DISABLE_HIBERNATE, COptions::ShowDisableHibernatePrompt)) return;
@@ -938,6 +958,7 @@ void CWinDirStatModel::OnCleanupOpenTarget()
 void CWinDirStatModel::OnCleanupProperties()
 {
     const auto& selected = GetAllSelected();
+    if (selected.empty()) return;
 
     // Open every property sheet individually when the selection contains virtual This PC and MTP items.
     if (std::ranges::any_of(selected, [](const CItem* item) { return item->IsTypeOrFlag(IT_MYCOMPUTER, ITF_MTP); }))
@@ -947,13 +968,13 @@ void CWinDirStatModel::OnCleanupProperties()
     }
 
     // Show one shared property sheet for selections that support shell aggregation.
-    const CComPtr<IShellItemArray> psia = CreateShellItemArray(selected);
+    const CComPtr<IShellItemArray> psia = CreateShellItemArray(selected, nullptr, selected.size() > 1);
     CComPtr<IDataObject> pDataObj;
     if (psia && SUCCEEDED(psia->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&pDataObj))) &&
         SUCCEEDED(SHMultiFileProperties(pDataObj, 0))) return;
 
-    // Fall back to opening a property sheet for each item when aggregation fails.
-    for (const auto& item : selected) OpenItem(item, L"properties");
+    // Fall back to a single property sheet rather than flooding the desktop for large selections.
+    if (selected.size() == 1) OpenItem(selected.front(), L"properties");
 }
 
 void CWinDirStatModel::OnComputeHash()
@@ -1972,50 +1993,150 @@ void CWinDirStatModel::OnToolsSetDates()
     CFileTreeControl::Get()->SortItems();
 }
 
-void CWinDirStatModel::OnCleanupRemoveEmpty()
+static bool IsUnsafeDirectory(const CItem* item) noexcept
 {
-    const auto& roots = GetAllSelected();
-    if (roots.empty()) return;
+    if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
 
-    const auto isUnsafeDirectory = [](const CItem* item) noexcept
+    const DWORD attributes = item->GetAttributes();
+    return item->IsOpaqueDirectory() || attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
+}
+
+static bool IsSafeDirectory(const CItem* item) noexcept
+{
+    return item->IsTypeOrFlag(IT_DIRECTORY) && !item->IsWslRoot() && !IsUnsafeDirectory(item);
+}
+
+static bool IsEmptyFolderCandidate(const CItem* item) noexcept
+{
+    return item != nullptr && item->SupportsFilesystemApis() &&
+        IsSafeDirectory(item) && !item->IsRootItem() && item->GetFilesCount() == 0;
+}
+
+static constexpr bool IsPlainDirectory(const DWORD attributes) noexcept
+{
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == FILE_ATTRIBUTE_DIRECTORY;
+}
+
+struct CWinDirStatModel::EmptyFolderCache::VolumeState
+{
+    FinderBasicContext context;
+    FinderBasic finder;
+    explicit VolumeState(const CItem* volumeRoot) : context(volumeRoot), finder(&context) {}
+};
+
+CWinDirStatModel::EmptyFolderCache::EmptyFolderCache(const size_t reserveCount)
+{
+    if (reserveCount > 0) m_checkedFolders.reserve(reserveCount);
+}
+
+CWinDirStatModel::EmptyFolderCache::~EmptyFolderCache() = default;
+
+CWinDirStatModel::EmptyFolderCache::ChildrenState CWinDirStatModel::EmptyFolderCache::CheckChildren(const CItem* folder)
+{
+    const size_t base = m_stack.size();
+    for (const CItem* child : folder->GetChildren())
     {
-        if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
+        if (!IsSafeDirectory(child)) { m_stack.resize(base); return ChildrenState::NonEmpty; }
+        if (const auto found = m_checkedFolders.find(child); found != m_checkedFolders.end())
+        {
+            if (!found->second) { m_stack.resize(base); return ChildrenState::NonEmpty; }
+            continue;
+        }
+        if (m_stack.size() == base) m_stack.push_back(folder);
+        m_stack.push_back(child);
+    }
+    return m_stack.size() == base ? ChildrenState::AllEmpty : ChildrenState::Pending;
+}
 
-        const DWORD attributes = item->GetAttributes();
-        return item->IsOpaqueDirectory() || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
-            (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
-    };
+bool CWinDirStatModel::EmptyFolderCache::VerifyFolderOnDisk(const CItem* folder)
+{
+    // Reject missing directories and folders replaced by reparse points after the scan.
+    const std::wstring path = folder->GetPathLong();
+    const DWORD attributes = GetFileAttributes(path.c_str());
+    if (!IsPlainDirectory(attributes)) return false;
 
+    const CItem* volumeRoot = folder->GetVolumeRoot();
+    auto& state = m_volumeStates[volumeRoot];
+    if (!state) state = std::make_unique<VolumeState>(volumeRoot);
+
+    // Verify on disk that no unmodeled files, links, or folders exist alongside the modeled subfolders.
+    const size_t expectedEntries = folder->GetChildren().size();
+    size_t entries = 0;
+    for (bool found = state->finder.FindFile(path, {}, attributes); found; found = state->finder.FindNext())
+    {
+        if (!IsPlainDirectory(state->finder.GetAttributes()) || ++entries > expectedEntries) return false;
+    }
+    return state->finder.GetResult().outcome == ScanOutcome::Complete && entries == expectedEntries;
+}
+
+bool CWinDirStatModel::EmptyFolderCache::IsEmpty(const CItem* item)
+{
+    if (!IsEmptyFolderCandidate(item)) return false;
+    if (const auto found = m_checkedFolders.find(item); found != m_checkedFolders.end()) return found->second;
+
+    m_stack.clear();
+    for (const CItem* current = item;;)
+    {
+        if (const auto state = CheckChildren(current); state != ChildrenState::Pending)
+        {
+            const bool empty = state == ChildrenState::AllEmpty && VerifyFolderOnDisk(current);
+            m_checkedFolders.emplace(current, empty);
+            if (m_stack.empty()) return empty;
+        }
+        current = m_stack.back();
+        m_stack.pop_back();
+    }
+}
+
+std::vector<CItem*> CWinDirStatModel::CollectEmptyFolders(std::vector<CItem*> roots)
+{
     // Collect every filesystem directory whose entire subtree contains no files (GetFilesCount() == 0).
     // Do not enter reparse-point branches: excluded links have no modeled files, while followed
     // links expose directories outside the selected physical tree. Each item is recorded before
     // its children are pushed, so reversing the result yields the required bottom-up order.
+    CItem::PruneNested(roots);
+    if (roots.size() == 1 && roots.front()->IsTypeOrFlag(IT_MYCOMPUTER))
+        roots = roots.front()->GetChildren();
+
     std::vector<CItem*> emptyDirs;
     std::vector<CItem*> stack;
-    for (CItem* root : roots)
+    for (CItem* root : roots | std::views::reverse)
     {
         if (!root->SupportsFilesystemApis()) continue;
         const CItem* ancestor = root;
-        while (ancestor != nullptr && !isUnsafeDirectory(ancestor)) ancestor = ancestor->GetParent();
+        while (ancestor != nullptr && !IsUnsafeDirectory(ancestor)) ancestor = ancestor->GetParent();
         if (ancestor == nullptr) stack.push_back(root);
     }
-    std::unordered_set<CItem*> visited;
+
     for (CWaitCursor wc; !stack.empty();)
     {
         CItem* item = stack.back();
         stack.pop_back();
-        if (!visited.insert(item).second || isUnsafeDirectory(item)) continue;
-        if (item->IsTypeOrFlag(IT_DIRECTORY) && !item->IsRootItem() && !item->IsWslRoot() && item->GetFilesCount() == 0)
-            emptyDirs.push_back(item);
+        if (IsEmptyFolderCandidate(item)) emptyDirs.push_back(item);
 
         // A distribution displayed in place of a virtual disk lies outside its host directory.
         if (item->GetFoldersCount() == 0) continue;
-        for (CItem* child : item->GetChildren())
+        for (CItem* child : item->GetChildren() | std::views::reverse)
         {
-            if (!child->IsLeaf() && (!child->IsWslRoot() || child->IsScanRoot())) stack.push_back(child);
+            if (IsSafeDirectory(child)) stack.push_back(child);
         }
     }
+    return emptyDirs;
+}
 
+void CWinDirStatModel::OnCleanupSearchEmpty()
+{
+    auto items = GetAllSelected();
+    if (items.empty() && GetRootItem() != nullptr) items.push_back(GetRootItem());
+    if (!items.empty()) CFileSearchControl::Get()->SearchEmptyFolders(std::move(items));
+}
+
+void CWinDirStatModel::OnCleanupRemoveEmpty()
+{
+    auto emptyDirs = CollectEmptyFolders(GetAllSelected());
     if (emptyDirs.empty()) return;
     if (!ConfirmOperation(IDS_MENU_REMOVE_EMPTY, COptions::ShowRemoveEmptyFoldersPrompt, emptyDirs)) return;
 

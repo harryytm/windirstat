@@ -119,6 +119,25 @@ public:
     void RebuildRegisteredExtensions();
     bool IsDeleting() const noexcept { return m_deleting; }
     void CancelDeletions(bool abandon);
+    class EmptyFolderCache final
+    {
+    public:
+        explicit EmptyFolderCache(size_t reserveCount = 0);
+        ~EmptyFolderCache();
+        EmptyFolderCache(const EmptyFolderCache&) = delete;
+        EmptyFolderCache& operator=(const EmptyFolderCache&) = delete;
+        bool IsEmpty(const CItem* item);
+
+    private:
+        enum class ChildrenState : uint8_t { AllEmpty, Pending, NonEmpty };
+        struct VolumeState;
+        ChildrenState CheckChildren(const CItem* folder);
+        bool VerifyFolderOnDisk(const CItem* folder);
+        std::unordered_map<const CItem*, bool> m_checkedFolders;
+        std::unordered_map<const CItem*, std::unique_ptr<VolumeState>> m_volumeStates;
+        std::vector<const CItem*> m_stack;
+    };
+    static std::vector<CItem*> CollectEmptyFolders(std::vector<CItem*> roots);
     void SetZoomItem(CItem* item);
     void PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const CItem* item);
     void RefreshAfterUserDefinedCleanup(const USERDEFINEDCLEANUP* udc, CItem* item, std::vector<CItem*> & refreshQueue) const;
@@ -234,6 +253,7 @@ protected:
     void OnOpenNewInstance();
     void OnCleanupDelete(UINT id);
     void OnSearch();
+    void OnSearchSelectAll();
     void OnUpdateUserDefinedCleanup(CCmdUI* pCmdUI);
     void OnUserDefinedCleanup(UINT id);
     void OnTreeMapSelectParent();
@@ -246,6 +266,7 @@ protected:
     void OnScanWslDisk();
     void OnCleanupSparsifyFile();
     void OnCleanupRemoveEmpty();
+    void OnCleanupSearchEmpty();
     void OnToolsSetDates();
     void OnScanSuspend();
     void OnScanResume();
@@ -307,10 +328,14 @@ inline std::span<const RouteEntry> CWinDirStatModel::Routes()
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_EMPTY_FOLDER),
         Route::Command<&OnCleanupRemoveEmpty>(ID_CLEANUP_REMOVE_EMPTY),
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_REMOVE_EMPTY),
+        Route::Command<&OnCleanupSearchEmpty>(ID_CLEANUP_SEARCH_EMPTY),
+        Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_SEARCH_EMPTY),
         Route::Command<&OnRemoveShadowCopies>(ID_CLEANUP_REMOVE_SHADOW),
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_REMOVE_SHADOW),
         Route::Command<&OnSearch>(ID_SEARCH),
         Route::Update<&OnUpdateCentralHandler>(ID_SEARCH),
+        Route::Command<&OnSearchSelectAll>(ID_SEARCH_SELECT_ALL),
+        Route::Update<&OnUpdateCentralHandler>(ID_SEARCH_SELECT_ALL),
         Route::Command<&OnExecuteDismAnalyze>(ID_CLEANUP_DISM_ANALYZE),
         Route::Update<&OnUpdateCentralHandler>(ID_CLEANUP_DISM_ANALYZE),
         Route::Command<&OnExecuteDism>(ID_CLEANUP_DISM_NORMAL),

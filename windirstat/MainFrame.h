@@ -254,8 +254,7 @@ public:
     void ReloadLanguage();
     void UpdateAllPanes(CWnd* sender, MODEL_CHANGE change, CItem* item) const;
     void RebuildToolBar(bool rebuildButtons = true);
-    void SetWatcherToolBarButtons(const bool visible, const bool updateLayout = true) { SetToolBarGroupVisible(ID_WATCHER_LABEL, 6, visible, updateLayout); }
-    void SetDupeToolBarButtons(const bool visible, const bool updateLayout = true) { SetToolBarGroupVisible(ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, 2, visible, updateLayout); }
+    void UpdateTabToolBarButtons(FileTab activeTab, bool updateLayout = true);
     void RebuildLayout(bool resetPositions = false);
     void UpdateToolBarCommands() { m_wndToolBar.UpdateCommands(*this); }
     bool Create();
@@ -264,7 +263,6 @@ private:
     bool OnCreateClient();
     void UpdateLayout();
     void UpdateToolBarLayout();
-    void SetToolBarGroupVisible(UINT anchorId, int count, bool visible, bool updateLayout);
     void LayoutWatcherFilter();
     void OnFontSizeChanged(int oldPercent, int newPercent) override;
     void BuildSplitterLayout();
