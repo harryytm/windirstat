@@ -226,6 +226,22 @@ inline CRect GetWorkArea(const HWND window) noexcept
     return monitor.rcWork;
 }
 
+inline CPoint GetPopupOrigin(const CRect& anchorRect, const CSize& popupSize,
+    const bool alignRight = false, const int gap = 0) noexcept
+{
+    CPoint origin(alignRight ? anchorRect.right - popupSize.cx : anchorRect.left, anchorRect.bottom + gap);
+    MONITORINFO mi{ .cbSize = sizeof(mi) };
+    if (GetMonitorInfoW(MonitorFromRect(&anchorRect, MONITOR_DEFAULTTONEAREST), &mi))
+    {
+        const CRect work = mi.rcWork;
+        origin.x = std::clamp<LONG>(origin.x, work.left, std::max<LONG>(work.left, work.right - popupSize.cx));
+        origin.y = (origin.y + popupSize.cy > work.bottom && anchorRect.top - popupSize.cy - gap >= work.top)
+            ? anchorRect.top - popupSize.cy - gap
+            : std::clamp<LONG>(origin.y, work.top, std::max<LONG>(work.top, work.bottom - popupSize.cy));
+    }
+    return origin;
+}
+
 // -----------------------------------------------------------------------------
 // Message-dispatch infrastructure
 // -----------------------------------------------------------------------------

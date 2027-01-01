@@ -36,7 +36,7 @@ public:
 
     static const LayoutDef& CurrentLayout() { return LAYOUTS[COptions::WindowLayout]; }
     bool Create(CWnd* parent);
-    void ShowAtButton(const CRect& buttonScreenRect);
+    void ShowAtButton(const CRect& buttonScreenRect, bool alignRight = false);
     void DismissPopup(bool cancel = false, bool resetPositions = false);
 
 protected:

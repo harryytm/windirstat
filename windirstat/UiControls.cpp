@@ -649,28 +649,189 @@ HBRUSH CToolBar::OnCtlColor(CDC* dc, WindowRef, const UINT type)
     return brush != nullptr ? brush : reinterpret_cast<HBRUSH>(CallDefaultHandler());
 }
 
+static COLORREF ToolBarBackground()
+{
+    return DarkMode::IsDarkModeActive() ? DarkMode::SystemColor(COLOR_MENUBAR) : GetSysColor(COLOR_WINDOW);
+}
+
 void CToolBar::OnCustomDraw(NMHDR* pNMHDR, LRESULT* pResult) const
 {
     switch (auto* customDraw = reinterpret_cast<LPNMTBCUSTOMDRAW>(pNMHDR); customDraw->nmcd.dwDrawStage)
     {
     case CDDS_PREPAINT:
-    {
-        const CRect rect = GetClientRect();
-        auto dc = CDC::Borrow(customDraw->nmcd.hdc);
-        const COLORREF background = DarkMode::IsDarkModeActive() ?
-            DarkMode::SystemColor(COLOR_MENUBAR) : GetSysColor(COLOR_WINDOW);
-        dc.FillSolidRect(rect, background);
-        *pResult = CDRF_NOTIFYITEMDRAW;
+        CDC::Borrow(customDraw->nmcd.hdc).FillSolidRect(GetClientRect(), ToolBarBackground());
+        *pResult = CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT;
         break;
-    }
     case CDDS_ITEMPREPAINT:
         customDraw->clrText = DarkMode::SystemColor(COLOR_BTNTEXT);
         *pResult = TBCDRF_USECDCOLORS | CDRF_DODEFAULT;
+        break;
+    case CDDS_POSTPAINT:
+        if (const CRect rect = GetClientRect(); (GetStyle() & CCS_VERT) == 0 && GetVisibleWidth() > rect.right)
+            if (const int visibleRight = GetVisibleWidth(rect.right); visibleRight < rect.right)
+                CDC::Borrow(customDraw->nmcd.hdc).FillSolidRect(
+                    visibleRight, rect.top, rect.right - visibleRight, rect.Height(), ToolBarBackground());
+        *pResult = CDRF_DODEFAULT;
         break;
     default:
         *pResult = CDRF_DODEFAULT;
         break;
     }
+}
+
+bool CToolBarOverflowPopup::Create(CWnd* parent)
+{
+    constexpr auto className = L"WdsToolBarOverflowPopup";
+    m_owner = parent;
+    return RegisterWindowClass(className, CS_DROPSHADOW, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1)) &&
+        CreateEx(WS_EX_TOOLWINDOW, className, nullptr, WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1, parent->Handle(), nullptr) &&
+        m_bar.Create(this, WDS_TOOLBAR_OVERFLOW_ID, WS_VISIBLE | CCS_VERT | TBSTYLE_WRAPABLE, TBSTYLE_EX_MIXEDBUTTONS);
+}
+
+void CToolBarOverflowPopup::Dismiss()
+{
+    if (IsWindowVisible()) ShowWindow(SW_HIDE);
+    if (m_trigger) m_trigger.SendMessage(TB_PRESSBUTTON, WDS_TOOLBAR_OVERFLOW_ID, FALSE);
+    if (m_bar.Handle())
+    {
+        m_bar.SendNativeMessage(TB_SETIMAGELIST);
+        m_bar.SendNativeMessage(TB_SETDISABLEDIMAGELIST);
+    }
+    m_source = nullptr;
+}
+
+bool CToolBarOverflowPopup::OnCommand(const WPARAM wParam, const LPARAM)
+{
+    const UINT id = LOWORD(wParam);
+    if (id == 0 || m_owner == nullptr) return false;
+    if (!std::ranges::contains(m_persistentCommands, id))
+    {
+        Dismiss();
+        m_owner->PostMessage(WM_COMMAND, MAKEWPARAM(id, 0), 0);
+        return true;
+    }
+
+    m_owner->SendMessage(WM_COMMAND, MAKEWPARAM(id, 0), 0);
+    if (IsWindowVisible() && m_source != nullptr)
+    {
+        m_source->UpdateCommands(*m_owner);
+        m_bar.UpdateCommands(*m_owner);
+        TBBUTTON srcButton{};
+        if (const int srcIdx = m_source->GetButtonIndex(id);
+            srcIdx >= 0 && m_source->SendNativeMessage(TB_GETBUTTON, static_cast<WPARAM>(srcIdx), &srcButton))
+            m_bar.SendNativeMessage(TB_CHANGEBITMAP, id, srcButton.iBitmap);
+        m_bar.Invalidate(false);
+    }
+    return true;
+}
+
+void CToolBarOverflowPopup::OnPaint()
+{
+    CPaintDC dc(this);
+    const CRect rc = GetClientRect();
+    dc.FillSolidRect(rc, ToolBarBackground());
+    CBrush border(DarkMode::IsDarkModeActive()
+        ? DarkMode::SystemColor(COLOR_WINDOWFRAME) : GetSysColor(COLOR_3DSHADOW));
+    dc.FrameRect(rc, &border);
+}
+
+int CToolBarOverflowPopup::PopulateButtons(const CToolBar& source, const CSize& buttonSize)
+{
+    for (int i = m_bar.GetButtonCount(); i-- > 0;) m_bar.SendNativeMessage(TB_DELETEBUTTON, static_cast<WPARAM>(i));
+
+    // Apply single-column metrics and zero text rows before inserting so tooltip labels do not widen buttons.
+    const int barWidth = source.GetClientRect().Width();
+    const int imageSize = source.GetImageSize();
+    DarkMode::AdjustControls(m_bar.Handle());
+    m_bar.SendNativeMessage(TB_SETIMAGELIST, 0, source.SendNativeMessage(TB_GETIMAGELIST));
+    m_bar.SendNativeMessage(TB_SETDISABLEDIMAGELIST, 0, source.SendNativeMessage(TB_GETDISABLEDIMAGELIST));
+    m_bar.SendNativeMessage(TB_SETBITMAPSIZE, 0, MAKELPARAM(imageSize, imageSize));
+    m_bar.SendNativeMessage(TB_SETMAXTEXTROWS, 0, 0);
+    m_bar.SendNativeMessage(TB_SETBUTTONWIDTH, 0, MAKELPARAM(buttonSize.cx, buttonSize.cx));
+    m_bar.SendNativeMessage(TB_SETBUTTONSIZE, 0, MAKELPARAM(buttonSize.cx, buttonSize.cy));
+    m_bar.SetWindowPos(nullptr, 0, 0, buttonSize.cx, buttonSize.cy, SWP_NOZORDER | SWP_NOACTIVATE);
+
+    bool pendingSeparator = false;
+    int count = 0;
+    for (int i = 0; i < source.GetButtonCount(); ++i)
+    {
+        TBBUTTON button{};
+        CRect rect;
+        if (!source.SendNativeMessage(TB_GETBUTTON, static_cast<WPARAM>(i), &button) ||
+            (button.fsState & TBSTATE_HIDDEN) != 0 ||
+            !source.GetButtonRect(i, rect) || rect.right <= barWidth)
+            continue;
+
+        // Collapse separators and text-only labels (e.g. ID_WATCHER_LABEL) into group dividers.
+        if ((button.fsStyle & BTNS_SEP) != 0 || button.iBitmap == I_IMAGENONE)
+        {
+            pendingSeparator = true;
+            continue;
+        }
+
+        if (pendingSeparator && count > 0)
+        {
+            TBBUTTON sep{ .iBitmap = MulDiv(imageSize, 8, 20), .fsState = TBSTATE_WRAP, .fsStyle = BTNS_SEP };
+            m_bar.SendNativeMessage(TB_INSERTBUTTONW, count++, &sep);
+        }
+        pendingSeparator = false;
+
+        std::array<WCHAR, 256> text{};
+        TBBUTTONINFOW info{ .cbSize = sizeof(info), .dwMask = TBIF_BYINDEX | TBIF_TEXT,
+            .pszText = text.data(), .cchText = static_cast<int>(text.size()) };
+        source.SendNativeMessage(TB_GETBUTTONINFOW, static_cast<WPARAM>(i), &info);
+
+        TBBUTTON item{ .iBitmap = button.iBitmap, .idCommand = button.idCommand,
+            .fsState = static_cast<BYTE>((button.fsState & (TBSTATE_ENABLED | TBSTATE_CHECKED)) | TBSTATE_WRAP),
+            .fsStyle = BTNS_BUTTON,
+            .iString = text[0] != L'\0' ? reinterpret_cast<INT_PTR>(text.data()) : -1 };
+        m_bar.SendNativeMessage(TB_INSERTBUTTONW, count++, &item);
+    }
+    if (count == 0) return 0;
+
+    // Lock one item per row without TB_AUTOSIZE, and theme the tooltip directly (child AdjustControls skips it).
+    RECT rowsRect{};
+    m_bar.SendNativeMessage(TB_SETROWS, MAKEWPARAM(count, TRUE), &rowsRect);
+    if (const auto toolTip = reinterpret_cast<HWND>(m_bar.SendNativeMessage(TB_GETTOOLTIPS)))
+    {
+        DarkMode::AdjustControls(toolTip);
+        ::SendMessageW(toolTip, WM_SETFONT, reinterpret_cast<WPARAM>(GetAppFont(toolTip)), true);
+    }
+
+    int contentH = rowsRect.bottom;
+    for (int i = 0; i < count; ++i)
+        if (CRect itemRect; m_bar.GetButtonRect(i, itemRect)) contentH = std::max<int>(contentH, itemRect.bottom);
+    return contentH;
+}
+
+void CToolBarOverflowPopup::Show(CToolBar& source, const WindowRef trigger,
+    const std::span<const UINT> persistentCommands)
+{
+    if (!m_hWnd || !m_bar.Handle() || !trigger || m_owner == nullptr) return;
+    if (IsWindowVisible()) { Dismiss(); return; }
+
+    m_source = &source;
+    m_trigger = trigger;
+    m_persistentCommands = persistentCommands;
+
+    // Hide any active main-toolbar tooltip so it does not linger behind the popup.
+    if (const auto sourceTip = reinterpret_cast<HWND>(source.SendNativeMessage(TB_GETTOOLTIPS)))
+        ::SendMessageW(sourceTip, TTM_POP, 0, 0);
+
+    // Measure from button 0 so text-only buttons like ID_WATCHER_LABEL do not skew popup width.
+    CRect firstRect;
+    const CSize buttonSize = source.GetButtonRect(0, firstRect) ? firstRect.Size() : source.GetButtonSize();
+    const int contentH = PopulateButtons(source, buttonSize);
+    if (contentH == 0) { Dismiss(); return; }
+
+    constexpr int border = 2;
+    const CSize popupSize(buttonSize.cx + border * 2, contentH + border * 2);
+    const CPoint origin = GetPopupOrigin(trigger.GetWindowRect(), popupSize, !Localization::IsRightToLeft());
+
+    m_trigger.SendMessage(TB_PRESSBUTTON, WDS_TOOLBAR_OVERFLOW_ID, TRUE);
+    m_bar.SetWindowPos(nullptr, border, border, buttonSize.cx, contentH, SWP_NOZORDER | SWP_NOACTIVATE);
+    SetWindowPos(WindowRef(HWND_TOP), origin.x, origin.y, popupSize.cx, popupSize.cy, SWP_SHOWWINDOW);
+    RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
 }
 
 void CStatusBar::DrawPaneBorder(CDC& dc, const CRect& rect)

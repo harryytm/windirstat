@@ -683,7 +683,9 @@ int CMainFrame::OnCreate(LPCREATESTRUCT)
     if (CallDefaultHandler() == -1 || !OnCreateClient()) return -1;
 
     // Set up the bars before positioning the watcher filter.
-    if (!m_wndStatusBar.Create(this) || !m_wndToolBar.Create(this)) return -1;
+    if (!m_wndStatusBar.Create(this) || !m_wndToolBar.Create(this) ||
+        !m_wndToolBarOverflow.Create(this, WDS_TOOLBAR_OVERFLOW_ID, TBSTYLE_LIST, TBSTYLE_EX_MIXEDBUTTONS) ||
+        !m_wndToolBarOverflowPopup.Create(this)) return -1;
     UpdatePaneText();
     if (!m_watcherFilter.Create(WS_CHILD | WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL,
         CRect(), &m_wndToolBar, ID_WATCHER_FILTER)) return -1;
@@ -932,12 +934,20 @@ void CMainFrame::UpdateLayout()
     const CRect client = GetClientRect();
     int top = client.top;
     int bottom = client.bottom;
+    bool showOverflow = false;
     if (m_wndToolBar.GetStyle() & WS_VISIBLE)
     {
         const int height = m_wndToolBar.PreferredHeight();
-        m_wndToolBar.SetWindowPos(nullptr, client.left, top, client.Width(), height, SWP_NOZORDER | SWP_NOACTIVATE);
+        showOverflow = client.Width() < m_wndToolBar.GetVisibleWidth();
+        const int overflowWidth = showOverflow ? std::min<int>(client.Width(), m_wndToolBarOverflow.GetVisibleWidth()) : 0;
+        const int barWidth = std::max(0, client.Width() - overflowWidth);
+        m_wndToolBar.SetWindowPos(nullptr, client.left, top, barWidth, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (showOverflow && m_wndToolBarOverflow.Handle())
+            m_wndToolBarOverflow.SetWindowPos(nullptr, client.left + barWidth, top, overflowWidth, height,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         top += height;
     }
+    if (!showOverflow && m_wndToolBarOverflow.Handle()) m_wndToolBarOverflow.ShowWindow(SW_HIDE);
     if (m_wndStatusBar.GetStyle() & WS_VISIBLE)
     {
         const int height = m_wndStatusBar.PreferredHeight();

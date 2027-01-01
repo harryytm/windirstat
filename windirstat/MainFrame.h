@@ -144,8 +144,10 @@ public:
     CSplitterWnd m_splitter{ COptions::MainSplitterPos.Obj() };    // Holds the nested splitter and the remaining pane
     CLayoutPopup m_layoutPopup;                                   // Floating layout-picker popup
 
-    CStatusBar m_wndStatusBar; // Status bar
-    CToolBar m_wndToolBar;     // Toolbar
+    CStatusBar m_wndStatusBar;                       // Status bar
+    CToolBar m_wndToolBar;                           // Toolbar
+    CToolBar m_wndToolBarOverflow;                   // Toolbar overflow button
+    CToolBarOverflowPopup m_wndToolBarOverflowPopup; // Vertical icon-only overflow popup
     CWatcherFilterEdit m_watcherFilter;
     CSize m_defaultButtonSize;  // Toolbar button size at creation, before DPI and size scaling
     int m_watcherAutoScrollOnImage = -1;
@@ -245,6 +247,8 @@ protected:
     void OnUpdateToolsHashCache(CCmdUI* pCmdUI) const;
     void UpdateToolsMenu(MenuRef menu) const;
     void OnViewWindowLayout();
+    void OnToolBarOverflow();
+    LRESULT OnMouseActivate(WPARAM wParam, LPARAM lParam);
     void OnConfigure();
     void OnDestroy();
     LRESULT OnTaskButtonCreated(WPARAM, LPARAM);
@@ -266,7 +270,11 @@ public:
     void RebuildToolBar(bool rebuildButtons = true);
     void UpdateTabToolBarButtons(FileTab activeTab, bool updateLayout = true);
     void RebuildLayout(bool resetPositions = false);
-    void UpdateToolBarCommands() { m_wndToolBar.UpdateCommands(*this); }
+    void UpdateToolBarCommands()
+    {
+        m_wndToolBar.UpdateCommands(*this);
+        m_wndToolBarOverflowPopup.RefreshCommands();
+    }
     bool Create();
 
 private:
@@ -397,6 +405,8 @@ inline std::span<const RouteEntry> CMainFrame::Routes()
         Route::Update<&OnUpdateToolsHashCache>(ID_TOOLS_HASH_CACHE_ENABLE, ID_TOOLS_HASH_CACHE_MONITOR),
         Route::Notify<&OnProgressToolTipGetDispInfo>(TTN_GETDISPINFOW, 0, ReflectedId - 1),
         Route::Command<&OnViewWindowLayout>(ID_VIEW_WINDOW_LAYOUT),
+        Route::Command<&OnToolBarOverflow>(WDS_TOOLBAR_OVERFLOW_ID),
+        Route::Window<&OnMouseActivate>(WM_MOUSEACTIVATE),
     };
     return entries;
 }

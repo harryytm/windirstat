@@ -732,6 +732,12 @@ static void PaintBackgroundMode(Gdiplus::Graphics& g)
     g.DrawLines(&pen, botChevron, 3);
 }
 
+static void PaintToolBarOverflow(Gdiplus::Graphics& g)
+{
+    Gdiplus::SolidBrush brush(Icons::Neutral());
+    for (const int x : { 9, 27, 45 }) g.FillEllipse(&brush, x, 27, 10, 10);
+}
+
 void CMainFrame::OnToggleViewBar(const UINT id)
 {
     const WindowRef bar = id == ID_VIEW_TOOLBAR ? WindowRef(&m_wndToolBar) : WindowRef(&m_wndStatusBar);
@@ -750,9 +756,11 @@ void CMainFrame::OnUpdateViewBarMenu(CCmdUI* state) const
 void CMainFrame::UpdateToolBarLayout()
 {
     m_wndToolBar.UpdateLayout();
+    m_wndToolBarOverflow.UpdateLayout();
     UpdateLayout();
     UpdateToolBarCommands();
     m_wndToolBar.RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW);
+    m_wndToolBarOverflow.RedrawWindow(RDW_INVALIDATE | RDW_UPDATENOW);
     LayoutWatcherFilter();
 }
 
@@ -775,12 +783,17 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
     if (!rebuildButtons)
     {
         m_wndToolBar.SetButtonSize(buttonSize);
+        m_wndToolBarOverflow.SetButtonSize(buttonSize);
         UpdateToolBarLayout();
         return;
     }
 
     // Resize buttons and images to match the selected toolbar size.
     m_wndToolBar.ResetButtons(buttonSize, imageSize);
+    m_wndToolBarOverflow.ResetButtons(buttonSize, imageSize);
+    m_wndToolBarOverflow.AddButton(WDS_TOOLBAR_OVERFLOW_ID,
+        m_wndToolBarOverflow.AddImage(CBitmap(Icons::MakeBitmap(imageSize, PaintToolBarOverflow))), {});
+    m_wndToolBarOverflow.SendNativeMessage(TB_ENABLEBUTTON, WDS_TOOLBAR_OVERFLOW_ID, TRUE);
 
     using Painter = std::function<void(Gdiplus::Graphics&)>;
     static const auto toolbarButtons = std::to_array<std::tuple<UINT, std::wstring_view, Painter>>({
@@ -1260,13 +1273,40 @@ void CMainFrame::OnUpdateToolsHashCache(CCmdUI* pCmdUI) const
     pCmdUI->Enable(!CWinDirStatModel::Get()->IsScanRunning());
 }
 
+void CMainFrame::OnToolBarOverflow()
+{
+    static constexpr std::array<UINT, 8> persistentCommands
+    {
+        ID_TREEMAP_ZOOMIN, ID_TREEMAP_ZOOMOUT,
+        ID_SCAN_BACKGROUND, ID_WATCHER_AUTOSCROLL,
+        ID_VIEW_GROUP_DUPLICATES_BY_FOLDER, ID_DUPE_FILTER_BRANCHES,
+        ID_DUPE_HIDE_ZERO_BYTE, ID_DUPE_HIDE_HARDLINKS,
+    };
+    UpdateToolBarCommands();
+    m_wndToolBarOverflowPopup.Show(m_wndToolBar, WindowRef(&m_wndToolBarOverflow), persistentCommands);
+}
+
+LRESULT CMainFrame::OnMouseActivate(WPARAM, const LPARAM lParam)
+{
+    if (m_wndToolBarOverflowPopup.IsWindowVisible() && m_wndToolBarOverflow.IsWindowVisible() &&
+        HIWORD(lParam) == WM_LBUTTONDOWN)
+    {
+        const DWORD pos = ::GetMessagePos();
+        if (m_wndToolBarOverflow.GetWindowRect().Contains({ GET_X_LPARAM(pos), GET_Y_LPARAM(pos) }))
+            return MA_ACTIVATEANDEAT;
+    }
+    return CallDefaultHandler();
+}
+
 void CMainFrame::OnViewWindowLayout()
 {
     const int idx = m_wndToolBar.GetButtonIndex(ID_VIEW_WINDOW_LAYOUT);
     CRect btnRect;
-    m_wndToolBar.GetButtonRect(idx, btnRect);
-    btnRect = m_wndToolBar.ToScreen(btnRect);
-    m_layoutPopup.ShowAtButton(btnRect);
+    const bool fromOverflow = (idx < 0 || !m_wndToolBar.GetButtonRect(idx, btnRect) ||
+        btnRect.right > m_wndToolBar.GetClientRect().Width()) &&
+        (m_wndToolBarOverflow.GetStyle() & WS_VISIBLE);
+    btnRect = fromOverflow ? m_wndToolBarOverflow.GetWindowRect() : m_wndToolBar.ToScreen(btnRect);
+    m_layoutPopup.ShowAtButton(btnRect, fromOverflow && !Localization::IsRightToLeft());
 }
 
 void CMainFrame::BuildSplitterLayout()

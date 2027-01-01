@@ -75,7 +75,7 @@ bool CLayoutPopup::Create(CWnd* parent)
     return CreateEx(WS_EX_TOOLWINDOW, className, nullptr, WS_POPUP | WS_BORDER, 0, 0, 1, 1, parent->Handle(), nullptr);
 }
 
-void CLayoutPopup::ShowAtButton(const CRect& buttonScreenRect)
+void CLayoutPopup::ShowAtButton(const CRect& buttonScreenRect, const bool alignRight)
 {
     m_selectedLayout = COptions::WindowLayout;
     m_hoveredLayout  = -1;
@@ -85,21 +85,7 @@ void CLayoutPopup::ShowAtButton(const CRect& buttonScreenRect)
     const int popupW = lastCard.right + margin;
     const int popupH = lastCard.bottom + margin;
 
-    // Default: anchor below the button, left-aligned
-    CPoint origin(buttonScreenRect.left, buttonScreenRect.bottom + ScaleForDpi(2));
-
-    // Fit to work area
-    MONITORINFO mi{ .cbSize = sizeof(mi) };
-    const HMONITOR hMon = MonitorFromPoint(origin, MONITOR_DEFAULTTONEAREST);
-    GetMonitorInfo(hMon, &mi);
-    const CRect work = mi.rcWork;
-
-    if (origin.x + popupW > work.right)
-        origin.x = work.right - popupW;
-    origin.x = std::max(origin.x, work.left);
-    if (origin.y + popupH > work.bottom)
-        origin.y = buttonScreenRect.top - popupH - ScaleForDpi(2);
-    origin.y = std::max(origin.y, work.top);
+    const CPoint origin = GetPopupOrigin(buttonScreenRect, { popupW, popupH }, alignRight, ScaleForDpi(2));
 
     SetWindowPos(nullptr, origin.x, origin.y, popupW, popupH,
         SWP_NOZORDER | SWP_SHOWWINDOW);

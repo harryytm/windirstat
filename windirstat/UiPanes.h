@@ -11,6 +11,7 @@
 
 inline constexpr UINT WDS_PANE_ID_BASE = 0xE900;
 inline constexpr UINT WDS_TOOLBAR_ID = 0xE81B;
+inline constexpr UINT WDS_TOOLBAR_OVERFLOW_ID = 0xE81C;
 inline constexpr UINT WDS_STATUS_BAR_ID = 0xE801;
 
 // -----------------------------------------------------------------------------
@@ -277,15 +278,31 @@ public:
     }
     int AddImage(const CBitmap& bmp);
 
-    bool Create(CWnd* parent)
+    bool Create(CWnd* parent, const UINT id = WDS_TOOLBAR_ID,
+        const DWORD extraStyle = WS_VISIBLE | TBSTYLE_LIST,
+        const DWORD exStyle = TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_HIDECLIPPEDBUTTONS)
     {
-        constexpr DWORD style = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS |
-            TBSTYLE_LIST | CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER | TBSTYLE_TRANSPARENT;
-        const CRect rect(0, 0, 0, 0);
-        if (!CreateEx(0, TOOLBARCLASSNAMEW, nullptr, style, rect, parent, WDS_TOOLBAR_ID)) return false;
+        const DWORD style = WS_CHILD | WS_CLIPCHILDREN | TBSTYLE_FLAT | TBSTYLE_TOOLTIPS |
+            CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER | TBSTYLE_TRANSPARENT | extraStyle;
+        if (!CreateEx(0, TOOLBARCLASSNAMEW, nullptr, style, CRect(), parent, id)) return false;
         SendNativeMessage(TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON));
-        SendNativeMessage(TB_SETEXTENDEDSTYLE, 0, TBSTYLE_EX_MIXEDBUTTONS | TBSTYLE_EX_HIDECLIPPEDBUTTONS);
+        SendNativeMessage(TB_SETEXTENDEDSTYLE, 0, exStyle);
         return true;
+    }
+
+    int GetVisibleWidth(const int maxWidth = INT_MAX) const
+    {
+        for (int i = GetButtonCount(); i-- > 0;)
+        {
+            TBBUTTON button{};
+            CRect rect;
+            if (!SendNativeMessage(TB_GETBUTTON, static_cast<WPARAM>(i), &button) ||
+                (button.fsState & TBSTATE_HIDDEN) != 0 || (button.fsStyle & BTNS_SEP) != 0 ||
+                !GetButtonRect(i, rect))
+                continue;
+            if (rect.right <= maxWidth) return rect.right;
+        }
+        return 0;
     }
 
     int GetButtonCount() const { return static_cast<int>(SendNativeMessage(TB_BUTTONCOUNT)); }
@@ -308,6 +325,7 @@ public:
         SendNativeMessage(TB_INSERTBUTTONW, GetButtonCount(), &button);
     }
     void SetButtonSize(const SIZE& buttonSize) noexcept { m_buttonSize = buttonSize; }
+    int GetImageSize() const noexcept { return m_imageSize; }
     void UpdateLayout()
     {
         SendNativeMessage(TB_SETIMAGELIST, 0, m_imageList.Get());
@@ -393,6 +411,51 @@ private:
     ImageList m_disabledImageList{ ImageList_Destroy };
     int m_imageSize = 16;
     CSize m_buttonSize{ 23, 22 };
+};
+
+// -----------------------------------------------------------------------------
+// CToolBarOverflowPopup - Vertical icon-only popup for clipped toolbar buttons
+// -----------------------------------------------------------------------------
+class CToolBarOverflowPopup final : public MessageTarget<CToolBarOverflowPopup, CWnd>
+{
+public:
+    bool Create(CWnd* parent);
+    void Show(CToolBar& source, WindowRef trigger, std::span<const UINT> persistentCommands = {});
+    void Dismiss();
+    void RefreshCommands()
+    {
+        if (IsWindowVisible() && m_owner != nullptr) m_bar.UpdateCommands(*m_owner);
+    }
+
+    static std::span<const RouteEntry> Routes()
+    {
+        static constexpr std::array entries
+        {
+            Route::Window<&OnPaint>(WM_PAINT),
+            Route::Window<&OnEraseBkgnd>(WM_ERASEBKGND),
+            Route::Window<&OnActivate>(WM_ACTIVATE),
+            Route::Window<&OnKeyDown>(WM_KEYDOWN),
+        };
+        return entries;
+    }
+
+private:
+    int PopulateButtons(const CToolBar& source, const CSize& buttonSize);
+    bool OnCommand(WPARAM wParam, LPARAM lParam) override;
+    void OnPaint();
+    LRESULT OnActivate(const WPARAM wParam, LPARAM)
+    {
+        if (LOWORD(wParam) == WA_INACTIVE && IsWindowVisible()) Dismiss();
+        return CallDefaultHandler();
+    }
+    void OnKeyDown(const UINT nChar, UINT, UINT) { if (nChar == VK_ESCAPE) Dismiss(); }
+    bool OnEraseBkgnd(CDC*) const { return true; }
+
+    CToolBar m_bar;
+    CToolBar* m_source = nullptr;
+    CWnd* m_owner = nullptr;
+    WindowRef m_trigger;
+    std::span<const UINT> m_persistentCommands;
 };
 
 // -----------------------------------------------------------------------------
