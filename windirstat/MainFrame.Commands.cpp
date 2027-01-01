@@ -29,10 +29,17 @@ void CMainFrame::OnUpdateToolsRecovery(CCmdUI* pCmdUI) const
     pCmdUI->Enable(IsElevationActive());
 }
 
-void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, UINT, const bool bSysMenu)
+void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, const UINT index, const bool bSysMenu)
 {
     if (bSysMenu || !pPopupMenu) return;
     UpdateMenuCommands(pPopupMenu);
+
+    // Update dynamic submenus (Compress, Custom Cleanup) on menu bar popups.
+    if (const MenuRef mainMenu = GetMenu(); mainMenu != nullptr &&
+        mainMenu.GetSubMenu(static_cast<int>(index)).Handle() == pPopupMenu.Handle())
+    {
+        UpdateDynamicMenuItems(pPopupMenu, mainMenu);
+    }
 
     if (const auto [explorerMenu, explorerMenuPos] = LocateNamedMenu(pPopupMenu,
         Localization::Lookup(IDS_MENU_EXPLORER_MENU), false); explorerMenu != nullptr)
@@ -96,8 +103,6 @@ void CMainFrame::UpdateCleanupMenu(MenuRef menu, const bool triggerAsync)
         menu.Modify(menuId, MF_BYCOMMAND | MF_STRING, menuId, label);
         menu.EnableItem(menuId, state);
     }
-
-    if (triggerAsync) UpdateDynamicMenuItems(menu);
 
     // Keep one background query alive until its results are collected by the UI.
     if (!triggerAsync || m_shuttingDown || m_cleanupQuery.valid()) return;
