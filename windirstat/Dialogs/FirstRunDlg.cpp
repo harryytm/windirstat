@@ -170,6 +170,7 @@ bool CFirstRunDlg::OnInitDialog()
     }
 
     DarkMode::AdjustControls(Handle());
+    UpdateElevationShield();
 
     if (m_state.focusControlId != 0)
     {

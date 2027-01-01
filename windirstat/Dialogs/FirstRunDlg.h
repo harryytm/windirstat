@@ -48,6 +48,7 @@ private:
     void OnLanguageChanged();
     void OnDarkModeChanged();
     void OnFontSizeChanged();
+    void UpdateElevationShield() { if (IsElevationAvailable()) GetDlgItem(IDOK).SetElevationShield(IsChecked(IDC_AUTO_ELEVATE)); }
 
     CComboBox m_combo;
     CComboBox m_darkModeCombo;
@@ -66,6 +67,7 @@ inline std::span<const RouteEntry> CFirstRunDlg::Routes()
         Route::Control<&OnLanguageChanged>(CBN_SELENDOK, IDC_COMBO),
         Route::Control<&OnDarkModeChanged>(CBN_SELENDOK, IDC_DARK_MODE),
         Route::Control<&OnFontSizeChanged>(CBN_SELENDOK, IDC_FONT_SIZE),
+        Route::Control<&UpdateElevationShield>(BN_CLICKED, IDC_AUTO_ELEVATE),
     };
     return entries;
 }

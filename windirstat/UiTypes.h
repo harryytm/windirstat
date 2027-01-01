@@ -353,6 +353,7 @@ public:
     bool SetItemInfo(UINT item, const MENUITEMINFOW* info, ItemLookup lookup = ItemLookup::Position) const;
     UINT ShowPopup(UINT flags, POINT pt, WindowRef window, LPTPMPARAMS lptpm = nullptr) const;
     void SetItemEnabled(int position, bool enable) const noexcept;
+    void SetElevationShield(UINT id, WindowRef window, bool required = true) const;
 };
 
 class CMenu final : public MenuRef
@@ -883,6 +884,10 @@ public:
     HFONT GetFont() const noexcept { return reinterpret_cast<HFONT>(::SendMessageW(m_hWnd, WM_GETFONT, 0, 0)); }
     void SetFont(const HFONT font) const noexcept { ::SendMessageW(m_hWnd, WM_SETFONT, reinterpret_cast<WPARAM>(font), true); }
     void SetRedraw(const bool bRedraw = true) const noexcept { ::SendMessageW(m_hWnd, WM_SETREDRAW, static_cast<WPARAM>(bRedraw), 0); }
+    void SetElevationShield(const bool required = true) const noexcept
+    {
+        if (m_hWnd != nullptr) ::SendMessageW(m_hWnd, BCM_SETSHIELD, 0, required ? 1 : 0);
+    }
 
     bool CopyTextToClipboard(std::wstring_view text) const;
 

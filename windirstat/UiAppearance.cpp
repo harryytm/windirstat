@@ -225,7 +225,7 @@ static CRect RenderScaledMenuItem(const ScaledMenuItem& item, MEASUREITEMSTRUCT*
         const GdiObjectSelection selectBitmap(&memory, item.bitmap);
         if (bitmap.bmBitsPixel == 32)
             AlphaBlend(dc, x, y, width, height, memory, 0, 0, bitmap.bmWidth, bitmap.bmHeight,
-                BLENDFUNCTION{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA });
+                BLENDFUNCTION{ AC_SRC_OVER, 0, static_cast<BYTE>(disabled ? 128 : 255), AC_SRC_ALPHA });
         else StretchBlt(dc, x, y, width, height, memory, 0, 0, bitmap.bmWidth, bitmap.bmHeight, SRCCOPY);
     }
     else if (!item.menuBar && (draw->itemState & ODS_CHECKED) != 0)
@@ -1037,6 +1037,52 @@ UINT MenuRef::ShowPopup(const UINT flags, const POINT pt, WindowRef window,
 void MenuRef::SetItemEnabled(const int position, const bool enable) const noexcept
 {
     if (position >= 0) EnableItem(position, MF_BYPOSITION | (enable ? MF_ENABLED : MF_DISABLED | MF_GRAYED));
+}
+
+static HBITMAP GetMenuShieldBitmap(const WindowRef window)
+{
+    const int size = ScaleForScreenDpi(16, window);
+    static int cachedSize = 0;
+    static CBitmap cachedShield;
+    if (cachedSize == size && cachedShield) return cachedShield;
+
+    SmartPointer icon(DestroyIcon, HICON{});
+    ICONINFO iconInfo{};
+    if (FAILED(LoadIconWithScaleDown(nullptr, IDI_SHIELD, size, size, &icon)) || !GetIconInfo(icon, &iconInfo))
+        return nullptr;
+
+    const CBitmap color(iconInfo.hbmColor), mask(iconInfo.hbmMask);
+    const auto source = color.Info();
+    if (!source) return nullptr;
+
+    BITMAPINFO bitmapInfo{ .bmiHeader{ .biSize = sizeof(BITMAPINFOHEADER), .biWidth = source->bmWidth,
+        .biHeight = -source->bmHeight, .biPlanes = 1, .biBitCount = 32, .biCompression = BI_RGB } };
+    void* bits = nullptr;
+    CBitmap dib(CreateDIBSection(nullptr, &bitmapInfo, DIB_RGB_COLORS, &bits, nullptr, 0));
+    if (!dib || bits == nullptr ||
+        GetDIBits(CClientDC(nullptr), color, 0, source->bmHeight, bits, &bitmapInfo, DIB_RGB_COLORS) != source->bmHeight)
+        return nullptr;
+
+    const std::span pixels(static_cast<RGBQUAD*>(bits), static_cast<size_t>(source->bmWidth) * source->bmHeight);
+    if (std::ranges::none_of(pixels, [](const RGBQUAD& p) { return p.rgbReserved != 0; })) return nullptr;
+    for (RGBQUAD& p : pixels)
+    {
+        p.rgbRed   = static_cast<BYTE>((p.rgbRed   * p.rgbReserved + 127) / 255);
+        p.rgbGreen = static_cast<BYTE>((p.rgbGreen * p.rgbReserved + 127) / 255);
+        p.rgbBlue  = static_cast<BYTE>((p.rgbBlue  * p.rgbReserved + 127) / 255);
+    }
+
+    cachedSize = size;
+    cachedShield = std::move(dib);
+    return cachedShield;
+}
+
+void MenuRef::SetElevationShield(const UINT id, const WindowRef window, const bool required) const
+{
+    if (m_hMenu == nullptr) return;
+    const MENUITEMINFOW info{ .cbSize = sizeof(info), .fMask = MIIM_BITMAP,
+        .hbmpItem = required ? GetMenuShieldBitmap(window) : nullptr };
+    SetItemInfo(id, &info, ItemLookup::Command);
 }
 
 MenuRef WindowRef::GetMenu() const

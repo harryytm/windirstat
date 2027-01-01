@@ -240,9 +240,9 @@ public:
 private:
     static bool TryOpenFileInExplorer(const CItem* item, const std::wstring& verb);
     static bool ConfirmOperation(std::wstring_view operationId, Setting<bool>& prompt,
-        std::wstring_view detail = {});
+        std::wstring_view detail = {}, bool elevationShield = false);
     static bool ConfirmOperation(std::wstring_view operationId, Setting<bool>& prompt,
-        std::span<CItem* const> affectedItems, std::wstring_view detail = {});
+        std::span<CItem* const> affectedItems, std::wstring_view detail = {}, bool elevationShield = false);
     void RemoveLocalProfiles(std::wstring_view operationId, std::wstring_view whereClause) const;
     void NotifyPanesExcept(CWnd* sender, MODEL_CHANGE change = MODEL_CHANGE_NONE, CItem* item = nullptr);
 

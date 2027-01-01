@@ -10,6 +10,7 @@
 #include "Layout.h"
 
 struct WdsMessageBoxResult { int nID; bool isChecked; };
+inline constexpr UINT MB_ELEVATIONSHIELD = 0x10000000;
 
 // -----------------------------------------------------------------------------
 // CMessageBoxDlg - Themed message box with optional item list and checkbox
@@ -119,6 +120,7 @@ private:
     std::array<CButton, 3> m_buttons;
     CSize m_initialSize{};
     bool m_autoWidth = false;
+    bool m_elevationShield = false;
     int m_listGap = 0;
     int m_minListTop = 0;
 

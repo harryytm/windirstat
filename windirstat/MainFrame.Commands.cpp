@@ -71,6 +71,15 @@ void CMainFrame::OnInitMenuPopup(MenuRef pPopupMenu, const UINT index, const boo
         }
     }
 
+    if (!IsElevationActive() && pPopupMenu.GetItemState(ID_RUN_ELEVATED, MF_BYCOMMAND) != static_cast<UINT>(-1))
+        pPopupMenu.SetElevationShield(ID_RUN_ELEVATED, *this);
+
+    if (IsElevationAvailable() && pPopupMenu.GetItemState(ID_CLEANUP_DISM_ANALYZE, MF_BYCOMMAND) != static_cast<UINT>(-1))
+    {
+        for (const UINT id : { ID_CLEANUP_DISM_ANALYZE, ID_CLEANUP_DISM_NORMAL, ID_CLEANUP_DISM_RESET })
+            pPopupMenu.SetElevationShield(id, *this);
+    }
+
     // update cleanup menu if this is the cleanup submenu
     if (pPopupMenu.GetItemState(ID_CLEANUP_EMPTY_BIN, MF_BYCOMMAND) != static_cast<UINT>(-1))
     {
@@ -265,6 +274,11 @@ void CMainFrame::UpdateToolsMenu(MenuRef menu) const
         shadowCopyMenu.Append(MF_STRING, ID_TOOLS_SHADOW_COPY_BASE + driveIndex, displayName);
         defragMenu.Append(MF_STRING, ID_TOOLS_DEFRAG_BASE + driveIndex, displayName);
         chkdskMenu.Append(MF_STRING, ID_TOOLS_CHKDSK_BASE + driveIndex, displayName);
+        if (IsElevationAvailable())
+        {
+            defragMenu.SetElevationShield(ID_TOOLS_DEFRAG_BASE + driveIndex, *this);
+            chkdskMenu.SetElevationShield(ID_TOOLS_CHKDSK_BASE + driveIndex, *this);
+        }
     }
 }
 

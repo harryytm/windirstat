@@ -32,6 +32,7 @@ CMessageBoxDlg::CMessageBoxDlg(const std::wstring& message, const std::wstring& 
     , m_checkboxText(checkBoxText)
     , m_list(std::move(listViewItems))
     , m_checkboxChecked(checkBoxValue)
+    , m_elevationShield((type & MB_ELEVATIONSHIELD) != 0)
 {
     static constexpr auto buttonTypes = []
     {
@@ -168,6 +169,7 @@ bool CMessageBoxDlg::OnInitDialog()
         button.SubclassDlgItem(IDC_MESSAGE_BUTTONLEFT + static_cast<UINT>(i), this);
         button.ShowWindow(id != 0 ? SW_SHOW : SW_HIDE);
         button.SetText(Localization::Lookup(label));
+        if (m_elevationShield && (id == IDYES || id == IDOK)) button.SetElevationShield();
     }
 
     // Set display icon
@@ -547,7 +549,7 @@ bool CMessageBoxDlg::OnEraseBkgnd(CDC* pDC) const
 // Global wrapper functions
 int ShowMessageBox(const std::wstring& message, const UINT type)
 {
-    if (!DarkMode::IsDarkModeActive())
+    if (!DarkMode::IsDarkModeActive() && (type & MB_ELEVATIONSHIELD) == 0)
         return MessageBoxW(GetDialogOwner(), message.c_str(), wds::strWinDirStat, type);
 
     return ShowMessageBox(nullptr, message, wds::strWinDirStat, type);
@@ -555,7 +557,7 @@ int ShowMessageBox(const std::wstring& message, const UINT type)
 
 int ShowMessageBox(const HWND wnd, const std::wstring& message, const std::wstring& title, const UINT type)
 {
-    if (!DarkMode::IsDarkModeActive())
+    if (!DarkMode::IsDarkModeActive() && (type & MB_ELEVATIONSHIELD) == 0)
     {
         return MessageBox(wnd, message.c_str(), title.c_str(), type);
     }

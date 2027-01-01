@@ -828,13 +828,13 @@ void CWinDirStatModel::RefreshItem(std::vector<CItem*> items) const
 }
 
 bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Setting<bool>& prompt,
-    const std::wstring_view detail)
+    const std::wstring_view detail, const bool elevationShield)
 {
-    return ConfirmOperation(operationId, prompt, std::span<CItem* const>{}, detail);
+    return ConfirmOperation(operationId, prompt, std::span<CItem* const>{}, detail, elevationShield);
 }
 
 bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Setting<bool>& prompt,
-    const std::span<CItem* const> affectedItems, const std::wstring_view detail)
+    const std::span<CItem* const> affectedItems, const std::wstring_view detail, const bool elevationShield)
 {
     if (!prompt) return true;
 
@@ -848,7 +848,8 @@ bool CWinDirStatModel::ConfirmOperation(const std::wstring_view operationId, Set
 
     const auto [nID, isChecked] = CMessageBoxDlg::Show(
         Localization::Lookup(IDS_OPERATION_CONFIRMATION), affectedPaths,
-        Localization::Lookup(IDS_DONT_SHOW_AGAIN), false, MB_YESNO | MB_ICONWARNING, GetMainWindow(),
+        Localization::Lookup(IDS_DONT_SHOW_AGAIN), false,
+        MB_YESNO | MB_ICONWARNING | (elevationShield ? MB_ELEVATIONSHIELD : 0), GetMainWindow(),
         affectedPaths.empty() ? CSize{} : CSize{ 600, 400 }, Localization::Lookup(IDS_DELETE_TITLE),
         operation);
 
