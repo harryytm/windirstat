@@ -249,7 +249,7 @@ public:
     void UpdateFrameTitleForScan(std::wstring_view scanName = {});
     void UpdateAllPanes(CWnd* sender, MODEL_CHANGE change, CItem* item) const;
     void RebuildToolBar(bool rebuildButtons = true);
-    void SetWatcherToolBarButtons(bool visible, bool updateLayout = true);
+    void UpdateTabToolBarButtons(FileTab activeTab, bool updateLayout = true);
     void RebuildLayout(bool resetPositions = false);
     void UpdateToolBarCommands() { m_wndToolBar.UpdateCommands(*this); }
     bool Create();

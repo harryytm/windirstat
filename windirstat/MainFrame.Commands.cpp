@@ -688,6 +688,7 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
         { ID_CLEANUP_EXPLORER_SELECT, IDS_CLEANUP_EXPLORER_SELECT, Icons::PaintExplorerSelect},
         { ID_EDIT_COPY_CLIPBOARD,     IDS_EDIT_COPY_CLIPBOARD,     Icons::PaintEditCopyClipboard},
         { ID_CLEANUP_OPEN_IN_CONSOLE, IDS_CLEANUP_OPEN_IN_CONSOLE, Icons::PaintOpenInConsole},
+        { ID_SEARCH_SELECT_ALL,       IDS_SEARCH_SELECT_ALL,       Icons::PaintSelectAll},
         { ID_CLEANUP_PROPERTIES,      IDS_CLEANUP_PROPERTIES,      Icons::PaintProperties},
         { ID_SEPARATOR,               {},{}},
         { ID_CLEANUP_DELETE_BIN,      IDS_CLEANUP_DELETE_BIN,      Icons::PaintDeleteBin},
@@ -742,24 +743,33 @@ void CMainFrame::RebuildToolBar(const bool rebuildButtons)
         m_wndToolBar.AddButton(id, index, Localization::Lookup(text));
     }
 
-    // The watcher buttons are contextual and only shown while its tab is active
-    SetWatcherToolBarButtons(m_fileTabbedView != nullptr &&
-        m_fileTabbedView->IsActive(FileTab::Watcher), false);
+    // Show contextual toolbar buttons only while their tab is active.
+    UpdateTabToolBarButtons(m_fileTabbedView != nullptr ?
+        m_fileTabbedView->GetActiveTab() : FileTab::Tree, false);
 
     UpdateToolBarLayout();
 }
 
-void CMainFrame::SetWatcherToolBarButtons(const bool visible, const bool updateLayout)
+void CMainFrame::UpdateTabToolBarButtons(const FileTab activeTab, const bool updateLayout)
 {
     if (m_wndToolBar.Handle() == nullptr) return;
 
-    // The group spans the separator before the caption label through the last button
-    const int labelIndex = m_wndToolBar.GetButtonIndex(ID_WATCHER_LABEL);
-    if (labelIndex < 1) return;
+    struct TabToolBarGroup { FileTab tab; UINT anchorId; int firstOffset; int count; };
+    static constexpr std::array groups
+    {
+        TabToolBarGroup{ FileTab::Search,  ID_SEARCH_SELECT_ALL, 0, 1 },
+        // The watcher group spans the separator before the caption label through the last button.
+        TabToolBarGroup{ FileTab::Watcher, ID_WATCHER_LABEL,    -1, 6 },
+    };
 
     bool changed = false;
-    for (const int index : std::views::iota(labelIndex - 1, labelIndex + 5))
-        changed |= m_wndToolBar.SetButtonVisible(index, visible);
+    for (const auto& [tab, anchorId, firstOffset, count] : groups)
+    {
+        const int anchor = m_wndToolBar.GetButtonIndex(anchorId);
+        if (anchor + firstOffset < 0) continue;
+        for (const int index : std::views::iota(anchor + firstOffset, anchor + firstOffset + count))
+            changed |= m_wndToolBar.SetButtonVisible(index, activeTab == tab);
+    }
 
     // Recompute button locations and repaint even when docked toolbar extents stay unchanged.
     if (changed && updateLayout) UpdateToolBarLayout();

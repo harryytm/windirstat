@@ -250,6 +250,18 @@ namespace Icons
     void PaintDelete(Graphics& g)    { PaintBin(g, C(204, 0, 0), C(204, 40, 40)); }
     void PaintDeleteBin(Graphics& g) { PaintBin(g, Neutral(), Neutral(), true); }
 
+    void PaintSelectAll(Graphics& g)
+    {
+        const Pen framePen(Neutral(), 4);
+        g.DrawRectangle(&framePen, 8, 8, 48, 48);
+        Pen checkPen(C(0, 102, 204), 6);
+        checkPen.SetStartCap(LineCapRound);
+        checkPen.SetEndCap(LineCapRound);
+        checkPen.SetLineJoin(LineJoinRound);
+        const Point checkPts[] = { {18, 33}, {28, 43}, {46, 21} };
+        g.DrawLines(&checkPen, checkPts, static_cast<INT>(std::size(checkPts)));
+    }
+
     void PaintExplorerSelect(Graphics& g)
     {
         PaintDocument(g);
