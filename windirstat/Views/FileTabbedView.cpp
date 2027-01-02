@@ -95,7 +95,7 @@ LRESULT CFileTabbedView::OnChangeActiveTab(const WPARAM wp, LPARAM)
         CFileDupeControl::Get()->SortItems();
     }
 
-    // Show search and watcher buttons for the active tab
+    // Show contextual toolbar buttons only while their tab is active.
     if (CMainFrame::Get() != nullptr)
         CMainFrame::Get()->UpdateTabToolBarButtons(static_cast<FileTab>(wp));
 

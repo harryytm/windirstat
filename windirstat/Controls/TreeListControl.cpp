@@ -874,6 +874,12 @@ void CTreeListControl::OnItemContextMenu(const CPoint pt)
         sub.Remove(ID_CLEANUP_CREATE_HARDLINK, MF_BYCOMMAND);
     }
 
+    // Search result selection applies only in the search results list.
+    if (m_logicalFocus != LF_SEARCHLIST)
+    {
+        sub.Remove(ID_SEARCH_SELECT_ALL, MF_BYCOMMAND);
+    }
+
     // Update dynamic menu items
     CMainFrame::Get()->UpdateDynamicMenuItems(sub, m_contextMenu);
 

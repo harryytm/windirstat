@@ -98,6 +98,7 @@ namespace Icons
 
     void PaintDelete(Graphics& g);
     void PaintDeleteBin(Graphics& g);
+    void PaintSelectAll(Graphics& g);
     void PaintExplorerSelect(Graphics& g);
     void PaintOpenInConsole(Graphics& g);
     void PaintOpenSelected(Graphics& g);

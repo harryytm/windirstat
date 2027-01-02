@@ -234,36 +234,35 @@ function Test-SearchEmptyRecycle {
     $root = New-TestTree
     $kept = Join-Path $root 'kept'
     [IO.Directory]::CreateDirectory((Join-Path $kept 'inner')) | Out-Null
-    $app = Start-TestApp @($root)
+    $filteredDir = Join-Path $root 'filtered-only'
+    $filteredFile = New-TestFile (Join-Path $filteredDir 'filtered.bin') 37
+    $app = Start-TestApp @($root) -Settings @{
+        Options = @{ ShowDeleteToRecycleBinWarning = 1 }
+        DriveSelect = @{ FilteringExcludeFiles = 'filtered.bin' }
+    }
     $tree = Get-AppList $app -AllFiles
     Select-AppRows $app $tree @($root)
-    Invoke-AppCommand $app 'ID_CLEANUP_SEARCH_EMPTY'
-    Wait-AppIdle $app
+    Invoke-AppCommand $app 'ID_CLEANUP_SEARCH_EMPTY' -Wait
     $results = Get-AppList $app -TabName 'Search Results'
     $expected = @('empty', 'empty\nested', 'kept', 'kept\inner' | ForEach-Object { Join-Path $root $_ })
     Wait-Until { @($expected | Where-Object { $_ -notin [NativeListViewHelper]::GetItemTexts($results) }).Count -eq 0 } `
         'The search lists every empty folder, nested ones included' | Out-Null
+    Assert-True ($filteredDir -notin (Get-AppListPaths $results)) `
+        'A folder containing only a filtered file is excluded by the on-disk check'
 
-    # Select All has to take the focus along, or Recycle would act on the root still selected in the tree
+    # Select All has to take the focus along, or Recycle would act on the root still selected in the tree.
     Assert-True ([NativeListViewHelper]::FocusListView($app.ExtensionList)) 'Another list holds the focus before Select All'
     Invoke-AppCommand $app 'ID_SEARCH_SELECT_ALL'
 
-    # A selected folder stands for the results nested in it, so only the topmost ones stay selected
+    # A selected folder stands for the results nested in it, so only the topmost ones stay selected.
     Wait-Until {
         [NativeListViewHelper]::GetSelectedCount($results) -eq 2 -and
         [TestDesktop]::Focus($app.Window) -eq $results -and (Get-AppCommandState $app 'ID_CLEANUP_DELETE_BIN').Enabled
     } 'Select All selects every result, without the summary row, and focuses the results' -StableMilliseconds 150 | Out-Null
     Invoke-AppCommand $app 'ID_CLEANUP_DELETE_BIN'
 
-    # The file only appears while the prompt is open, so only the deletion after the prompt sees it
-    $prompt = Wait-Until {
-        @([TestDesktop]::Windows($app.Process.Id) | Where-Object {
-            [TestDesktop]::Class($_) -eq '#32770' -and [TestDesktop]::IsWindowVisible($_) -and
-            @([TestDesktop]::Children($_) | Where-Object {
-                [TestDesktop]::Class($_) -eq 'Button' -and [TestDesktop]::ControlText($_).Replace('&', '').Trim() -eq 'Yes'
-            }).Count
-        } | Select-Object -First 1)
-    } 'Recycling asks for confirmation first' -Seconds 20
+    # The file only appears while the prompt is open, so only deletion after confirmation sees it.
+    $prompt = Wait-Until { Get-AppDialog $app 'IDC_MESSAGE_LISTVIEW' } 'Recycling asks for confirmation first' -Seconds 20
     $added = New-TestFile (Join-Path $kept 'added-after-search.txt') 41
     Close-AppDialog $prompt -ButtonName 'Yes'
     Wait-AppIdle $app
@@ -274,7 +273,10 @@ function Test-SearchEmptyRecycle {
         Assert-True (-not [IO.Directory]::Exists((Join-Path $kept 'inner'))) `
             'A folder that stayed empty goes even when its parent stays'
         Assert-True ([IO.File]::Exists($added)) 'A file put into a listed folder while the prompt was open stays'
+        Assert-True ([IO.File]::Exists($filteredFile)) 'A folder holding only a filtered file stays intact'
         Assert-True ([IO.File]::Exists((Join-Path $root 'beta\untouched.txt'))) 'Nothing outside the results is touched'
+        Wait-Until { $kept -notin (Get-AppListPaths $results) } `
+            'The parent that gained a file is dropped from Search Results after refresh' | Out-Null
     } finally { Remove-RecycledEntries $recycled }
 }
 
@@ -289,22 +291,24 @@ function Test-SearchSelectAll {
     for ($index = 0; $index -lt $count; ++$index) { [IO.File]::WriteAllBytes((Join-Path $many "hit$index.txt"), [byte[]]@()) }
     $app = Start-TestApp @($root)
     Get-AppList $app -AllFiles | Out-Null
-    $dialog = Open-AppDialog $app 'ID_SEARCH' 'IDC_SEARCH_TERM'
-    [TestDesktop]::SetText((Get-DialogControl $dialog 'IDC_SEARCH_TERM'), 'hit')
-    Set-DialogCheck $dialog 'IDC_SEARCH_REGEX' $false
-    Set-DialogCheck $dialog 'IDC_SEARCH_FOLDERS' $true
-    Close-AppDialog $dialog 1
-    $results = Get-AppList $app -TabName 'Search Results'
+    $results = Invoke-AppSearch $app 'hit' -Folders $true
     Wait-Until { [NativeListViewHelper]::GetItemCount($results) -eq ($count + 3) } `
         'The text search lists the folder, the file inside it and every other match' | Out-Null
     Assert-True ((Get-AppCommandState $app 'ID_SEARCH_SELECT_ALL').Enabled) 'Select All is available for a text search'
 
-    # The folder stands for the file inside it, so that file does not stay selected
+    # The folder stands for the file inside it, so that file does not stay selected.
     Assert-True ([NativeListViewHelper]::FocusListView($app.ExtensionList)) 'Another list holds the focus before Select All'
     Invoke-AppCommand $app 'ID_SEARCH_SELECT_ALL'
     Wait-Until {
         [NativeListViewHelper]::GetSelectedCount($results) -eq ($count + 1) -and [TestDesktop]::Focus($app.Window) -eq $results
     } 'Select All selects every text search result, without the summary row, and focuses the results' -StableMilliseconds 150 | Out-Null
+
+    Select-AppRows $app $results @($hitDir)
+    Assert-True ([NativeListViewHelper]::FocusListView($results)) 'Search results hold keyboard focus before Ctrl+A'
+    Invoke-AppKeys $app '^a'
+    Wait-Until {
+        [NativeListViewHelper]::GetSelectedCount($results) -eq ($count + 1)
+    } 'Ctrl+A selects every search result without the summary row' -StableMilliseconds 150 | Out-Null
 }
 
 Register-Scenario interaction.search-recovery Interaction `
@@ -327,8 +331,8 @@ Register-Scenario interaction.search-refresh.large Interaction `
     'Large search refresh remains responsive and preserves surviving results and selections' `
     Test-SearchRefreshLarge -Tags External,Extended -Requires Windows,Desktop
 Register-Scenario interaction.search-empty-recycle Interaction `
-    'Recycling selected empty-folder results only takes folders that are still empty' `
-    Test-SearchEmptyRecycle -Tags Desktop,Filesystem,External -Requires Windows,Desktop,Ntfs
+    'Recycling selected empty-folder results only takes folders that are still empty on disk' `
+    Test-SearchEmptyRecycle -Tags Filesystem,External -Requires Windows,Desktop
 Register-Scenario interaction.search-select-all Interaction `
-    'Select All selects every result of a text search' `
-    Test-SearchSelectAll -Tags Desktop,Filesystem -Requires Windows,Desktop
+    'Select All selects every result of a search without the summary row' `
+    Test-SearchSelectAll -Tags Filesystem -Requires Windows,Desktop

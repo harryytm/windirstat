@@ -117,8 +117,25 @@ public:
     void RebuildRegisteredExtensions();
     bool IsDeleting() const noexcept { return m_deleting; }
     void CancelDeletions(bool abandon);
-    static bool IsEmptyFolderOnDisk(const CItem* item, std::unordered_map<const CItem*, bool>& checkedFolders);
-    static std::vector<CItem*> CollectEmptyFolders(const std::vector<CItem*>& roots);
+    class EmptyFolderCache final
+    {
+    public:
+        explicit EmptyFolderCache(size_t reserveCount = 0);
+        ~EmptyFolderCache();
+        EmptyFolderCache(const EmptyFolderCache&) = delete;
+        EmptyFolderCache& operator=(const EmptyFolderCache&) = delete;
+        bool IsEmpty(const CItem* item);
+
+    private:
+        enum class ChildrenState : uint8_t { AllEmpty, Pending, NonEmpty };
+        struct VolumeState;
+        ChildrenState CheckChildren(const CItem* folder);
+        bool VerifyFolderOnDisk(const CItem* folder);
+        std::unordered_map<const CItem*, bool> m_checkedFolders;
+        std::unordered_map<const CItem*, std::unique_ptr<VolumeState>> m_volumeStates;
+        std::vector<const CItem*> m_stack;
+    };
+    static std::vector<CItem*> CollectEmptyFolders(std::vector<CItem*> roots);
     void SetZoomItem(CItem* item);
     void PerformUserDefinedCleanup(USERDEFINEDCLEANUP* udc, const CItem* item);
     void RefreshAfterUserDefinedCleanup(const USERDEFINEDCLEANUP* udc, CItem* item, std::vector<CItem*> & refreshQueue) const;

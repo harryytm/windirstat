@@ -6,10 +6,10 @@
 
 #include "pch.h"
 #include "ItemSearch.h"
+#include "FileSearchControl.h"
 #include "FileTabbedView.h"
-#include "FileTreeView.h"
 
-CFileSearchControl::CFileSearchControl() : CTreeListControl(COptions::SearchViewColumnOrder.Ptr(), COptions::SearchViewColumnWidths.Ptr(), COptions::SearchViewColumnVisibility.Ptr(), LF_SEARCHLIST, false)
+CFileSearchControl::CFileSearchControl() : MessageTarget(COptions::SearchViewColumnOrder.Ptr(), COptions::SearchViewColumnWidths.Ptr(), COptions::SearchViewColumnVisibility.Ptr(), LF_SEARCHLIST, false)
 {
     m_singleton = this;
 }
@@ -68,14 +68,11 @@ bool SearchCriteria::MatchesSize(const CItem* item) const
     return (!physicalMinimum || physical >= *physicalMinimum) && (!physicalMaximum || physical <= *physicalMaximum);
 }
 
-bool SearchCriteria::Matches(const CItem* item, std::unordered_map<const CItem*, bool>* checkedFolders) const
+bool SearchCriteria::Matches(const CItem* item, CWinDirStatModel::EmptyFolderCache* emptyFolderCache) const
 {
-    // Recheck empty-folder results on disk
     if (emptyFoldersOnly)
-    {
-        std::unordered_map<const CItem*, bool> localCache;
-        return CWinDirStatModel::IsEmptyFolderOnDisk(item, checkedFolders ? *checkedFolders : localCache);
-    }
+        return emptyFolderCache ? emptyFolderCache->IsEmpty(item) :
+            CWinDirStatModel::EmptyFolderCache{}.IsEmpty(item);
 
     // Apply type and size filters before decoding remote names or matching a pattern.
     const bool typeWanted = (includeFiles && item->IsTypeOrFlag(IT_FILE)) ||
@@ -174,21 +171,19 @@ void CFileSearchControl::ProcessSearch(SearchCriteria criteria)
     }).ShowModal();
     if (result == -1) return;
 
-    // Reset results only after the search dialog completes successfully.
-    SetRootItem();
-    m_criteria = std::move(criteria);
-    m_rootItem->SetLimitExceeded(limitExceeded || result == IDCANCEL);
-
-    // Add found items to the interface
-    PopulateSearchResults(matchedItems, totals);
+    // Populate the collapsed tree before sorting and expanding the results.
+    PopulateSearchResults(std::move(criteria), matchedItems, totals, limitExceeded || result == IDCANCEL);
 }
 
-void CFileSearchControl::PopulateSearchResults(const std::vector<CItem*>& matchedItems, const std::optional<CItemSearch::SizeTotals>& totals)
+void CFileSearchControl::PopulateSearchResults(SearchCriteria criteria, const std::vector<CItem*>& matchedItems,
+    const std::optional<CItemSearch::SizeTotals>& totals, const bool limitExceeded)
 {
-    // Populate the collapsed tree before sorting and expanding the results.
     {
         CWaitCursor wait;
         const ScopedRedrawPause lock(this);
+        SetRootItem();
+        m_criteria = std::move(criteria);
+        m_rootItem->SetLimitExceeded(limitExceeded);
         CollapseItem(0);
         m_itemTracker.reserve(matchedItems.size());
         for (CItem* matchedItem : matchedItems)
@@ -206,37 +201,34 @@ void CFileSearchControl::PopulateSearchResults(const std::vector<CItem*>& matche
     auto* tabs = CMainFrame::Get()->GetFileTabbedView();
     tabs->SetTabVisible(FileTab::Search, true);
     tabs->SetActiveTab(FileTab::Search);
+    CMainFrame::Get()->MoveFocus(LF_SEARCHLIST);
 }
 
-void CFileSearchControl::SearchEmptyFolders(const std::vector<CItem*>& items)
+void CFileSearchControl::SearchEmptyFolders(std::vector<CItem*> items)
 {
-    // Skip while a scan is running
     if (!CWinDirStatModel::Get()->IsScanSettled()) return;
 
-    // Show the search tab
-    CMainFrame::Get()->GetFileTabbedView()->SetTabVisible(FileTab::Search, true);
+    // Keep previous results and criteria intact until verification succeeds.
+    const auto candidates = CWinDirStatModel::CollectEmptyFolders(std::move(items));
+    if (candidates.empty())
+    {
+        PopulateSearchResults({ .emptyFoldersOnly = true }, {}, CItemSearch::SizeTotals{}, false);
+        return;
+    }
 
-    // Remove previous results
-    SetRootItem();
-    m_criteria = { .emptyFoldersOnly = true };
-    m_rootItem->SetLimitExceeded(false);
-
-    // Check the empty folders of the scan on disk
-    const auto candidates = CWinDirStatModel::CollectEmptyFolders(items);
     std::vector<CItem*> results;
     bool limitExceeded = false;
-    std::optional<CItemSearch::SizeTotals> totals;
     const auto result = CProgressDlg(candidates.size(), CProgressDlg::Flags::None, GetMainWindow(),
         [&](CProgressDlg* pdlg)
     {
-        std::unordered_map<const CItem*, bool> checkedFolders;
-        for (CItem* item : candidates)
+        // Verify bottom-up so children are already cached before their parents are checked.
+        CWinDirStatModel::EmptyFolderCache emptyFolderCache(candidates.size());
+        for (CItem* item : candidates | std::views::reverse)
         {
             if (pdlg->IsCancelled()) break;
             pdlg->Increment();
-            if (!CWinDirStatModel::IsEmptyFolderOnDisk(item, checkedFolders)) continue;
+            if (!emptyFolderCache.IsEmpty(item)) continue;
 
-            // Stop at the search result limit
             if (results.size() >= COptions::SearchMaxResults)
             {
                 limitExceeded = true;
@@ -244,22 +236,33 @@ void CFileSearchControl::SearchEmptyFolders(const std::vector<CItem*>& items)
             }
             results.push_back(item);
         }
-        totals = CItemSearch::CalculateTotals(results, [pdlg] { return pdlg->IsCancelled(); });
     }).ShowModal();
-    m_rootItem->SetLimitExceeded(limitExceeded || result == IDCANCEL);
+    if (result == -1) return;
 
-    // Add found items to the interface
-    PopulateSearchResults(results, totals);
+    // Verified empty folders contain no files, so their total size is zero.
+    const auto totals = result == IDCANCEL ? std::nullopt : std::optional{ CItemSearch::SizeTotals{} };
+    PopulateSearchResults({ .emptyFoldersOnly = true }, results, totals, limitExceeded || result == IDCANCEL);
 }
 
 void CFileSearchControl::SelectAllResults()
 {
-    // Expand the results header
+    EndDragSelect();
     if (!m_rootItem->IsExpanded()) ExpandItem(0, false);
 
-    // Select all rows except the header
+    // Select every result row, leaving out the summary header at row 0.
     SetItemState(-1, LVIS_SELECTED, LVIS_SELECTED);
     SetItemState(0, 0, LVIS_SELECTED);
+}
+
+void CFileSearchControl::OnKeyDown(const UINT nChar, const UINT nRepCnt, const UINT nFlags)
+{
+    if (nChar == 'A' && IsKeyDown(VK_CONTROL) && !IsKeyDown(VK_MENU) && !IsKeyDown(VK_SHIFT))
+    {
+        if (HasResults() && !CWinDirStatModel::Get()->IsDeleting()) SelectAllResults();
+        return;
+    }
+
+    CTreeListControl::OnKeyDown(nChar, nRepCnt, nFlags);
 }
 
 void CFileSearchControl::RemoveItems(std::span<CItem* const> items)
@@ -309,12 +312,13 @@ void CFileSearchControl::RestoreItems()
     CollapseItem(0);
     CItem* root = CWinDirStatModel::Get()->GetRootItem();
     CItem::ChildNameIndex childNames;
-    std::unordered_map<const CItem*, bool> checkedFolders;
+    std::optional<CWinDirStatModel::EmptyFolderCache> emptyFolderCache;
+    if (m_criteria.emptyFoldersOnly) emptyFolderCache.emplace(m_removedItems.size());
     for (const auto& removed : m_removedItems)
     {
         CItem* item = removed.item ? removed.item :
             root->FindItemByPath(removed.path, false, removed.type, &childNames);
-        if (item == nullptr || !m_criteria.Matches(item, &checkedFolders)) continue;
+        if (item == nullptr || !m_criteria.Matches(item, emptyFolderCache ? &*emptyFolderCache : nullptr)) continue;
         const auto [iter, inserted] = m_itemTracker.try_emplace(item, nullptr);
         if (inserted)
         {
