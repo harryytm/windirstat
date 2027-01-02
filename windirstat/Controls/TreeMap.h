@@ -272,7 +272,7 @@ public:
         if (area == m_layoutArea)
         {
             for (const auto& tile : GetVisibleItems())
-                if (!tile.childTopInset) visit(tile);
+                if (!tile.childTopInset || tile.item->IsFileLike()) visit(tile);
             return;
         }
 
@@ -291,6 +291,12 @@ public:
                     && CellAt(left, top) == cell) visit(tile);
             }
         });
+
+        for (const std::size_t index : m_fileLikeContainerIndices)
+        {
+            const auto& tile = m_visibleItems[index];
+            if (CRect overlap; overlap.Intersect(tile.rectangle, area)) visit(tile);
+        }
     }
 
     void ClearLayout();
@@ -403,6 +409,7 @@ protected:
     // Compressed per-cell lists avoid a heap allocation per 16px hit-test bucket.
     std::vector<std::size_t> m_hitTestCellOffsets;
     std::vector<std::size_t> m_hitTestEntries;
+    std::vector<std::size_t> m_fileLikeContainerIndices;
 
     // Reused for DCs that cannot expose a compatible top-down DIB.
     std::vector<COLORREF> m_bitmapBits;

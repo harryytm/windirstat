@@ -201,13 +201,12 @@ void CGraphView::DrawHighlights(CDC* pDC)
 
 bool CGraphView::IsExtensionHighlighted(const CItem* item)
 {
-    if (!item->TmiIsLeaf()) return false;
+    if (!item->IsFileLike()) return false;
     const auto* model = CWinDirStatModel::Get();
 
     if (model->IsHighlightUnregistered())
     {
-        return item->IsTypeOrFlag(IT_FILE)
-            && model->GetHighlightExtensions().contains(item->GetExtension());
+        return model->GetHighlightExtensions().contains(item->GetExtension());
     }
     return item->HasExtension(model->GetHighlightExtension());
 }

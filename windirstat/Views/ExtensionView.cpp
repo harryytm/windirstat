@@ -92,7 +92,7 @@ void CExtensionView::SetSelection()
     // Only the first selected file determines the highlighted extension.
     for (const auto* item : CFileTreeControl::Get()->GetAllSelected<CItem>())
     {
-        if (!item->IsTypeOrFlag(IT_FILE)) continue;
+        if (!item->IsFileLike()) continue;
         const auto ext = item->GetExtension();
         if (m_extensionListControl.GetSelectedExtension() != ext) m_extensionListControl.SelectExtension(ext);
         return;

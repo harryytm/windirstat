@@ -184,10 +184,13 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClInclude Include="HelpersInterface.h" />
     <ClInclude Include="HelpersRegex.h" />
     <ClInclude Include="HelpersTasks.h" />
+    <ClInclude Include="InflateStream.h" />
     <ClInclude Include="..\contrib\xxhash\xxhash.h" />
+    <ClInclude Include="..\contrib\miniz\miniz.h" />
     <ClInclude Include="Pages\PagePrompts.h" />
     <ClInclude Include="Views\ControlView.h" />
     <ClInclude Include="Finder.h" />
+    <ClInclude Include="FinderArchive.h" />
     <ClInclude Include="FinderMtp.h" />
     <ClInclude Include="FinderRemote.h" />
     <ClInclude Include="FinderWsl.h" />
@@ -284,6 +287,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
     <ClCompile Include="Pages\PagePrompts.cpp" />
     <ClCompile Include="Views\ControlView.cpp" />
     <ClCompile Include="Controls\FileSearchControl.cpp" />
+    <ClCompile Include="FinderArchive.cpp" />
     <ClCompile Include="FinderBasic.cpp" />
     <ClCompile Include="FinderMtp.cpp" />
     <ClCompile Include="FinderRemote.cpp" />
@@ -303,6 +307,13 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
         6297;%(DisableSpecificWarnings)
       </DisableSpecificWarnings>
     </ClCompile>
+    <ClCompile Include="..\contrib\miniz\miniz.c">
+      <!-- Strip miniz to raw DEFLATE (tinfl) only; force little-endian for MSVC ARM64 and /O2 for .gz/.tar.gz throughput. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>MINIZ_LITTLE_ENDIAN=1;MINIZ_NO_STDIO;MINIZ_NO_TIME;MINIZ_NO_MALLOC;MINIZ_NO_ZLIB_APIS;MINIZ_NO_ZLIB_COMPATIBLE_NAMES;MINIZ_NO_DEFLATE_APIS;MINIZ_NO_ARCHIVE_APIS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
+    </ClCompile>
     <ClCompile Include="LegacyOsCompat.cpp">
       <ExcludedFromBuild Condition="'$(Platform)'=='ARM64'">true</ExcludedFromBuild>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -312,6 +323,7 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
       <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Speed</FavorSizeOrSpeed>
     </ClCompile>
     <ClCompile Include="HelpersInterface.cpp" />
+    <ClCompile Include="InflateStream.cpp" />
     <ClCompile Include="Item.cpp">
     </ClCompile>
     <ClCompile Include="ItemDupe.cpp" />
@@ -414,6 +426,17 @@ POWERSHELL.EXE -NoLogo -ExecutionPolicy Unrestricted -NoProfile -File "$(Project
   <Target Name="DownloadXXHash" BeforeTargets="PrepareForBuild">
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(XXHashHeaderPath)'))" />
     <Exec Condition="!Exists('$(XXHashHeaderPath)') Or !Exists('$(XXHashSourcePath)')" Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$tag = 'v0.8.3'; try { $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/Cyan4973/xxHash/releases/latest' -UseBasicParsing -TimeoutSec 5; if ($release.tag_name) { $tag = $release.tag_name } } catch {}; if (!(Test-Path '$(XXHashHeaderPath)')) { Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/Cyan4973/xxHash/' + $tag + '/xxhash.h') -OutFile '$(XXHashHeaderPath)' -UseBasicParsing }; if (!(Test-Path '$(XXHashSourcePath)')) { Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/Cyan4973/xxHash/' + $tag + '/xxhash.c') -OutFile '$(XXHashSourcePath)' -UseBasicParsing }&quot;" />
+  </Target>
+  <PropertyGroup Label="Miniz">
+    <MinizVersion>3.1.2</MinizVersion>
+    <MinizSha256>F0446D863F9C19926AD9483C523FDC42E42B8D4A6A431D27E09D49C79A140D9A</MinizSha256>
+    <MinizHeaderPath>$(MSBuildThisFileDirectory)..\contrib\miniz\miniz.h</MinizHeaderPath>
+    <MinizSourcePath>$(MSBuildThisFileDirectory)..\contrib\miniz\miniz.c</MinizSourcePath>
+    <MinizStampPath>$(MSBuildThisFileDirectory)..\contrib\miniz\.miniz-$(MinizVersion)</MinizStampPath>
+  </PropertyGroup>
+  <Target Name="DownloadMiniz" BeforeTargets="PrepareForBuild">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MinizHeaderPath)'))" />
+    <Exec Condition="!Exists('$(MinizStampPath)') Or !Exists('$(MinizHeaderPath)') Or !Exists('$(MinizSourcePath)')" Command="powershell -NoProfile -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference = 'Stop'; [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Add-Type -AssemblyName System.IO.Compression.FileSystem; $dir = [System.IO.Path]::GetDirectoryName('$(MinizHeaderPath)'); $zip = Join-Path $dir 'miniz-$(MinizVersion).zip'; try { Invoke-WebRequest -Uri 'https://github.com/richgel999/miniz/releases/download/$(MinizVersion)/miniz-$(MinizVersion).zip' -OutFile $zip -UseBasicParsing; $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash; if ($hash -ne '$(MinizSha256)') { throw ('miniz SHA-256 mismatch: ' + $hash) }; $arc = [System.IO.Compression.ZipFile]::OpenRead($zip); try { foreach ($name in 'miniz.h', 'miniz.c') { $entry = $arc.GetEntry($name); if (!$entry) { throw ('Missing ' + $name) }; [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $dir $name), $true) } } finally { $arc.Dispose() }; Get-ChildItem -LiteralPath $dir -Filter '.miniz-*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force; [System.IO.File]::WriteAllText('$(MinizStampPath)', '') } finally { if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force } }&quot;" />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="PropertySheets">

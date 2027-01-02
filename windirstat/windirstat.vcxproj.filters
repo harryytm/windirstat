@@ -301,6 +301,9 @@
     <ClInclude Include="Finder.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
+    <ClInclude Include="FinderArchive.h">
+      <Filter>Header Files\Core\Finders</Filter>
+    </ClInclude>
     <ClInclude Include="FinderBasic.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
@@ -323,6 +326,9 @@
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
     <ClInclude Include="FinderNtfs.h">
+      <Filter>Header Files\Core\Finders</Filter>
+    </ClInclude>
+    <ClInclude Include="InflateStream.h">
       <Filter>Header Files\Core\Finders</Filter>
     </ClInclude>
     <ClInclude Include="RecoveryNtfs.h">
@@ -368,6 +374,9 @@
       <Filter>Header Files\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\contrib\xxhash\xxhash.h">
+      <Filter>Header Files\Contrib</Filter>
+    </ClInclude>
+    <ClInclude Include="..\contrib\miniz\miniz.h">
       <Filter>Header Files\Contrib</Filter>
     </ClInclude>
     <ClInclude Include="UiControls.h">
@@ -570,6 +579,9 @@
     <ClCompile Include="ItemTop.cpp">
       <Filter>Source Files\Core\Items</Filter>
     </ClCompile>
+    <ClCompile Include="FinderArchive.cpp">
+      <Filter>Source Files\Core\Finders</Filter>
+    </ClCompile>
     <ClCompile Include="FinderBasic.cpp">
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
@@ -580,6 +592,9 @@
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
     <ClCompile Include="FinderWsl.cpp">
+      <Filter>Source Files\Core\Finders</Filter>
+    </ClCompile>
+    <ClCompile Include="InflateStream.cpp">
       <Filter>Source Files\Core\Finders</Filter>
     </ClCompile>
     <ClCompile Include="StorageSource.cpp">
@@ -622,6 +637,9 @@
       <Filter>Source Files\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\contrib\xxhash\xxhash.c">
+      <Filter>Source Files\Contrib</Filter>
+    </ClCompile>
+    <ClCompile Include="..\contrib\miniz\miniz.c">
       <Filter>Source Files\Contrib</Filter>
     </ClCompile>
     <ClCompile Include="LegacyOsCompat.cpp">

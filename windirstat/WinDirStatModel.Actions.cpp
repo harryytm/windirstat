@@ -10,6 +10,7 @@
 #include "FileTopControl.h"
 #include "FileSearchControl.h"
 #include "FilePermsControl.h"
+#include "FinderArchive.h"
 #include "FinderBasic.h"
 #include "FinderMtp.h"
 #include "FinderRemote.h"
@@ -71,7 +72,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
     };
     static bool (*canEmptyFolder)(CItem*) = [](CItem* item)
     {
-        return isDeletable(item) && !item->IsTypeOrFlag(ITRP_SYMLINK, ITRP_MOUNT, ITRP_JUNCTION) &&
+        return isDeletable(item) && !item->IsOpaqueDirectory() &&
             !(item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
     static bool (*hasShellIdentity)(CItem*) = [](CItem* item)
@@ -83,11 +84,20 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         if (item == nullptr) item = model->GetRootItem();
         return item != nullptr && item->SupportsFilesystemApis();
     };
+    static bool (*isFilesystemFile)(CItem*) = [](CItem* item)
+    {
+        return item != nullptr && item->IsRealFile() && item->SupportsFilesystemApis();
+    };
+    static bool (*isHashableFile)(CItem*) = [](CItem* item)
+    {
+        return item != nullptr && item->IsRealFile() && item->HasShellIdentity();
+    };
     static bool (*isRefreshable)(CItem*) = [](CItem* item)
     {
-        if (item != nullptr && item->IsTypeOrFlag(ITF_REMOTE)) return !item->IsTypeOrFlag(IT_FILE);
-        return item != nullptr && (!item->IsTypeOrFlag(ITF_MTP) ||
-            (item->HasShellIdentity() && !item->IsTypeOrFlag(IT_FILE)));
+        if (item == nullptr) return false;
+        if (item->SupportsFilesystemApis()) return true;
+        return !item->IsTypeOrFlag(IT_FILE) &&
+            (item->IsTypeOrFlag(ITF_REMOTE) || (item->IsTypeOrFlag(ITF_MTP) && item->HasShellIdentity()));
     };
     static bool (*hasRecycleBin)(CItem*) = [](CItem* i)
     {
@@ -147,7 +157,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_CLEANUP_OPTIMIZE_VHD,    { false, true,  false, LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE, isVhdFile } },
         { ID_CLEANUP_REMOVE_LOCAL,    { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_CLEANUP_REMOVE_MOTW,     { false, true,  false, LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE, filesystemOnly } },
-        { ID_CLEANUP_SPARSIFY_FILE,   { false, true,  false, LF_NONE,     IT_FILE, filesystemOnly } },
+        { ID_CLEANUP_SPARSIFY_FILE,   { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, isFilesystemFile } },
         { ID_CLEANUP_REMOVE_ROAMING,  { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_CLEANUP_REMOVE_SHADOW,   { true,  true,  false, LF_NONE,     ITF_ANY, isElevated } },
         { ID_COMPRESS_LZNT1,          { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
@@ -156,7 +166,7 @@ void CWinDirStatModel::OnUpdateCentralHandler(CCmdUI* pCmdUI)
         { ID_COMPRESS_XPRESS16K,      { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
         { ID_COMPRESS_XPRESS4K,       { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
         { ID_COMPRESS_XPRESS8K,       { false, true,  false, LF_NONE,     IT_DIRECTORY | IT_FILE, filesystemOnly } },
-        { ID_COMPUTE_HASH,            { false, false, true,  LF_NONE,     IT_FILE, hasShellIdentity } },
+        { ID_COMPUTE_HASH,            { false, false, true,  LF_NONE,     IT_DIRECTORY | IT_FILE, isHashableFile } },
         { ID_EDIT_COPY_CLIPBOARD,     { false, true,  true,  LF_NONE,     IT_DRIVE | IT_DIRECTORY | IT_FILE } },
         { ID_FILTER,                  { true,  true,  true,  LF_NONE,     ITF_ANY } },
         { ID_FILTER_EXCLUDE_ITEM,     { false, true,  false, LF_NONE,     ITF_ANY, isDriveOrDirOrFile } },
@@ -255,7 +265,8 @@ void CWinDirStatModel::OnCleanupSparsifyFile()
     ULONGLONG totalProgress = 0;
     for (const auto* item : itemsSelected)
     {
-        totalProgress += (item->GetSizeLogical() + wds::Mi - 1) / wds::Mi;
+        const ULONGLONG fileSize = item->GetDiskFileSize();
+        totalProgress += (fileSize + wds::Mi - 1) / wds::Mi;
     }
 
     CProgressDlg(totalProgress, CProgressDlg::Flags::PercentageOnly, GetMainWindow(), [&](CProgressDlg* pdlg)
@@ -877,8 +888,8 @@ void CWinDirStatModel::OnComputeHash()
     // Compute the hashes in a worker thread
     std::wstring hashResult;
     CItem* const item = GetAllSelected().front();
-    const ULONGLONG logicalSize = item->GetSizeLogical();
-    const ULONGLONG totalBlocks = logicalSize / wds::Mi + (logicalSize % wds::Mi != 0);
+    const ULONGLONG fileSize = item->GetDiskFileSize();
+    const ULONGLONG totalBlocks = fileSize / wds::Mi + (fileSize % wds::Mi != 0);
     CProgressDlg(totalBlocks, CProgressDlg::Flags::PercentageOnly, GetMainWindow(), [&](CProgressDlg* pdlg)
     {
         hashResult = ComputeFileHashes(item, pdlg);
@@ -1228,6 +1239,18 @@ void CWinDirStatModel::StartScanningEngine(std::vector<CItem*> items)
         if (directory ? CFiltering::IsFilteredOut(item->GetPath()) : CFiltering::IsFilteredOut(entry.name,
             CFiltering::HasDirectoryIncludes() ? item->GetPath() : std::wstring{}, entry.logical, entry.modified))
             return false;
+
+        if (item->IsRealFile() && !item->IsLeaf() && !directory &&
+            (item->IsScanRoot() || COptions::ScanArchives) &&
+            FinderArchive::IsValidArchive(item->GetPath()))
+        {
+            item->SetReparseType(ITRP_NONE);
+            item->SetReparseTag(entry.reparseTag);
+            item->SetAttributes(entry.attributes);
+            item->SetLastChange(entry.modified);
+            item->SetIndex(entry.index);
+            return true;
+        }
 
         // A directory owns inline child storage, so a change of kind needs a new item.
         if (directory != item->IsTypeOrFlag(IT_DIRECTORY))
@@ -1827,7 +1850,7 @@ void CWinDirStatModel::OnCleanupRemoveEmpty()
         if (!item->IsTypeOrFlag(IT_DIRECTORY)) return false;
 
         const DWORD attributes = item->GetAttributes();
-        return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        return item->IsOpaqueDirectory() || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
             (item->IsTypeOrFlag(ITF_WSL) && item->GetIndex() == FinderWsl::MountIndex);
     };
 
