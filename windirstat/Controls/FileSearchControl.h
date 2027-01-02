@@ -39,7 +39,7 @@ public:
     bool GetAscendingDefault(int column) override;
     static CFileSearchControl* Get() { return m_singleton; }
     CItemSearch* GetRootItem() const { return m_rootItem; }
-    void ProcessSearch(SearchCriteria criteria);
+    void ProcessSearch(SearchCriteria criteria, CItem* scopeRoot = nullptr);
     void RemoveItems(std::span<CItem* const> items);
     void RestoreItems();
     void AfterDeleteAllItems() override;
